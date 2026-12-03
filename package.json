@@ -1,0 +1,23 @@
+{
+  "name": "besteiro",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Action RPG em ASCII 3D, primeira pessoa: um besteiro contra um dragão.",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc -p tsconfig.json && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc -p tsconfig.json",
+    "test": "vitest run"
+  },
+  "dependencies": {
+    "three": "^0.187.0"
+  },
+  "devDependencies": {
+    "@types/three": "^0.187.0",
+    "typescript": "^5.6.3",
+    "vite": "^5.4.19",
+    "vitest": "^3.2.7"
+  }
+}
