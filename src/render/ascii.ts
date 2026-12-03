@@ -154,7 +154,7 @@ void main() {
     if (sil > 0.3) {
       idx = strokeFor(vec2(wr - wl, wu - wd));
       bright = max(v, 0.8);
-    } else if (dot(nc, nc) > 0.5 && max(cr, cup) > 0.55) {
+    } else if (dot(nc, nc) > 0.5 && max(cr, cup) > 1.05) {
       idx = cr > cup ? edgeIdx.x : edgeIdx.z;
       bright = max(v, 0.55);
     }

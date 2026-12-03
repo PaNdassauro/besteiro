@@ -34,6 +34,8 @@ const fixedSeed = Number(params.get("seed")) || (demo ? 1 : 0);
 const newSeed = () => fixedSeed || (Date.now() % 100000) + 1;
 
 const view = new View(canvas);
+/** `?zoo`: vitrine do dragão, com a câmera orbitando de perto (use com `?demo`). */
+view.showcase = params.has("zoo");
 const sfx = new Sfx();
 let game: State = createGame(newSeed());
 let started = demo;

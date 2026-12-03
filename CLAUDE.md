@@ -9,7 +9,8 @@ Referências de estilo: o vídeo do ouroboros e o gato-moeda. Referência técni
 ## Rodar
 ```
 npm install
-npm run dev        # http://localhost:5190   (?demo: o bot joga sozinho · ?seed=N fixa a luta · ?aim: pose de mira)
+npm run dev        # http://localhost:5190   (?demo: o bot joga sozinho · ?seed=N fixa a luta · ?aim: pose de mira ·
+                   #  ?demo&zoo: câmera orbitando o dragão de perto, pra conferir o modelo)
 npm run typecheck  # o build do Vite não checa tipos
 npm test           # vitest
 npm run build
@@ -37,9 +38,13 @@ Q frasco · 1/2/3 escolhe melhoria · `-`/`=` tamanho do glifo · E contorno · 
   - `tuning.ts` — todo número de balanceamento.
 - `src/render/ascii.ts` — o filtro. Dois passes num alvo de 2×2 texels por célula (cor; normais + profundidade)
   e um shader: glifo pelo brilho (com tremor fixo por célula, pra dar grão), traço onde a segunda derivada de
-  1/profundidade dispara (silhueta, zero em planos) ou a normal vira (quina), cor da célula saturada, moldura
+  1/profundidade dispara (silhueta, zero em planos) ou a normal vira mais de 90° (quina; limiar alto de
+  propósito: mais baixo, um modelo detalhado vira só traço e perde o sombreado), cor da célula saturada, moldura
   (vinheta, perigo, foco). Quem brilha sem volume (estrelas, fogo, faíscas) fica na camada `NO_OUTLINE_LAYER`.
-- `src/render/view.ts` — só desenha o estado (dragão, cenário, efeitos, paleta).
+- `src/render/view.ts` — só desenha o estado (cenário, efeitos, câmera, paleta).
+  `src/render/dragonModel.ts` — o dragão: 40 anéis sobre a curva da espinha (`spineAt`), cabeça articulada,
+  asas de morcego posadas por `wingPose(batida, recolhimento)`, pernas que recolhem no voo.
+  `src/render/textures.ts` — texturas procedurais em canvas.
   `src/render/crossbow.ts` — a arbalesta: `pose(recarga, foco)` curva o arco, puxa a corda, gira o molinete.
 - `src/main.ts` — entrada (pointer lock), laço (câmera lenta e travada de impacto), HUD em DOM, recorde em
   localStorage. `src/sfx.ts` — sons sintetizados (WebAudio).

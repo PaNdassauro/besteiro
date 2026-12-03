@@ -1,11 +1,11 @@
 import * as THREE from "three";
-import { SPACING, SPINE_N, spineRadius } from "../lib/dragon";
 import type { GameEvent, State } from "../lib/game";
 import { T } from "../lib/tuning";
 import type { V3 } from "../lib/vec";
-import { kindFor } from "../lib/kinds";
 import { AsciiPass, NO_OUTLINE_LAYER } from "./ascii";
-import { Crossbow, setBar } from "./crossbow";
+import { Crossbow } from "./crossbow";
+import { DragonModel } from "./dragonModel";
+import { canvasTexture } from "./textures";
 
 const MAX_BURNS = 180;
 const BOLT_COLOR = new THREE.Color(0x9affd0);
@@ -71,46 +71,6 @@ function groundTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-function canvasTexture(n: number, draw: (g: CanvasRenderingContext2D, n: number, rnd: () => number) => void, repeat = 1) {
-  const c = document.createElement("canvas");
-  c.width = c.height = n;
-  const g = c.getContext("2d");
-  if (!g) throw new Error("sem canvas 2d pra textura");
-  let seed = 12345;
-  draw(g, n, () => ((seed = (seed * 16807) % 2147483647) / 2147483647));
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.repeat.set(repeat, repeat);
-  return tex;
-}
-
-/** Escamas: fileiras de arcos desencontrados, com brilho variando de escama pra escama. */
-const scaleTexture = () =>
-  canvasTexture(
-    256,
-    (g, n, rnd) => {
-      g.fillStyle = "#777";
-      g.fillRect(0, 0, n, n);
-      const r = n / 8;
-      for (let row = -1; row < 11; row++) {
-        for (let col = -1; col < 9; col++) {
-          const x = col * r + (row % 2 ? r / 2 : 0);
-          const y = row * r * 0.8;
-          const v = 150 + Math.floor(rnd() * 105);
-          g.fillStyle = `rgb(${v},${v},${v})`;
-          g.strokeStyle = "#1a1a1a";
-          g.lineWidth = 5;
-          g.beginPath();
-          g.arc(x + r / 2, y, r * 0.62, 0, Math.PI);
-          g.fill();
-          g.stroke();
-        }
-      }
-    },
-    3,
-  );
-
 /** Alvenaria: blocos de tons diferentes com junta escura e lascas. */
 const brickTexture = () =>
   canvasTexture(256, (g, n, rnd) => {
@@ -152,19 +112,8 @@ export class View {
   private scene = new THREE.Scene();
   private ascii = new AsciiPass();
 
-  private dragonMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, map: scaleTexture() });
-  private boneMat = new THREE.MeshLambertMaterial({ color: 0xf4e4b8, flatShading: true });
-  private wingMat = new THREE.MeshLambertMaterial({ color: 0x8a2a58, flatShading: true, side: THREE.DoubleSide });
+  private dragon = new DragonModel();
   private flames: THREE.Mesh[] = [];
-  private eyeMat = new THREE.MeshBasicMaterial({ color: 0xffd020 });
-  private segs: THREE.Mesh[] = [];
-  private head = new THREE.Group();
-  private jaw: THREE.Mesh;
-  private glow: THREE.Mesh;
-  private wingRoot = new THREE.Object3D();
-  private wingL: THREE.Mesh;
-  private wingR: THREE.Mesh;
-
   private bolts: THREE.InstancedMesh;
   private fire: THREE.InstancedMesh;
   private sparkMesh: THREE.InstancedMesh;
@@ -182,6 +131,8 @@ export class View {
   private width = 1;
   private height = 1;
   cellH = 12;
+  /** Vitrine: a câmera larga o besteiro e orbita o dragão de perto (`?zoo`). */
+  showcase = false;
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: false });
@@ -292,104 +243,7 @@ export class View {
     stars.layers.set(NO_OUTLINE_LAYER);
     this.scene.add(stars);
 
-    // dragão: vértebras facetadas (parecem escamas em ASCII), com espinho dorsal
-    const segGeo = new THREE.IcosahedronGeometry(1, 1);
-    const spikeGeo = new THREE.ConeGeometry(0.28, 1.1, 4).translate(0, 1.2, 0);
-    for (let i = 1; i < SPINE_N; i++) {
-      const m = new THREE.Mesh(segGeo, this.dragonMat);
-      m.add(new THREE.Mesh(spikeGeo, this.boneMat));
-      if (i === 5 || i === 10) {
-        // pernas com garra
-        for (const sx of [-1, 1]) {
-          const leg = new THREE.Mesh(new THREE.BoxGeometry(0.3, 1.3, 0.3), this.dragonMat);
-          leg.position.set(sx * 0.85, -0.9, 0);
-          leg.rotation.z = sx * 0.35;
-          const claw = new THREE.Mesh(new THREE.ConeGeometry(0.22, 0.7, 4), this.boneMat);
-          claw.position.set(0, -0.85, 0.2);
-          claw.rotation.x = Math.PI * 0.75;
-          leg.add(claw);
-          m.add(leg);
-        }
-      }
-      if (i === SPINE_N - 1) {
-        // lâmina da cauda
-        const blade = new THREE.Mesh(new THREE.ConeGeometry(2.2, 2.6, 3), this.boneMat);
-        blade.rotation.x = -Math.PI / 2;
-        blade.position.z = -1.6;
-        blade.scale.z = 0.25;
-        m.add(blade);
-      }
-      this.segs.push(m);
-      this.scene.add(m);
-    }
-
-    // cabeça: focinho pra +Z (lookAt aponta +Z pro alvo)
-    const box = (w: number, h: number, d: number) => new THREE.Mesh(new THREE.BoxGeometry(w, h, d), this.dragonMat);
-    const skull = box(1.9, 1.4, 2.2);
-    skull.position.z = 0.2;
-    const snout = box(1.3, 0.8, 1.8);
-    snout.position.set(0, 0.05, 1.9);
-    this.jaw = new THREE.Mesh(new THREE.BoxGeometry(1.2, 0.3, 2.4).translate(0, 0, 1.2), this.dragonMat);
-    this.jaw.position.set(0, -0.5, 0.3);
-    this.glow = new THREE.Mesh(new THREE.IcosahedronGeometry(0.5, 1), new THREE.MeshBasicMaterial({ color: 0xff9a30 }));
-    this.glow.position.set(0, -0.35, 2.0);
-    this.head.add(skull, snout, this.jaw, this.glow);
-    // dentes: fileira em cima (no focinho) e embaixo (na mandíbula, abre junto)
-    const toothGeo = new THREE.ConeGeometry(0.09, 0.42, 4);
-    for (let k = 0; k < 6; k++) {
-      for (const sx of [-1, 1]) {
-        const up = new THREE.Mesh(toothGeo, this.boneMat);
-        up.rotation.x = Math.PI;
-        up.position.set(sx * 0.55, -0.5, 1.1 + k * 0.3);
-        const down = new THREE.Mesh(toothGeo, this.boneMat);
-        down.position.set(sx * 0.5, 0.3, 0.6 + k * 0.3);
-        this.head.add(up);
-        this.jaw.add(down);
-      }
-    }
-    // crista de espinhos atrás do crânio
-    for (let k = 0; k < 5; k++) {
-      const crest = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1.0 - k * 0.1, 4), this.boneMat);
-      crest.position.set((k - 2) * 0.42, 0.85, -0.7);
-      crest.rotation.x = -0.8;
-      this.head.add(crest);
-    }
-    for (const sx of [-1, 1]) {
-      const horn = new THREE.Mesh(new THREE.ConeGeometry(0.25, 2.3, 5), this.boneMat);
-      horn.position.set(sx * 0.7, 1.0, -0.9);
-      horn.rotation.x = -1.1;
-      const eye = new THREE.Mesh(new THREE.IcosahedronGeometry(0.22, 0), this.eyeMat);
-      eye.position.set(sx * 0.8, 0.45, 1.0);
-      this.head.add(horn, eye);
-    }
-    this.scene.add(this.head);
-
-    // asas: membrana em leque, a esquerda é o espelho da direita
-    const wingGeo = new THREE.BufferGeometry();
-    const A = [0, 0, 1.2];
-    const B = [0, 0, -1.5];
-    const C = [4, 0.6, 1.0];
-    const D = [8.5, 0.2, -0.5];
-    const E = [6.5, 0, -3];
-    const F = [3.5, 0, -3.2];
-    wingGeo.setAttribute(
-      "position",
-      new THREE.Float32BufferAttribute([...A, ...C, ...B, ...C, ...F, ...B, ...C, ...E, ...F, ...C, ...D, ...E], 3),
-    );
-    wingGeo.computeVertexNormals();
-    this.wingR = new THREE.Mesh(wingGeo, this.wingMat);
-    // ossos claros sobre a membrana escura: o desenho da asa aparece em ASCII
-    const pts = { A, B, C, D, E, F };
-    const bones: [keyof typeof pts, keyof typeof pts][] = [["A", "C"], ["C", "D"], ["C", "E"], ["C", "F"], ["B", "F"]];
-    for (const [from, to] of bones) {
-      const bone = new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1), this.boneMat);
-      setBar(bone, new THREE.Vector3(...pts[from]), new THREE.Vector3(...pts[to]), 0.22);
-      this.wingR.add(bone);
-    }
-    this.wingL = this.wingR.clone();
-    this.wingL.scale.x = -1;
-    this.wingRoot.add(this.wingL, this.wingR);
-    this.scene.add(this.wingRoot);
+    this.scene.add(this.dragon.group);
 
     // projéteis e efeitos
     this.bolts = new THREE.InstancedMesh(
@@ -499,7 +353,6 @@ export class View {
     this.clock += dt;
     this.react(events);
     const p = s.player;
-    const d = s.dragon;
 
     // câmera
     this.aimK += ((aiming ? 1 : 0) - this.aimK) * (1 - Math.exp(-14 * dt));
@@ -520,7 +373,14 @@ export class View {
     }
 
     this.drawBow(s);
-    this.drawDragon(s);
+    this.bow.group.visible = !this.showcase;
+    if (this.showcase) {
+      const c = s.dragon.spine[4];
+      const a = this.clock * 0.35;
+      this.camera.position.set(c.x + Math.cos(a) * 11, c.y + 2.5 + Math.sin(a * 0.7) * 2.5, c.z + Math.sin(a) * 11);
+      this.camera.lookAt(c.x, c.y, c.z);
+    }
+    this.dragon.update(s.dragon, this.clock, dt);
 
     // virotes
     let n = 0;
@@ -597,46 +457,12 @@ export class View {
       f.scale.setScalar(0.8 + 0.35 * Math.sin(this.clock * 13 + i * 2.1));
       f.rotation.y = this.clock * 3 + i;
     });
-    this.dragonMat.emissive.setScalar(Math.min(0.4, d.flash * 4));
-    const kind = kindFor(d.level);
-    this.dragonMat.color.set(d.mode === "dead" ? 0x5a5a5a : d.enraged ? kind.fury : kind.color);
-    this.wingMat.color.set(d.mode === "dead" ? 0x3a3a3a : kind.wing);
-    this.eyeMat.color.set(d.mode === "dead" ? 0x222222 : d.enraged ? 0xffffff : 0xffd020);
-
     this.ascii.render(this.renderer, this.scene, this.camera, {
       hurt: Math.min(1, p.hurtT * 2.5),
       danger: s.status === "playing" && p.hp < p.maxHp * 0.3 ? 1 : 0,
       focus: Math.min(1, p.focus),
       time: this.clock,
     });
-  }
-
-  private drawDragon(s: State): void {
-    const d = s.dragon;
-    const dead = d.mode === "dead";
-    const h = d.spine[0];
-    set(this.head.position, h);
-    this.head.lookAt(h.x + d.face.x, h.y + d.face.y, h.z + d.face.z);
-    this.jaw.rotation.x = d.mouth * 0.7;
-    const breathing = d.mode === "breath" || d.mode === "breathTell";
-    this.glow.visible = breathing;
-    this.glow.scale.setScalar(d.mouth * (0.8 + 0.4 * Math.sin(this.clock * 40)));
-
-    for (let i = 1; i < SPINE_N; i++) {
-      const m = this.segs[i - 1];
-      const r = spineRadius(i);
-      set(m.position, d.spine[i]);
-      m.lookAt(d.spine[i - 1].x, d.spine[i - 1].y, d.spine[i - 1].z);
-      m.scale.set(r, r * 0.9, SPACING * 0.8);
-    }
-
-    set(this.wingRoot.position, d.spine[4]);
-    this.wingRoot.lookAt(d.spine[3].x, d.spine[3].y, d.spine[3].z);
-    const landed = d.mode === "slamLanded";
-    const rate = d.mode === "swoop" ? 0 : landed ? 2.5 : 7;
-    const flap = dead ? -1.25 : d.mode === "swoop" ? 0.35 : Math.sin(this.clock * rate) * 0.55 + 0.15;
-    this.wingR.rotation.z = flap;
-    this.wingL.rotation.z = -flap;
   }
 
   private drawBow(s: State): void {

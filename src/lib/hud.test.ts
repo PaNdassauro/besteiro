@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { gridFor } from "../render/ascii";
 import { bendFor, limbAngles, limbTip } from "../render/crossbow";
+import { wingPose } from "../render/dragonModel";
+import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
 import { bar } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
@@ -110,5 +112,69 @@ describe("linhagens", () => {
     expect(kindFor(0)).toBe(DRAGON_KINDS[0]);
     expect(kindFor(-4)).toBe(DRAGON_KINDS[0]);
     expect(dragonName(DRAGON_KINDS.length * 40)).toContain("+");
+  });
+});
+
+describe("corpo contínuo do dragão", () => {
+  it("a curva passa por todas as vértebras e fica nas pontas fora do intervalo", () => {
+    const { spine } = createDragon();
+    spine.forEach((v, i) => (v.y += Math.sin(i) * 2)); // tira da linha reta
+    for (let i = 0; i < SPINE_N; i++) {
+      const p = spineAt(spine, i);
+      expect(p.x).toBeCloseTo(spine[i].x, 9);
+      expect(p.y).toBeCloseTo(spine[i].y, 9);
+      expect(p.z).toBeCloseTo(spine[i].z, 9);
+    }
+    expect(spineAt(spine, -5)).toEqual(spineAt(spine, 0));
+    expect(spineAt(spine, 999)).toEqual(spineAt(spine, SPINE_N - 1));
+  });
+
+  it("numa espinha reta, o meio do caminho é o ponto médio", () => {
+    const { spine } = createDragon();
+    const mid = spineAt(spine, 6.5);
+    expect(mid.z).toBeCloseTo((spine[6].z + spine[7].z) / 2, 9);
+    expect(mid.x).toBeCloseTo(spine[6].x, 9);
+  });
+
+  it("o raio contínuo casa com o das vértebras e não sai da faixa entre vizinhas", () => {
+    for (let i = 0; i < SPINE_N; i++) expect(radiusAt(i)).toBeCloseTo(spineRadius(i), 9);
+    for (let t = 0; t < SPINE_N - 1; t += 0.13) {
+      const lo = Math.min(spineRadius(Math.floor(t)), spineRadius(Math.floor(t) + 1));
+      const hi = Math.max(spineRadius(Math.floor(t)), spineRadius(Math.floor(t) + 1));
+      expect(radiusAt(t)).toBeGreaterThanOrEqual(lo - 1e-9);
+      expect(radiusAt(t)).toBeLessThanOrEqual(hi + 1e-9);
+    }
+    expect(radiusAt(-1)).toBe(spineRadius(0));
+    expect(radiusAt(99)).toBe(spineRadius(SPINE_N - 1));
+  });
+});
+
+describe("asa do dragão", () => {
+  const span = (flap: number, fold: number) => Math.max(...wingPose(flap, fold).tips.map((t) => t.x));
+
+  it("aberta é larga; recolher encolhe a envergadura e leva as pontas pra trás", () => {
+    expect(span(0, 0)).toBeGreaterThan(9);
+    expect(span(0, 1)).toBeLessThan(span(0, 0) * 0.6);
+    const open = wingPose(0, 0).tips[0];
+    const shut = wingPose(0, 1).tips[0];
+    expect(shut.z).toBeLessThan(open.z);
+  });
+
+  it("bater pra cima sobe a ponta mais do que o cotovelo", () => {
+    const flat = wingPose(0, 0);
+    const up = wingPose(0.6, 0);
+    const rise = (a: { y: number }, b: { y: number }) => b.y - a.y;
+    expect(rise(flat.elbow, up.elbow)).toBeGreaterThan(0);
+    expect(rise(flat.tips[0], up.tips[0])).toBeGreaterThan(rise(flat.elbow, up.elbow));
+  });
+
+  it("os ossos não esticam: comprimentos iguais em qualquer pose", () => {
+    const a = wingPose(0, 0);
+    for (const [flap, fold] of [[0.7, 0], [-0.4, 0.5], [0.2, 1], [0, 3]]) {
+      const b = wingPose(flap, fold);
+      expect(b.elbow.distanceTo(b.shoulder)).toBeCloseTo(a.elbow.distanceTo(a.shoulder), 9);
+      expect(b.wrist.distanceTo(b.elbow)).toBeCloseTo(a.wrist.distanceTo(a.elbow), 9);
+      b.tips.forEach((t, i) => expect(t.distanceTo(b.wrist)).toBeCloseTo(a.tips[i].distanceTo(a.wrist), 9));
+    }
   });
 });

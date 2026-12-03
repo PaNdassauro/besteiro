@@ -62,6 +62,32 @@ export function haste(d: Dragon): number {
   return Math.min(T.maxHaste, 1 + T.roundHaste * (d.level - 1));
 }
 
+/** Raio do corpo num ponto qualquer da espinha (t em unidades de vértebra). */
+export function radiusAt(t: number): number {
+  const c = Math.min(SPINE_N - 1, Math.max(0, t));
+  const i = Math.min(SPINE_N - 2, Math.floor(c));
+  const u = c - i;
+  return spineRadius(i) * (1 - u) + spineRadius(i + 1) * u;
+}
+
+/**
+ * Ponto da espinha em t (unidades de vértebra), numa curva suave que passa por todas
+ * as vértebras (Catmull-Rom). Fora de [0, N-1] fica na ponta.
+ */
+export function spineAt(spine: readonly V3[], t: number): V3 {
+  const last = spine.length - 1;
+  const c = Math.min(last, Math.max(0, t));
+  const i = Math.min(last - 1, Math.floor(c));
+  const u = c - i;
+  const p0 = spine[Math.max(0, i - 1)];
+  const p1 = spine[i];
+  const p2 = spine[i + 1];
+  const p3 = spine[Math.min(last, i + 2)];
+  const f = (a: number, b: number, cc: number, d: number) =>
+    0.5 * (2 * b + (cc - a) * u + (2 * a - 5 * b + 4 * cc - d) * u * u + (3 * b - a - 3 * cc + d) * u * u * u);
+  return { x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), z: f(p0.z, p1.z, p2.z, p3.z) };
+}
+
 export function createDragon(level = 1): Dragon {
   const hp = Math.round(T.dragonHp * (1 + T.roundHp * (level - 1)));
   const spine: V3[] = [];
