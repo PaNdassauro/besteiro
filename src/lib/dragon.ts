@@ -1,0 +1,292 @@
+import { hurtPlayer, type State } from "./game";
+import { bodyCenter } from "./player";
+import { T } from "./tuning";
+import { add, dist, len, lerp, norm, rand, scale, sub, v3, type V3 } from "./vec";
+
+/**
+ * O dragão é uma corrente: a cabeça (spine[0]) persegue um alvo e cada vértebra
+ * segue a anterior a uma distância fixa — o corpo desenha o caminho que a cabeça fez.
+ */
+export const SPINE_N = 18;
+export const SPACING = 1.5;
+
+export type DragonMode =
+  | "circle" // voa em volta da arena
+  | "breathTell" // paira, abre a boca
+  | "breath" // jorra bolas de fogo
+  | "swoopTell" // empina e ruge
+  | "swoop" // rasante em linha reta
+  | "slamDive" // (enfurecido) mergulha pro chão
+  | "slamLanded" // pousado: onda de choque, cabeça exposta
+  | "recover" // volta pra órbita
+  | "dead";
+
+type Attack = "breath" | "swoop" | "slam";
+
+export type Dragon = {
+  hp: number;
+  maxHp: number;
+  enraged: boolean;
+  mode: DragonMode;
+  t: number; // tempo no modo atual
+  modeDur: number;
+  spine: V3[];
+  vel: V3; // da cabeça
+  face: V3; // pra onde a cabeça olha
+  anchor: V3; // alvo travado do ataque atual
+  orbit: number;
+  orbitDir: number;
+  lastAttack: Attack | null;
+  fireCd: number;
+  struck: boolean; // o ataque de contato atual já acertou
+  waved: boolean; // a segunda onda do pouso já saiu
+  mouth: number; // 0 fechada … 1 aberta
+  flash: number; // pisca ao levar dano
+};
+
+/** Raio de colisão (e de desenho) da vértebra i. 0 é a cabeça. */
+export function spineRadius(i: number): number {
+  if (i === 0) return 1.5;
+  const u = i / (SPINE_N - 1);
+  return u < 0.3 ? 0.95 + (1.5 - 0.95) * (u / 0.3) : 1.5 + (0.25 - 1.5) * ((u - 0.3) / 0.7);
+}
+
+export function createDragon(): Dragon {
+  const spine: V3[] = [];
+  for (let i = 0; i < SPINE_N; i++) spine.push(v3(T.orbitR, T.orbitH, -i * SPACING));
+  return {
+    hp: T.dragonHp,
+    maxHp: T.dragonHp,
+    enraged: false,
+    mode: "circle",
+    t: 0,
+    modeDur: 3,
+    spine,
+    vel: v3(0, 0, 10),
+    face: v3(0, 0, 1),
+    anchor: v3(),
+    orbit: 0,
+    orbitDir: 1,
+    lastAttack: null,
+    fireCd: 0,
+    struck: false,
+    waved: false,
+    mouth: 0,
+    flash: 0,
+  };
+}
+
+function roll(s: State): number {
+  const [x, next] = rand(s.rng);
+  s.rng = next;
+  return x;
+}
+
+function setMode(d: Dragon, mode: DragonMode): void {
+  d.mode = mode;
+  d.t = 0;
+  // a volta pra órbita começa do ângulo em que a cabeça está
+  if (mode === "recover") d.orbit = Math.atan2(d.spine[0].z, d.spine[0].x);
+}
+
+/** Cabeça acelera rumo ao alvo, freando na chegada. */
+function seek(d: Dragon, target: V3, speed: number, accel: number, dt: number): void {
+  const head = d.spine[0];
+  const to = sub(target, head);
+  const dd = len(to);
+  const desired = dd > 1e-3 ? scale(to, Math.min(speed, dd * 3) / dd) : v3();
+  const dv = sub(desired, d.vel);
+  const m = len(dv);
+  const maxDv = accel * dt;
+  d.vel = add(d.vel, m > maxDv ? scale(dv, maxDv / m) : dv);
+  d.spine[0] = add(head, scale(d.vel, dt));
+}
+
+function turnFace(d: Dragon, dir: V3, rate: number, dt: number): void {
+  d.face = norm(lerp(d.face, dir, 1 - Math.exp(-rate * dt)), d.face);
+}
+
+function orbitPoint(d: Dragon, time: number): V3 {
+  return v3(Math.cos(d.orbit) * T.orbitR, T.orbitH + Math.sin(time * 1.3) * 2.5, Math.sin(d.orbit) * T.orbitR);
+}
+
+/** Ponto de pairar: a 20 m do jogador, do lado em que o dragão já está. */
+function hoverPoint(d: Dragon, playerPos: V3): V3 {
+  const head = d.spine[0];
+  const away = norm(v3(head.x - playerPos.x, 0, head.z - playerPos.z), v3(1, 0, 0));
+  return v3(playerPos.x + away.x * 20, 7, playerPos.z + away.z * 20);
+}
+
+function startAttack(s: State): void {
+  const d = s.dragon;
+  const all: Attack[] = d.enraged ? ["breath", "swoop", "slam"] : ["breath", "swoop"];
+  const options = all.filter((a) => a !== d.lastAttack);
+  const pick = options[Math.floor(roll(s) * options.length)] ?? "breath";
+  d.lastAttack = pick;
+  d.struck = false;
+  d.waved = false;
+  if (pick === "breath") setMode(d, "breathTell");
+  else if (pick === "swoop") {
+    d.anchor = add(d.spine[0], v3(0, 4, 0));
+    setMode(d, "swoopTell");
+    s.events.push({ type: "roar" });
+  } else {
+    // pousa entre o centro e o jogador
+    const p = s.player.pos;
+    const r = Math.hypot(p.x, p.z);
+    const k = r > 1e-6 ? Math.min(r * 0.5, 10) / r : 0;
+    d.anchor = v3(p.x * k, 1.8, p.z * k);
+    setMode(d, "slamDive");
+    s.events.push({ type: "roar" });
+  }
+}
+
+function spitFire(s: State): void {
+  const d = s.dragon;
+  const p = s.player;
+  const mouth = add(d.spine[0], scale(d.face, 1.8));
+  const pc = bodyCenter(p);
+  const eta = dist(mouth, pc) / T.fireSpeed;
+  // antecipa só parte do movimento: correr reto ainda apanha, mudar de direção escapa
+  const aim = add(pc, scale(v3(p.vel.x, 0, p.vel.z), eta * 0.6));
+  aim.x += (roll(s) - 0.5) * 1.6;
+  aim.z += (roll(s) - 0.5) * 1.6;
+  const dir = norm(sub(aim, mouth));
+  const yaws = d.enraged ? [-0.14, 0, 0.14] : [0];
+  for (const a of yaws) {
+    const c = Math.cos(a);
+    const sn = Math.sin(a);
+    const fan = v3(dir.x * c - dir.z * sn, dir.y, dir.x * sn + dir.z * c);
+    s.fireballs.push({ pos: { ...mouth }, vel: scale(fan, T.fireSpeed), ttl: T.fireTtl });
+  }
+  s.events.push({ type: "fire" });
+}
+
+/** Encostou no jogador durante um ataque de contato? Um acerto por ataque. */
+function contact(s: State): void {
+  const d = s.dragon;
+  if (d.struck) return;
+  const pc = bodyCenter(s.player);
+  for (let i = 0; i < 12; i++) {
+    if (dist(d.spine[i], pc) < spineRadius(i) + T.bodyR) {
+      d.struck = hurtPlayer(s, T.swoopDamage);
+      return;
+    }
+  }
+}
+
+export function stepDragon(s: State, dt: number): void {
+  const d = s.dragon;
+  const p = s.player;
+  d.t += dt;
+  d.flash = Math.max(0, d.flash - dt);
+  const toPlayer = norm(sub(bodyCenter(p), d.spine[0]), d.face);
+  let mouthGoal = 0;
+
+  switch (d.mode) {
+    case "circle": {
+      d.orbit += d.orbitDir * (d.enraged ? 0.75 : 0.6) * dt;
+      seek(d, orbitPoint(d, s.time), d.enraged ? 20 : 16, 30, dt);
+      turnFace(d, norm(d.vel, d.face), 6, dt);
+      if (d.t > d.modeDur) startAttack(s);
+      break;
+    }
+    case "breathTell": {
+      seek(d, hoverPoint(d, p.pos), 12, 25, dt);
+      turnFace(d, toPlayer, 8, dt);
+      mouthGoal = 1;
+      if (d.t > 0.9) {
+        d.fireCd = 0;
+        setMode(d, "breath");
+      }
+      break;
+    }
+    case "breath": {
+      seek(d, hoverPoint(d, p.pos), 12, 25, dt);
+      turnFace(d, toPlayer, 8, dt);
+      mouthGoal = 1;
+      d.fireCd -= dt;
+      while (d.fireCd <= 0) {
+        spitFire(s);
+        d.fireCd += d.enraged ? 0.22 : 0.13;
+      }
+      if (d.t > 2.2) setMode(d, "recover");
+      break;
+    }
+    case "swoopTell": {
+      seek(d, d.anchor, 6, 20, dt);
+      turnFace(d, toPlayer, 8, dt);
+      mouthGoal = 0.6;
+      if (d.t > (d.enraged ? 0.6 : 0.8)) {
+        // trava a linha do rasante, antecipando um pouco o jogador
+        const aim = v3(p.pos.x + p.vel.x * 0.35, 1.5, p.pos.z + p.vel.z * 0.35);
+        const dir = norm(sub(aim, d.spine[0]));
+        d.anchor = v3(aim.x + dir.x * 18, 2, aim.z + dir.z * 18);
+        setMode(d, "swoop");
+      }
+      break;
+    }
+    case "swoop": {
+      seek(d, d.anchor, T.swoopSpeed, 90, dt);
+      turnFace(d, norm(d.vel, d.face), 10, dt);
+      mouthGoal = 0.4;
+      contact(s);
+      if (dist(d.spine[0], d.anchor) < 3 || d.t > 2.5) setMode(d, "recover");
+      break;
+    }
+    case "slamDive": {
+      seek(d, d.anchor, 28, 60, dt);
+      turnFace(d, norm(d.vel, d.face), 10, dt);
+      contact(s);
+      if (dist(d.spine[0], d.anchor) < 1.5 || d.t > 2.5) {
+        s.waves.push({ x: d.anchor.x, z: d.anchor.z, r: 0 });
+        s.events.push({ type: "slam", pos: { ...d.anchor } });
+        setMode(d, "slamLanded");
+      }
+      break;
+    }
+    case "slamLanded": {
+      seek(d, d.anchor, 6, 30, dt);
+      turnFace(d, toPlayer, 4, dt);
+      mouthGoal = 0.3;
+      if (!d.waved && d.t > 1.5) {
+        d.waved = true;
+        s.waves.push({ x: d.anchor.x, z: d.anchor.z, r: 0 });
+        s.events.push({ type: "slam", pos: { ...d.anchor } });
+      }
+      if (d.t > 3.4) setMode(d, "recover");
+      break;
+    }
+    case "recover": {
+      d.orbit += d.orbitDir * 0.3 * dt;
+      seek(d, orbitPoint(d, s.time), 16, 30, dt);
+      turnFace(d, norm(d.vel, d.face), 6, dt);
+      if (d.t > 1.2) {
+        d.modeDur = d.enraged ? 1.6 + roll(s) * 1.2 : 2.5 + roll(s) * 2;
+        if (roll(s) < 0.3) d.orbitDir = -d.orbitDir;
+        setMode(d, "circle");
+      }
+      break;
+    }
+    case "dead": {
+      d.vel = v3(d.vel.x * (1 - 2 * dt), d.vel.y - T.gravity * dt, d.vel.z * (1 - 2 * dt));
+      d.spine[0] = add(d.spine[0], scale(d.vel, dt));
+      break;
+    }
+  }
+
+  d.mouth += (mouthGoal - d.mouth) * (1 - Math.exp(-10 * dt));
+
+  // corrente: cada vértebra a SPACING da anterior, nenhuma atravessa o chão
+  for (let i = 0; i < SPINE_N; i++) {
+    if (i > 0) {
+      const dir = norm(sub(d.spine[i], d.spine[i - 1]), v3(0, 0, -1));
+      d.spine[i] = add(d.spine[i - 1], scale(dir, SPACING));
+    }
+    const floor = spineRadius(i) * 0.8;
+    if (d.spine[i].y < floor) {
+      d.spine[i].y = floor;
+      if (i === 0 && d.vel.y < 0) d.vel.y = 0;
+    }
+  }
+}

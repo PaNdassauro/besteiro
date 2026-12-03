@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>besteiro</title>
+    <link rel="icon" href="data:," />
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: #090909;
+        overflow: hidden;
+        font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+        color: #d8d8d8;
+        user-select: none;
+      }
+      #view {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      .hud {
+        position: fixed;
+        white-space: pre;
+        font-weight: bold;
+        font-size: 16px;
+        line-height: 1.25;
+        text-shadow: 0 0 6px #000, 0 0 2px #000;
+        pointer-events: none;
+      }
+      #boss {
+        top: 18px;
+        left: 0;
+        right: 0;
+        text-align: center;
+      }
+      #boss.enraged {
+        color: #ff9a6a;
+      }
+      #vitals {
+        left: 22px;
+        bottom: 18px;
+      }
+      #bow {
+        right: 22px;
+        bottom: 18px;
+        text-align: right;
+      }
+      #cross {
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 20px;
+      }
+      #cross.hit {
+        color: #ffe060;
+      }
+      #msg {
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        font-size: 18px;
+        line-height: 1.5;
+        background: rgba(0, 0, 0, 0.55);
+      }
+      #msg:empty {
+        display: none;
+      }
+      .dmg {
+        position: fixed;
+        font-weight: bold;
+        font-size: 18px;
+        pointer-events: none;
+        text-shadow: 0 0 4px #000;
+        transform: translate(-50%, -50%);
+        animation: rise 0.7s ease-out forwards;
+      }
+      .dmg.crit {
+        color: #ffe060;
+        font-size: 24px;
+      }
+      @keyframes rise {
+        to {
+          opacity: 0;
+          margin-top: -46px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="boss" class="hud"></div>
+    <div id="vitals" class="hud"></div>
+    <div id="bow" class="hud"></div>
+    <div id="cross" class="hud">+</div>
+    <div id="msg" class="hud"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
