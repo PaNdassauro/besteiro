@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gridFor } from "../render/ascii";
+import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
 import { bar } from "./hud";
 
 describe("bar", () => {
@@ -23,6 +24,7 @@ describe("bar", () => {
 describe("gridFor", () => {
   it("célula 3:5 — full hd com glifo de 16px", () => {
     expect(gridFor(1920, 1080, 16)).toEqual({ cols: 200, rows: 67 });
+    expect(gridFor(1920, 1080, 12)).toEqual({ cols: 266, rows: 90 });
   });
 
   it("glifo maior, menos células; nunca degenera", () => {
@@ -31,5 +33,41 @@ describe("gridFor", () => {
     expect(big.cols).toBeLessThan(small.cols);
     expect(big.rows).toBeLessThan(small.rows);
     expect(gridFor(1, 1, 32)).toEqual({ cols: 8, rows: 4 });
+  });
+});
+
+describe("glifos", () => {
+  it("são os 95 ASCII imprimíveis, sem repetição", () => {
+    expect(CHARSET).toHaveLength(95);
+    expect(new Set(CHARSET).size).toBe(95);
+    expect(CHARSET[0]).toBe(" ");
+    expect(CHARSET[94]).toBe("~");
+  });
+
+  it("a tabela vai do glifo mais vazio ao mais cheio, sem nunca perder tinta", () => {
+    const inks = [0, 50, 10, 90, 30, 30, 100, 70];
+    const lut = buildLut(inks);
+    expect(lut).toHaveLength(256);
+    expect(lut[0]).toBe(0);
+    expect(lut[255]).toBe(6);
+    for (let i = 1; i < lut.length; i++) expect(inks[lut[i]]).toBeGreaterThanOrEqual(inks[lut[i - 1]]);
+    // todo nível de tinta distinto aparece
+    expect(new Set([...lut].map((g) => inks[g]))).toEqual(new Set(inks));
+  });
+
+  it("tabela aguenta glifos todos iguais e lista vazia", () => {
+    expect(new Set(buildLut([5, 5, 5])).size).toBe(1);
+    expect(buildLut([])).toHaveLength(256);
+  });
+
+  it("o traço de contorno é perpendicular ao gradiente", () => {
+    expect(edgeGlyph(1, 0)).toBe("|");
+    expect(edgeGlyph(-1, 0)).toBe("|");
+    expect(edgeGlyph(0, 1)).toBe("-");
+    expect(edgeGlyph(0, -1)).toBe("-");
+    expect(edgeGlyph(1, 1)).toBe("\\"); // mais claro em cima à direita
+    expect(edgeGlyph(-1, -1)).toBe("\\");
+    expect(edgeGlyph(1, -1)).toBe("/");
+    expect(edgeGlyph(-1, 1)).toBe("/");
   });
 });

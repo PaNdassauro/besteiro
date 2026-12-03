@@ -89,6 +89,7 @@ document.addEventListener("keydown", (e) => {
   if (e.code === "ShiftLeft" || e.code === "ShiftRight") dashQueued = true;
   if (e.code === "KeyR" && (game.status !== "playing" || demo)) restart();
   if (e.code === "KeyM") sfx.muted = !sfx.muted;
+  if (e.code === "KeyE") view.toggleEdges();
   if (e.code === "Minus") view.setCell(view.cellH - 2);
   if (e.code === "Equal") view.setCell(view.cellH + 2);
   if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
@@ -146,7 +147,7 @@ function drawHud(): void {
         "WASD  andar          MOUSE  olhar\n" +
         "CLIQUE  atirar       BOTÃO DIREITO  mirar\n" +
         "ESPAÇO  pular        SHIFT  esquivar\n" +
-        "- / =  tamanho do glifo     M  som\n\n" +
+        "- / =  tamanho do glifo     E  contorno     M  som\n\n" +
         "a cabeça leva dano crítico · pule a onda de choque\n\n[ clique para começar ]";
     } else if (game.status === "won") msg = "DRAGÃO ABATIDO\n\n[ R ] lutar de novo";
     else if (game.status === "lost") msg = "VOCÊ MORREU\n\n[ R ] tentar de novo";
