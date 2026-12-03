@@ -3,11 +3,13 @@ import { SPACING, SPINE_N, spineRadius } from "../lib/dragon";
 import type { GameEvent, State } from "../lib/game";
 import { T } from "../lib/tuning";
 import type { V3 } from "../lib/vec";
-import { AsciiPass } from "./ascii";
+import { kindFor } from "../lib/kinds";
+import { AsciiPass, NO_OUTLINE_LAYER } from "./ascii";
 import { Crossbow, setBar } from "./crossbow";
 
-const DRAGON_RED = 0xe0402c;
-const DRAGON_FURY = 0xff8a1e;
+const MAX_BURNS = 180;
+const BOLT_COLOR = new THREE.Color(0x9affd0);
+const FOCUS_COLOR = new THREE.Color(0xffd040);
 const MAX_BOLTS = 64;
 const MAX_FIRE = 256;
 const MAX_SPARKS = 256;
@@ -150,7 +152,7 @@ export class View {
   private scene = new THREE.Scene();
   private ascii = new AsciiPass();
 
-  private dragonMat = new THREE.MeshLambertMaterial({ color: DRAGON_RED, flatShading: true, map: scaleTexture() });
+  private dragonMat = new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true, map: scaleTexture() });
   private boneMat = new THREE.MeshLambertMaterial({ color: 0xf4e4b8, flatShading: true });
   private wingMat = new THREE.MeshLambertMaterial({ color: 0x8a2a58, flatShading: true, side: THREE.DoubleSide });
   private flames: THREE.Mesh[] = [];
@@ -166,6 +168,7 @@ export class View {
   private bolts: THREE.InstancedMesh;
   private fire: THREE.InstancedMesh;
   private sparkMesh: THREE.InstancedMesh;
+  private burnMesh: THREE.InstancedMesh;
   private sparks: Spark[] = [];
   private waves: THREE.Mesh[] = [];
   private dummy = new THREE.Object3D();
@@ -185,6 +188,7 @@ export class View {
     this.scene.background = new THREE.Color(0x000000);
     this.scene.fog = new THREE.Fog(0x000000, 45, 150);
     this.camera.rotation.order = "YXZ";
+    this.camera.layers.enable(NO_OUTLINE_LAYER);
     this.scene.add(this.camera);
 
     const sun = new THREE.DirectionalLight(0xbfd0ff, 2.2);
@@ -225,6 +229,7 @@ export class View {
       if (i % 2 === 0) {
         const flame = new THREE.Mesh(flameGeo, flameMat);
         flame.position.y = h / 2 + 1.6;
+        flame.layers.set(NO_OUTLINE_LAYER);
         pillar.add(flame);
         this.flames.push(flame);
       }
@@ -280,9 +285,12 @@ export class View {
     }
     const starGeo = new THREE.BufferGeometry();
     starGeo.setAttribute("position", new THREE.Float32BufferAttribute(starPos, 3));
-    this.scene.add(
-      new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x8aa4ff, size: 1, sizeAttenuation: false, fog: false })),
+    const stars = new THREE.Points(
+      starGeo,
+      new THREE.PointsMaterial({ color: 0x8aa4ff, size: 1, sizeAttenuation: false, fog: false }),
     );
+    stars.layers.set(NO_OUTLINE_LAYER);
+    this.scene.add(stars);
 
     // dragão: vértebras facetadas (parecem escamas em ASCII), com espinho dorsal
     const segGeo = new THREE.IcosahedronGeometry(1, 1);
@@ -386,12 +394,12 @@ export class View {
     // projéteis e efeitos
     this.bolts = new THREE.InstancedMesh(
       new THREE.CylinderGeometry(0.1, 0.1, 2.2, 5).rotateX(Math.PI / 2),
-      new THREE.MeshBasicMaterial({ color: 0x9affd0 }),
+      new THREE.MeshBasicMaterial({ color: 0xffffff }),
       MAX_BOLTS,
     );
     this.fire = new THREE.InstancedMesh(
       new THREE.IcosahedronGeometry(0.75, 1),
-      new THREE.MeshBasicMaterial({ color: 0xff8a20, fog: false }),
+      new THREE.MeshBasicMaterial({ color: 0xffc050, fog: false }),
       MAX_FIRE,
     );
     this.sparkMesh = new THREE.InstancedMesh(
@@ -399,11 +407,27 @@ export class View {
       new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }),
       MAX_SPARKS,
     );
-    for (const m of [this.bolts, this.fire, this.sparkMesh]) {
+    // chão em chamas: três línguas de fogo por foco
+    // base amarela, ponta vermelho-escura: o degradê vira glifos diferentes de baixo pra cima
+    const flameCone = new THREE.ConeGeometry(1, 1, 5, 4).translate(0, 0.5, 0);
+    const ys = flameCone.getAttribute("position");
+    const tones: number[] = [];
+    for (let i = 0; i < ys.count; i++) {
+      const y = ys.getY(i);
+      tones.push(1 - 0.45 * y, 0.8 * (1 - y) ** 1.5, 0.1 * (1 - y));
+    }
+    flameCone.setAttribute("color", new THREE.Float32BufferAttribute(tones, 3));
+    this.burnMesh = new THREE.InstancedMesh(
+      flameCone,
+      new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }),
+      MAX_BURNS,
+    );
+    for (const m of [this.bolts, this.fire, this.sparkMesh, this.burnMesh]) {
       m.frustumCulled = false;
       m.count = 0;
       this.scene.add(m);
     }
+    for (const m of [this.fire, this.sparkMesh, this.burnMesh]) m.layers.set(NO_OUTLINE_LAYER);
     const waveGeo = new THREE.CylinderGeometry(1, 1, T.waveHeight, 64, 1, true).translate(0, T.waveHeight / 2, 0);
     const waveMat = new THREE.MeshBasicMaterial({ color: 0xff5ad0, side: THREE.DoubleSide, fog: false });
     for (let i = 0; i < MAX_WAVES; i++) {
@@ -414,6 +438,7 @@ export class View {
     }
 
     // a besta, presa à câmera
+    this.bow.group.scale.setScalar(0.85);
     this.camera.add(this.bow.group);
 
     this.resize();
@@ -502,13 +527,32 @@ export class View {
     for (const b of s.bolts) {
       if (n >= MAX_BOLTS) break;
       set(this.dummy.position, b.pos);
-      this.dummy.scale.setScalar(1);
+      this.dummy.scale.set(b.focus ? 2.2 : 1, b.focus ? 2.2 : 1, b.focus ? 1.6 : 1);
       this.dummy.lookAt(b.pos.x + b.vel.x, b.pos.y + b.vel.y, b.pos.z + b.vel.z);
       this.dummy.updateMatrix();
-      this.bolts.setMatrixAt(n++, this.dummy.matrix);
+      this.bolts.setMatrixAt(n, this.dummy.matrix);
+      this.bolts.setColorAt(n++, b.focus ? FOCUS_COLOR : BOLT_COLOR);
     }
     this.bolts.count = n;
     this.bolts.instanceMatrix.needsUpdate = true;
+    if (this.bolts.instanceColor) this.bolts.instanceColor.needsUpdate = true;
+
+    // chão em chamas
+    n = 0;
+    this.dummy.rotation.set(0, 0, 0);
+    s.burns.forEach((b, i) => {
+      for (let k = 0; k < 3 && n < MAX_BURNS; k++) {
+        const a = i * 2.4 + k * 2.1;
+        const fade = Math.min(1, b.ttl * 2);
+        const flick = 0.75 + 0.45 * Math.sin(this.clock * (11 + k * 3) + i * 1.3 + k);
+        this.dummy.position.set(b.x + Math.cos(a) * b.r * 0.45, 0, b.z + Math.sin(a) * b.r * 0.45);
+        this.dummy.scale.set(b.r * 0.45 * fade, (0.7 + k * 0.35) * flick * fade, b.r * 0.45 * fade);
+        this.dummy.updateMatrix();
+        this.burnMesh.setMatrixAt(n++, this.dummy.matrix);
+      }
+    });
+    this.burnMesh.count = n;
+    this.burnMesh.instanceMatrix.needsUpdate = true;
 
     // fogo
     n = 0;
@@ -553,11 +597,18 @@ export class View {
       f.scale.setScalar(0.8 + 0.35 * Math.sin(this.clock * 13 + i * 2.1));
       f.rotation.y = this.clock * 3 + i;
     });
-    this.dragonMat.emissive.setScalar(Math.min(1, d.flash * 8));
-    this.dragonMat.color.set(d.enraged ? DRAGON_FURY : DRAGON_RED);
+    this.dragonMat.emissive.setScalar(Math.min(0.4, d.flash * 4));
+    const kind = kindFor(d.level);
+    this.dragonMat.color.set(d.mode === "dead" ? 0x5a5a5a : d.enraged ? kind.fury : kind.color);
+    this.wingMat.color.set(d.mode === "dead" ? 0x3a3a3a : kind.wing);
     this.eyeMat.color.set(d.mode === "dead" ? 0x222222 : d.enraged ? 0xffffff : 0xffd020);
 
-    this.ascii.render(this.renderer, this.scene, this.camera, Math.min(1, p.hurtT * 2.5));
+    this.ascii.render(this.renderer, this.scene, this.camera, {
+      hurt: Math.min(1, p.hurtT * 2.5),
+      danger: s.status === "playing" && p.hp < p.maxHp * 0.3 ? 1 : 0,
+      focus: Math.min(1, p.focus),
+      time: this.clock,
+    });
   }
 
   private drawDragon(s: State): void {
@@ -590,17 +641,18 @@ export class View {
 
   private drawBow(s: State): void {
     const b = s.bow;
-    const reloadP = b.loaded ? 1 : 1 - b.reloadT / T.reload; // 0 logo após o tiro → 1 armada
-    const dip = b.loaded ? 0 : Math.sin(reloadP * Math.PI);
+    const reloadP = b.loaded ? 1 : 1 - b.reloadT / s.stats.reload; // 0 logo após o tiro → 1 armada
+    const drink = s.player.drinkT > 0 ? Math.sin((1 - s.player.drinkT / T.flaskTime) * Math.PI) : 0;
+    const dip = (b.loaded ? 0 : Math.sin(reloadP * Math.PI)) + drink * 2.2;
     const k = this.aimK;
     const g = this.bow.group;
     // na cintura: à direita, levemente virada pro centro. Mirando: no eixo, olhando pela canaleta.
     g.position.set(
-      0.3 * (1 - k),
-      -0.36 + 0.1 * k - dip * 0.09 + Math.sin(this.bob * 2) * 0.01,
+      0.32 * (1 - k),
+      -0.4 + 0.12 * k - dip * 0.09 + Math.sin(this.bob * 2) * 0.01,
       -0.95 + 0.12 * k + b.kick * 0.13 + Math.cos(this.bob) * 0.008,
     );
     g.rotation.set(0.05 + b.kick * 0.14 - dip * 0.2, 0.09 * (1 - k), dip * 0.22 * (1 - k));
-    this.bow.pose(reloadP);
+    this.bow.pose(reloadP, s.player.focus > 0);
   }
 }

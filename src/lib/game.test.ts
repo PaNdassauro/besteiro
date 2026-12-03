@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { botInput } from "./bot";
-import { SPACING, SPINE_N, spineRadius } from "./dragon";
-import { createGame, hurtDragon, hurtPlayer, step, type GameEvent, type State } from "./game";
+import { createDragon, damageMult, haste, SPACING, SPINE_N, spineRadius } from "./dragon";
+import { chooseUpgrade, createGame, hurtDragon, hurtPlayer, step, type GameEvent, type State } from "./game";
 import { lookDir, NO_INPUT, type Input } from "./player";
 import { T } from "./tuning";
+import { baseStats, offerUpgrades, upgradeById, UPGRADES } from "./upgrades";
 import { dist, rand, segSphere, v3 } from "./vec";
 
 const DT = 1 / 120;
@@ -139,7 +140,7 @@ describe("besta", () => {
     const s = createGame();
     const fire = { ...NO_INPUT, fire: true, pitch: -1 }; // pro chão, longe do dragão
     step(s, fire, DT);
-    expect(s.events).toContainEqual({ type: "shot" });
+    expect(s.events).toContainEqual({ type: "shot", focus: false });
     expect(s.bow.loaded).toBe(false);
     expect(s.bolts).toHaveLength(1);
 
@@ -179,7 +180,7 @@ describe("besta", () => {
     ] as const) {
       const s = createGame();
       const c = s.dragon.spine[i];
-      s.bolts.push({ pos: v3(c.x, c.y - 5, c.z), vel: v3(0, T.boltSpeed, 0), ttl: 1, stuck: false });
+      s.bolts.push({ pos: v3(c.x, c.y - 5, c.z), vel: v3(0, T.boltSpeed, 0), ttl: 1, stuck: false, dmg: T.boltDamage, focus: false });
       const ev = run(s, 0.2, idle);
       const hit = ev.find((e) => e.type === "hit");
       expect(hit).toMatchObject({ crit, dmg: T.boltDamage * (crit ? T.headMult : 1) });
@@ -307,5 +308,241 @@ describe("a luta inteira", () => {
     run(a, 30, botInput);
     run(b, 30, botInput);
     expect(a).toEqual(b);
+  });
+});
+
+describe("frasco", () => {
+  it("cura só no fim do gole, gasta um frasco e deixa lento e sem atirar", () => {
+    const s = createGame();
+    s.player.hp = 40;
+    step(s, { ...NO_INPUT, heal: true, moveZ: 1, fire: true, pitch: -1 }, DT);
+    expect(s.events).toContainEqual({ type: "drink" });
+    expect(s.player.flasks).toBe(T.flasks - 1);
+    expect(s.player.hp).toBe(40);
+    const ev = run(s, T.flaskTime - 0.05, () => ({ ...NO_INPUT, moveZ: 1, fire: true, pitch: -1 }));
+    expect(ev.filter((e) => e.type === "shot")).toHaveLength(0);
+    expect(Math.hypot(s.player.vel.x, s.player.vel.z)).toBeCloseTo(T.aimSpeed, 3);
+    const ev2 = run(s, 0.1, idle);
+    expect(ev2).toContainEqual({ type: "healed" });
+    expect(s.player.hp).toBe(40 + T.flaskHeal);
+  });
+
+  it("não bebe de vida cheia nem sem frasco, e não esquiva bebendo", () => {
+    const full = createGame();
+    step(full, { ...NO_INPUT, heal: true }, DT);
+    expect(full.player.flasks).toBe(T.flasks);
+
+    const empty = createGame();
+    empty.player.hp = 10;
+    empty.player.flasks = 0;
+    step(empty, { ...NO_INPUT, heal: true }, DT);
+    expect(empty.player.drinkT).toBe(0);
+
+    const s = createGame();
+    s.player.hp = 10;
+    step(s, { ...NO_INPUT, heal: true }, DT);
+    step(s, { ...NO_INPUT, dash: true, moveX: 1 }, DT);
+    expect(s.events).not.toContainEqual({ type: "dash" });
+  });
+
+  it("a cura não passa da vida máxima", () => {
+    const s = createGame();
+    s.player.hp = T.playerHp - 5;
+    step(s, { ...NO_INPUT, heal: true }, DT);
+    run(s, T.flaskTime + 0.1, idle);
+    expect(s.player.hp).toBe(T.playerHp);
+  });
+});
+
+describe("esquiva perfeita", () => {
+  it("golpe na janela da esquiva: sem dano, dá foco e arma a besta, uma vez por esquiva", () => {
+    const s = createGame();
+    step(s, { ...NO_INPUT, fire: true, pitch: -1 }, DT);
+    expect(s.bow.loaded).toBe(false);
+    step(s, { ...NO_INPUT, dash: true, moveX: 1 }, DT);
+    expect(hurtPlayer(s, 50)).toBe(false);
+    expect(hurtPlayer(s, 50)).toBe(false);
+    expect(s.events.filter((e) => e.type === "perfect")).toHaveLength(1);
+    expect(s.player.hp).toBe(T.playerHp);
+    expect(s.player.focus).toBe(T.focusTime);
+    expect(s.bow.loaded).toBe(true);
+  });
+
+  it("o virote de foco bate dobrado e gasta o foco", () => {
+    const s = createGame();
+    s.player.focus = 1;
+    step(s, { ...NO_INPUT, fire: true, pitch: -1 }, DT);
+    expect(s.events).toContainEqual({ type: "shot", focus: true });
+    expect(s.bolts[0]).toMatchObject({ dmg: T.boltDamage * T.focusMult, focus: true });
+    expect(s.player.focus).toBe(0);
+  });
+
+  it("o foco acaba sozinho", () => {
+    const s = createGame();
+    s.player.focus = T.focusTime;
+    s.player.hp = Infinity;
+    run(s, T.focusTime + 0.1, idle);
+    expect(s.player.focus).toBe(0);
+  });
+});
+
+describe("chão em chamas", () => {
+  it("bola de fogo que cai na arena deixa fogo; fora dela, não", () => {
+    const s = createGame();
+    s.player.pos = v3(-20, 0, -20);
+    s.fireballs.push({ pos: v3(5, 0.5, 5), vel: v3(0, -10, 0), ttl: 1 });
+    s.fireballs.push({ pos: v3(T.arenaR + 30, 0.5, 0), vel: v3(0, -10, 0), ttl: 1 });
+    run(s, 0.2, idle);
+    expect(s.burns).toHaveLength(1);
+    expect(s.burns[0]).toMatchObject({ x: 5, z: 5, r: T.burnR });
+    run(s, T.burnTtl, idle);
+    expect(s.burns).toHaveLength(0);
+  });
+
+  it("queima quem pisa, poupa quem está no ar ou fora do raio", () => {
+    const stand = createGame();
+    stand.dragon.hp = Infinity;
+    stand.burns.push({ x: 0, z: 0, r: T.burnR, ttl: 1 });
+    step(stand, NO_INPUT, DT);
+    expect(stand.events).toContainEqual({ type: "hurt", dmg: T.burnDamage });
+
+    const air = createGame();
+    air.burns.push({ x: 0, z: 0, r: T.burnR, ttl: 1 });
+    air.player.pos.y = 2;
+    air.player.vel.y = 5;
+    step(air, NO_INPUT, DT);
+    expect(air.events.filter((e) => e.type === "hurt")).toHaveLength(0);
+
+    const away = createGame();
+    away.burns.push({ x: T.burnR + 1, z: 0, r: T.burnR, ttl: 1 });
+    step(away, NO_INPUT, DT);
+    expect(away.events.filter((e) => e.type === "hurt")).toHaveLength(0);
+  });
+
+  it("nunca acumula além do teto", () => {
+    const s = createGame();
+    s.player.hp = Infinity;
+    s.player.pos = v3(-25, 0, -25);
+    for (let i = 0; i < T.maxBurns + 20; i++) s.fireballs.push({ pos: v3(i * 0.1, 0.25, 0), vel: v3(0, -20, 0), ttl: 1 });
+    step(s, NO_INPUT, DT);
+    expect(s.burns).toHaveLength(T.maxBurns);
+  });
+});
+
+describe("rodadas e melhorias", () => {
+  it("vencer oferece três melhorias distintas e válidas", () => {
+    const s = createGame(4);
+    hurtDragon(s, T.dragonHp);
+    expect(s.offers).toHaveLength(3);
+    expect(new Set(s.offers).size).toBe(3);
+    for (const id of s.offers) expect(upgradeById(id)).toBeDefined();
+  });
+
+  it("o sorteio é determinístico e nunca repete, mesmo pedindo mais do que existe", () => {
+    expect(offerUpgrades(7)).toEqual(offerUpgrades(7));
+    for (let seed = 1; seed < 200; seed++) {
+      const [ids] = offerUpgrades(seed, UPGRADES.length + 5);
+      expect(new Set(ids).size).toBe(UPGRADES.length);
+    }
+  });
+
+  it("toda melhoria muda os atributos pra melhor", () => {
+    for (const u of UPGRADES) {
+      const base = baseStats();
+      const s = baseStats();
+      u.apply(s);
+      expect(s, u.id).not.toEqual(base);
+      expect(s.reload).toBeLessThanOrEqual(base.reload);
+      for (const k of ["boltDamage", "headMult", "bolts", "maxHp", "maxStamina", "maxFlasks"] as const) {
+        expect(s[k], `${u.id}.${k}`).toBeGreaterThanOrEqual(base[k]);
+      }
+    }
+  });
+
+  it("escolher começa a próxima rodada: dragão mais forte, vida e frascos cheios, arena limpa", () => {
+    const s = createGame(4);
+    s.player.hp = 12;
+    s.player.flasks = 0;
+    s.burns.push({ x: 0, z: 0, r: 1, ttl: 9 });
+    expect(chooseUpgrade(s, 0)).toBe(false); // só depois de vencer
+    hurtDragon(s, T.dragonHp);
+    expect(chooseUpgrade(s, 9)).toBe(false); // índice que não existe
+    expect(chooseUpgrade(s, 1)).toBe(true);
+    expect(s.status).toBe("playing");
+    expect(s.round).toBe(2);
+    expect(s.offers).toEqual([]);
+    expect(s.dragon.maxHp).toBeGreaterThan(T.dragonHp);
+    expect(s.dragon.hp).toBe(s.dragon.maxHp);
+    expect(s.dragon.mode).toBe("circle");
+    expect(s.player.hp).toBe(s.stats.maxHp);
+    expect(s.player.flasks).toBe(s.stats.maxFlasks);
+    expect(s.burns).toEqual([]);
+    expect(s.events).toContainEqual({ type: "round" });
+    expect(s.stats).not.toEqual(baseStats());
+  });
+
+  it("couro reforçado sobe a vida máxima do besteiro na rodada seguinte", () => {
+    const s = createGame();
+    hurtDragon(s, T.dragonHp);
+    s.offers = ["hide", "winch", "twin"];
+    chooseUpgrade(s, 0);
+    expect(s.player.maxHp).toBe(T.playerHp + 30);
+    expect(s.player.hp).toBe(T.playerHp + 30);
+  });
+
+  it("tiro em leque: um virote a mais, pela metade do dano, abrindo pro lado", () => {
+    const s = createGame();
+    s.stats.bolts = 3;
+    step(s, { ...NO_INPUT, fire: true, pitch: -0.2 }, DT);
+    expect(s.bolts.map((b) => b.dmg)).toEqual([T.boltDamage, T.boltDamage / 2, T.boltDamage / 2]);
+    const [mid, a, b] = s.bolts.map((x) => x.vel.x);
+    expect(mid).toBeCloseTo(0, 6);
+    expect(Math.sign(a)).toBe(-Math.sign(b));
+  });
+
+  it("molinete azeitado recarrega mais rápido de verdade", () => {
+    const s = createGame();
+    s.stats.reload = T.reload * 0.8;
+    const fire = { ...NO_INPUT, fire: true, pitch: -1 };
+    const shots = run(s, 6, () => fire).filter((e) => e.type === "shot").length;
+    const base = run(createGame(), 6, () => fire).filter((e) => e.type === "shot").length;
+    expect(shots).toBeGreaterThan(base);
+  });
+
+  it("cada dragão tem mais vida, bate mais forte e ataca mais apressado, com teto", () => {
+    for (let level = 1; level < 12; level++) {
+      const a = createDragon(level);
+      const b = createDragon(level + 1);
+      expect(b.maxHp).toBeGreaterThan(a.maxHp);
+      expect(damageMult(b)).toBeGreaterThan(damageMult(a));
+      expect(haste(b)).toBeGreaterThanOrEqual(haste(a));
+      expect(haste(b)).toBeLessThanOrEqual(T.maxHaste);
+    }
+    expect(damageMult(createDragon(1))).toBe(1);
+    expect(haste(createDragon(1))).toBe(1);
+  });
+
+  it("do terceiro dragão em diante o pouso vem desde o começo", () => {
+    const s = createGame(5);
+    s.dragon = createDragon(3);
+    s.player.hp = Infinity;
+    const modes = new Set<string>();
+    const steps = Math.round(60 / DT);
+    for (let i = 0; i < steps; i++) {
+      step(s, NO_INPUT, DT);
+      modes.add(s.dragon.mode);
+    }
+    expect(s.dragon.enraged).toBe(false);
+    expect(modes).toContain("slamDive");
+  });
+
+  it("o bot chega pelo menos ao terceiro dragão", () => {
+    const s = createGame(2);
+    const steps = Math.round(600 / DT);
+    for (let i = 0; i < steps && s.round < 3 && s.status !== "lost"; i++) {
+      step(s, botInput(s), DT);
+      if (s.status === "won") chooseUpgrade(s, 0);
+    }
+    expect({ round: s.round, status: s.status }).toMatchObject({ round: 3 });
   });
 });

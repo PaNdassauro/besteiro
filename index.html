@@ -92,6 +92,46 @@
         color: #ffe060;
         font-size: 24px;
       }
+      .dmg.perfect {
+        color: #ffd040;
+        font-size: 26px;
+        letter-spacing: 4px;
+      }
+      .dmg.heal {
+        color: #7af0a0;
+        font-size: 22px;
+      }
+      #bow.focus,
+      #cross.focus {
+        color: #ffd040;
+      }
+      #banner {
+        top: 26%;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 34px;
+        letter-spacing: 10px;
+        color: #ffe6b0;
+        opacity: 0;
+      }
+      #banner.show {
+        animation: banner 2.6s ease-out forwards;
+      }
+      @keyframes banner {
+        0% {
+          opacity: 0;
+          letter-spacing: 26px;
+        }
+        15%,
+        70% {
+          opacity: 1;
+          letter-spacing: 10px;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
       @keyframes rise {
         to {
           opacity: 0;
@@ -106,6 +146,7 @@
     <div id="vitals" class="hud"></div>
     <div id="bow" class="hud"></div>
     <div id="cross" class="hud">+</div>
+    <div id="banner" class="hud"></div>
     <div id="msg" class="hud"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

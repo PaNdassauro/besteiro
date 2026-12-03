@@ -3,6 +3,7 @@ import { gridFor } from "../render/ascii";
 import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
 import { bar } from "./hud";
+import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
   it("desenha a fração com largura fixa", () => {
@@ -93,5 +94,21 @@ describe("arco da besta", () => {
     const [a, b, c] = limbAngles(0.4);
     expect(b).toBeGreaterThan(a);
     expect(c).toBeLessThan(b);
+  });
+});
+
+describe("linhagens", () => {
+  it("cada rodada tem um dragão de nome próprio; depois do último o ciclo recomeça numerado", () => {
+    const names = Array.from({ length: DRAGON_KINDS.length * 2 }, (_, i) => dragonName(i + 1));
+    expect(new Set(names).size).toBe(names.length);
+    expect(dragonName(1)).toBe(DRAGON_KINDS[0].name);
+    expect(dragonName(DRAGON_KINDS.length + 1)).toBe(`${DRAGON_KINDS[0].name} II`);
+    expect(kindFor(DRAGON_KINDS.length + 1)).toBe(DRAGON_KINDS[0]);
+  });
+
+  it("aguenta rodada fora do esperado", () => {
+    expect(kindFor(0)).toBe(DRAGON_KINDS[0]);
+    expect(kindFor(-4)).toBe(DRAGON_KINDS[0]);
+    expect(dragonName(DRAGON_KINDS.length * 40)).toContain("+");
   });
 });

@@ -1,6 +1,7 @@
-import { createDragon, spineRadius, stepDragon, type Dragon } from "./dragon";
+import { createDragon, damageMult, spineRadius, stepDragon, type Dragon } from "./dragon";
 import { bodyCenter, createPlayer, eyePos, lookDir, stepPlayer, NO_INPUT, type Input, type Player } from "./player";
 import { T } from "./tuning";
+import { baseStats, offerUpgrades, upgradeById, type Stats } from "./upgrades";
 import { add, dist, lerp, scale, segSphere, type V3 } from "./vec";
 
 export type Status = "playing" | "won" | "lost";
@@ -11,12 +12,29 @@ export type Crossbow = {
   kick: number; // 1 no disparo, decai — só pro coice visual
 };
 
-export type Bolt = { pos: V3; vel: V3; ttl: number; stuck: boolean };
+export type Bolt = { pos: V3; vel: V3; ttl: number; stuck: boolean; dmg: number; focus: boolean };
 export type Fireball = { pos: V3; vel: V3; ttl: number };
 export type Shockwave = { x: number; z: number; r: number };
+/** Chão em chamas: fica onde uma bola de fogo caiu. */
+export type Burn = { x: number; z: number; r: number; ttl: number };
 
 export type GameEvent =
-  | { type: "shot" | "reloaded" | "dash" | "jump" | "roar" | "enrage" | "fire" | "won" | "lost" }
+  | {
+      type:
+        | "reloaded"
+        | "dash"
+        | "jump"
+        | "drink"
+        | "healed"
+        | "perfect"
+        | "roar"
+        | "enrage"
+        | "fire"
+        | "won"
+        | "lost"
+        | "round";
+    }
+  | { type: "shot"; focus: boolean }
   | { type: "hit"; pos: V3; dmg: number; crit: boolean }
   | { type: "hurt"; dmg: number }
   | { type: "slam"; pos: V3 };
@@ -25,35 +43,60 @@ export type State = {
   time: number;
   status: Status;
   rng: number;
+  round: number; // 1 = primeiro dragão
+  stats: Stats;
+  /** Melhorias oferecidas depois de uma vitória (ids). */
+  offers: string[];
   player: Player;
   bow: Crossbow;
   dragon: Dragon;
   bolts: Bolt[];
   fireballs: Fireball[];
   waves: Shockwave[];
+  burns: Burn[];
   /** Eventos do último passo (limpos a cada `step`). */
   events: GameEvent[];
 };
 
 export function createGame(seed = 1): State {
+  const stats = baseStats();
   return {
     time: 0,
     status: "playing",
     rng: seed,
-    player: createPlayer(),
+    round: 1,
+    stats,
+    offers: [],
+    player: createPlayer(stats),
     bow: { loaded: true, reloadT: 0, kick: 0 },
-    dragon: createDragon(),
+    dragon: createDragon(1),
     bolts: [],
     fireballs: [],
     waves: [],
+    burns: [],
     events: [],
   };
 }
 
-/** Dano no besteiro; respeita invulnerabilidade. Devolve se acertou. */
+/**
+ * Dano no besteiro. Devolve se acertou.
+ * Um golpe que cai na janela da esquiva é uma esquiva perfeita: não fere, dá foco
+ * (o próximo virote sai mais forte) e arma a besta na hora.
+ */
 export function hurtPlayer(s: State, dmg: number): boolean {
   const p = s.player;
-  if (s.status !== "playing" || p.iframes > 0) return false;
+  if (s.status !== "playing") return false;
+  if (p.dodging > 0) {
+    if (!p.perfected) {
+      p.perfected = true;
+      p.focus = T.focusTime;
+      s.bow.loaded = true;
+      s.bow.reloadT = 0;
+      s.events.push({ type: "perfect" });
+    }
+    return false;
+  }
+  if (p.iframes > 0) return false;
   p.hp = Math.max(0, p.hp - dmg);
   p.hurtT = 0.4;
   p.iframes = T.hurtIframes;
@@ -75,6 +118,7 @@ export function hurtDragon(s: State, dmg: number): void {
     d.t = 0;
     if (s.status === "playing") {
       s.status = "won";
+      [s.offers, s.rng] = offerUpgrades(s.rng);
       s.events.push({ type: "won" });
     }
   } else if (!d.enraged && d.hp <= d.maxHp / 2) {
@@ -83,8 +127,38 @@ export function hurtDragon(s: State, dmg: number): void {
   }
 }
 
+/**
+ * Depois de vencer: aplica a melhoria `index` das oferecidas e começa a próxima rodada,
+ * contra um dragão mais forte, com vida e frascos cheios.
+ */
+export function chooseUpgrade(s: State, index: number): boolean {
+  const upgrade = s.status === "won" ? upgradeById(s.offers[index] ?? "") : undefined;
+  if (!upgrade) return false;
+  upgrade.apply(s.stats);
+  const p = s.player;
+  p.maxHp = s.stats.maxHp;
+  p.maxStamina = s.stats.maxStamina;
+  p.hp = p.maxHp;
+  p.stamina = p.maxStamina;
+  p.flasks = s.stats.maxFlasks;
+  p.drinkT = 0;
+  p.focus = 0;
+  s.round += 1;
+  s.dragon = createDragon(s.round);
+  s.bow = { loaded: true, reloadT: 0, kick: 0 };
+  s.bolts = [];
+  s.fireballs = [];
+  s.waves = [];
+  s.burns = [];
+  s.offers = [];
+  s.status = "playing";
+  s.events.push({ type: "round" });
+  return true;
+}
+
 function stepBow(s: State, input: Input, dt: number): void {
   const b = s.bow;
+  const p = s.player;
   b.kick = Math.max(0, b.kick - dt * 6);
   if (!b.loaded) {
     b.reloadT -= dt;
@@ -95,18 +169,26 @@ function stepBow(s: State, input: Input, dt: number): void {
     }
     return;
   }
-  if (!input.fire) return;
+  if (!input.fire || p.drinkT > 0) return;
   b.loaded = false;
-  b.reloadT = T.reload;
+  b.reloadT = s.stats.reload;
   b.kick = 1;
-  const dir = lookDir(s.player.yaw, s.player.pitch);
-  s.bolts.push({
-    pos: add(eyePos(s.player), scale(dir, 0.5)),
-    vel: scale(dir, T.boltSpeed),
-    ttl: T.boltTtl,
-    stuck: false,
-  });
-  s.events.push({ type: "shot" });
+  const focus = p.focus > 0;
+  p.focus = 0;
+  for (let i = 0; i < s.stats.bolts; i++) {
+    // o primeiro vai reto; os extras abrem em leque, alternando os lados
+    const fan = i === 0 ? 0 : Math.ceil(i / 2) * 0.035 * (i % 2 ? 1 : -1);
+    const dir = lookDir(p.yaw + fan, p.pitch);
+    s.bolts.push({
+      pos: add(eyePos(p), scale(dir, 0.5)),
+      vel: scale(dir, T.boltSpeed),
+      ttl: T.boltTtl,
+      stuck: false,
+      dmg: s.stats.boltDamage * (i === 0 ? 1 : 0.5) * (focus ? T.focusMult : 1),
+      focus,
+    });
+  }
+  s.events.push({ type: "shot", focus });
 }
 
 function stepBolts(s: State, dt: number): void {
@@ -129,7 +211,7 @@ function stepBolts(s: State, dt: number): void {
       }
       if (best !== null) {
         const crit = bestI === 0;
-        const dmg = T.boltDamage * (crit ? T.headMult : 1);
+        const dmg = Math.round(b.dmg * (crit ? s.stats.headMult : 1));
         s.events.push({ type: "hit", pos: lerp(b.pos, next, best), dmg, crit });
         hurtDragon(s, dmg);
         b.ttl = 0;
@@ -153,16 +235,31 @@ function stepBolts(s: State, dt: number): void {
 
 function stepFire(s: State, dt: number): void {
   const pc = bodyCenter(s.player);
+  const mult = damageMult(s.dragon);
   for (const f of s.fireballs) {
     f.ttl -= dt;
     f.pos = add(f.pos, scale(f.vel, dt));
-    if (f.pos.y < 0.2) f.ttl = 0;
-    else if (dist(f.pos, pc) < T.fireR + T.bodyR) {
-      hurtPlayer(s, T.fireDamage);
+    if (f.pos.y < 0.2) {
+      f.ttl = 0;
+      if (Math.hypot(f.pos.x, f.pos.z) < T.arenaR + 4) {
+        s.burns.push({ x: f.pos.x, z: f.pos.z, r: T.burnR, ttl: T.burnTtl });
+        if (s.burns.length > T.maxBurns) s.burns.shift();
+      }
+    } else if (dist(f.pos, pc) < T.fireR + T.bodyR) {
+      hurtPlayer(s, Math.round(T.fireDamage * mult));
       f.ttl = 0;
     }
   }
   s.fireballs = s.fireballs.filter((f) => f.ttl > 0);
+
+  const p = s.player;
+  for (const b of s.burns) {
+    b.ttl -= dt;
+    if (p.pos.y < T.burnHeight && Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < b.r) {
+      hurtPlayer(s, Math.round(T.burnDamage * mult));
+    }
+  }
+  s.burns = s.burns.filter((b) => b.ttl > 0);
 }
 
 function stepWaves(s: State, dt: number): void {
@@ -171,7 +268,9 @@ function stepWaves(s: State, dt: number): void {
     const prev = w.r;
     w.r += T.waveSpeed * dt;
     const pd = Math.hypot(p.pos.x - w.x, p.pos.z - w.z);
-    if (prev < pd && pd <= w.r && p.pos.y < T.waveHeight) hurtPlayer(s, T.waveDamage);
+    if (prev < pd && pd <= w.r && p.pos.y < T.waveHeight) {
+      hurtPlayer(s, Math.round(T.waveDamage * damageMult(s.dragon)));
+    }
   }
   s.waves = s.waves.filter((w) => w.r < T.waveMaxR);
 }

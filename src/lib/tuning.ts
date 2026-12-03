@@ -21,6 +21,11 @@ export const T = {
   dashCooldown: 0.55,
   dashIframes: 0.3,
   hurtIframes: 0.35,
+  flasks: 3,
+  flaskHeal: 45,
+  flaskTime: 0.8,
+  focusTime: 6, // quanto dura o foco de uma esquiva perfeita
+  focusMult: 2,
 
   // besta
   reload: 0.75,
@@ -44,4 +49,14 @@ export const T = {
   waveDamage: 20,
   waveHeight: 0.9, // pule mais alto que isso pra passar por cima
   waveMaxR: 60,
+  burnR: 1.7,
+  burnTtl: 3.5,
+  burnDamage: 4,
+  burnHeight: 0.5, // acima disso (pulando) o fogo do chão não pega
+  maxBurns: 60,
+  // cada rodada o dragão volta mais forte
+  roundHp: 0.45,
+  roundDamage: 0.15,
+  roundHaste: 0.1,
+  maxHaste: 1.6,
 } as const;

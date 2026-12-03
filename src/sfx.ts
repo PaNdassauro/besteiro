@@ -47,7 +47,21 @@ export class Sfx {
     switch (e.type) {
       case "shot":
         this.noise(0.08, 0.35, 3000);
-        this.tone(220, 70, 0.12, "triangle", 0.3);
+        this.tone(e.focus ? 440 : 220, 70, e.focus ? 0.3 : 0.12, "triangle", e.focus ? 0.45 : 0.3);
+        break;
+      case "perfect":
+        this.tone(660, 1320, 0.35, "sine", 0.3);
+        this.tone(990, 1980, 0.35, "sine", 0.15);
+        break;
+      case "drink":
+        [0, 110, 220].forEach((ms) => setTimeout(() => this.tone(300, 180, 0.09, "sine", 0.18), ms));
+        break;
+      case "healed":
+        this.tone(440, 880, 0.3, "triangle", 0.2);
+        break;
+      case "round":
+        this.tone(110, 55, 1.0, "sawtooth", 0.3);
+        this.tone(220, 330, 0.6, "triangle", 0.15);
         break;
       case "reloaded":
         this.tone(900, 1300, 0.04, "square", 0.06);

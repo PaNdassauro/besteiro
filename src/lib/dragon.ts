@@ -24,6 +24,7 @@ export type DragonMode =
 type Attack = "breath" | "swoop" | "slam";
 
 export type Dragon = {
+  level: number; // rodada: 1 é o primeiro dragão
   hp: number;
   maxHp: number;
   enraged: boolean;
@@ -51,12 +52,24 @@ export function spineRadius(i: number): number {
   return u < 0.3 ? 0.95 + (1.5 - 0.95) * (u / 0.3) : 1.5 + (0.25 - 1.5) * ((u - 0.3) / 0.7);
 }
 
-export function createDragon(): Dragon {
+/** Quanto mais forte bate o dragão desta rodada. */
+export function damageMult(d: Dragon): number {
+  return 1 + T.roundDamage * (d.level - 1);
+}
+
+/** Quão mais apressado ele é entre ataques (com teto). */
+export function haste(d: Dragon): number {
+  return Math.min(T.maxHaste, 1 + T.roundHaste * (d.level - 1));
+}
+
+export function createDragon(level = 1): Dragon {
+  const hp = Math.round(T.dragonHp * (1 + T.roundHp * (level - 1)));
   const spine: V3[] = [];
   for (let i = 0; i < SPINE_N; i++) spine.push(v3(T.orbitR, T.orbitH, -i * SPACING));
   return {
-    hp: T.dragonHp,
-    maxHp: T.dragonHp,
+    level,
+    hp,
+    maxHp: hp,
     enraged: false,
     mode: "circle",
     t: 0,
@@ -119,7 +132,8 @@ function hoverPoint(d: Dragon, playerPos: V3): V3 {
 
 function startAttack(s: State): void {
   const d = s.dragon;
-  const all: Attack[] = d.enraged ? ["breath", "swoop", "slam"] : ["breath", "swoop"];
+  // o pouso é ataque de fúria; do terceiro dragão em diante, já vem desde o começo
+  const all: Attack[] = d.enraged || d.level >= 3 ? ["breath", "swoop", "slam"] : ["breath", "swoop"];
   const options = all.filter((a) => a !== d.lastAttack);
   const pick = options[Math.floor(roll(s) * options.length)] ?? "breath";
   d.lastAttack = pick;
@@ -169,7 +183,7 @@ function contact(s: State): void {
   const pc = bodyCenter(s.player);
   for (let i = 0; i < 12; i++) {
     if (dist(d.spine[i], pc) < spineRadius(i) + T.bodyR) {
-      d.struck = hurtPlayer(s, T.swoopDamage);
+      d.struck = hurtPlayer(s, Math.round(T.swoopDamage * damageMult(d)));
       return;
     }
   }
@@ -208,7 +222,7 @@ export function stepDragon(s: State, dt: number): void {
       d.fireCd -= dt;
       while (d.fireCd <= 0) {
         spitFire(s);
-        d.fireCd += d.enraged ? 0.22 : 0.13;
+        d.fireCd += (d.enraged ? 0.22 : 0.13) / haste(d);
       }
       if (d.t > 2.2) setMode(d, "recover");
       break;
@@ -262,7 +276,7 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, orbitPoint(d, s.time), 16, 30, dt);
       turnFace(d, norm(d.vel, d.face), 6, dt);
       if (d.t > 1.2) {
-        d.modeDur = d.enraged ? 1.6 + roll(s) * 1.2 : 2.5 + roll(s) * 2;
+        d.modeDur = (d.enraged ? 1.6 + roll(s) * 1.2 : 2.5 + roll(s) * 2) / haste(d);
         if (roll(s) < 0.3) d.orbitDir = -d.orbitDir;
         setMode(d, "circle");
       }

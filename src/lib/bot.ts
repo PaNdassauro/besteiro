@@ -4,8 +4,9 @@ import { T } from "./tuning";
 import { add, dist, scale, sub } from "./vec";
 
 /**
- * Um besteiro automático: mira com antecipação, anda de lado, esquiva e pula.
- * Serve de prova de que a luta é vencível (teste) e de modo demonstração (`?demo`).
+ * Um besteiro automático: mira com antecipação, anda de lado, esquiva, pula, sai do
+ * fogo e bebe o frasco na hora calma. Serve de prova de que a luta é vencível (teste)
+ * e de modo demonstração (`?demo`).
  */
 export function botInput(s: State): Input {
   const d = s.dragon;
@@ -32,12 +33,16 @@ export function botInput(s: State): Input {
     const gap = Math.hypot(p.pos.x - w.x, p.pos.z - w.z) - w.r;
     return gap > 0 && gap < 3.5;
   });
+  // pisando (ou quase) em fogo: pula por cima e segue andando
+  const onFire = s.burns.some((b) => Math.hypot(p.pos.x - b.x, p.pos.z - b.z) < b.r + 1.2);
+  const calm = d.mode === "circle" || d.mode === "recover";
 
   return {
     moveX: side,
     moveZ: nearEdge ? centerwardZ(s, yaw) : 0,
-    jump: waveClose,
+    jump: waveClose || onFire,
     dash: fireClose || swoopClose,
+    heal: calm && p.hp < p.maxHp * 0.5,
     fire: d.mode !== "dead",
     aim: false,
     yaw,

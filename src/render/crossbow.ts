@@ -77,6 +77,7 @@ export class Crossbow {
   private bolt = new THREE.Group();
   private crank = new THREE.Group();
   private lever: THREE.Mesh;
+  private shaftMat: THREE.MeshLambertMaterial;
 
   constructor() {
     const lit = (color: number, map?: THREE.Texture) =>
@@ -208,7 +209,8 @@ export class Crossbow {
     box(0.02, 0.15, 0.04, iron, -0.118, -0.01, -0.08);
 
     // virote armado: haste grossa, ponta de ferro, três penas
-    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.58, 6).rotateX(Math.PI / 2), cord);
+    this.shaftMat = lit(0xf0e6c8);
+    const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 0.58, 6).rotateX(Math.PI / 2), this.shaftMat);
     const head = new THREE.Mesh(new THREE.ConeGeometry(0.042, 0.13, 4).rotateX(-Math.PI / 2), steel);
     head.position.z = -0.35;
     this.bolt.add(shaft, head);
@@ -226,8 +228,10 @@ export class Crossbow {
     this.pose(1);
   }
 
-  /** `reloadP`: 0 logo após o tiro → 1 armada. */
-  pose(reloadP: number): void {
+  /** `reloadP`: 0 logo após o tiro → 1 armada. `focus`: o virote armado brilha dourado. */
+  pose(reloadP: number, focus = false): void {
+    this.shaftMat.color.set(focus ? 0xffd040 : 0xf0e6c8);
+    this.shaftMat.emissive.set(focus ? 0xaa7a00 : 0x000000);
     const p = Math.min(1, Math.max(0, reloadP));
     const bend = bendFor(p);
     const angles = limbAngles(bend);
