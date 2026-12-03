@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { gridFor } from "../render/ascii";
+import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
 import { bar } from "./hud";
 
@@ -69,5 +70,28 @@ describe("glifos", () => {
     expect(edgeGlyph(-1, -1)).toBe("\\");
     expect(edgeGlyph(1, -1)).toBe("/");
     expect(edgeGlyph(-1, 1)).toBe("/");
+  });
+});
+
+describe("arco da besta", () => {
+  it("armar curva o arco: as pontas recuam e se aproximam", () => {
+    const loose = limbTip(bendFor(0));
+    const drawn = limbTip(bendFor(1));
+    expect(drawn.z).toBeGreaterThan(loose.z); // +Z é pra trás
+    expect(drawn.x).toBeLessThan(loose.x);
+    expect(drawn.x).toBeGreaterThan(0.4); // continua um arco largo
+  });
+
+  it("a curvatura cresce com a recarga e é cortada em 0..1", () => {
+    expect(bendFor(0.5)).toBeGreaterThan(bendFor(0));
+    expect(bendFor(1)).toBeGreaterThan(bendFor(0.5));
+    expect(bendFor(-3)).toBe(bendFor(0));
+    expect(bendFor(9)).toBe(bendFor(1));
+  });
+
+  it("o último segmento recurva: dobra menos que o do meio", () => {
+    const [a, b, c] = limbAngles(0.4);
+    expect(b).toBeGreaterThan(a);
+    expect(c).toBeLessThan(b);
   });
 });

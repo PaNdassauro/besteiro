@@ -25,6 +25,8 @@ const msgEl = el("msg");
 const params = new URLSearchParams(location.search);
 /** `?demo`: o bot joga sozinho (vitrine e screenshot). `?seed=N` fixa a luta. */
 const demo = params.has("demo");
+/** `?aim`: força a pose de mira (só visual), pra conferir a besta no `?demo`. */
+const forceAim = params.has("aim");
 const seed = Number(params.get("seed")) || (demo ? 1 : (Date.now() % 100000) + 1);
 
 const view = new View(canvas);
@@ -184,7 +186,7 @@ function frame(now: number): void {
   }
   hitT = Math.max(0, hitT - dt);
 
-  view.render(game, events, running() ? dt : 0, aim);
+  view.render(game, events, running() ? dt : 0, aim || forceAim);
   drawHud();
 }
 

@@ -8,7 +8,7 @@ Referências de estilo: o vídeo do ouroboros e o gato-moeda (fundo preto, glifo
 ## Rodar
 ```
 npm install
-npm run dev        # http://localhost:5190   (?demo: o bot joga sozinho · ?seed=N fixa a luta)
+npm run dev        # http://localhost:5190   (?demo: o bot joga sozinho · ?seed=N fixa a luta · ?aim: pose de mira)
 npm run typecheck  # o build do Vite não checa tipos
 npm test           # vitest
 npm run build
@@ -27,7 +27,8 @@ Controles: WASD andar · mouse olhar · clique atirar · botão direito mirar ·
   - `tuning.ts` — todo número de balanceamento.
 - `src/lib/glyphs.ts` — conjunto de glifos, tabela brilho → glifo (`buildLut`) e regra do traço de contorno.
 - `src/render/ascii.ts` — cena → alvo de 2×2 texels por célula → shader: mede a tinta de cada glifo no atlas,
-  escolhe pelo brilho (com tremor fixo por célula, pra dar grão), troca por traço nas bordas e pinta com a cor da célula. `src/render/view.ts` — só desenha o estado (dragão, besta na câmera, efeitos).
+  escolhe pelo brilho (com tremor fixo por célula, pra dar grão), troca por traço nas bordas e pinta com a cor da célula. `src/render/view.ts` — só desenha o estado (dragão, cenário, efeitos, paleta).
+- `src/render/crossbow.ts` — a arbalesta em primeira pessoa: `pose(recarga)` curva o arco, puxa a corda, gira o molinete.
 - `src/main.ts` — entrada (pointer lock), laço, HUD em DOM. `src/sfx.ts` — sons sintetizados (WebAudio).
 
 ## Convenções

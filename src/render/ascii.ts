@@ -124,13 +124,14 @@ void main() {
 
   float mx = max(c.r, max(c.g, c.b));
   vec3 tint = mx > 1e-4 ? c / mx : vec3(1.0);
-  tint = mix(vec3(1.0), tint, 0.85) * (0.35 + 0.65 * bright);
+  // satura: a cor da célula manda no glifo, o brilho só escolhe qual glifo e quão aceso
+  tint = pow(tint, vec3(1.5)) * (0.4 + 0.6 * bright);
   // leve aberração cromática, como letra em tubo
   vec3 m = vec3(glyph(idx, cu + vec2(0.025, 0.0)), glyph(idx, cu), glyph(idx, cu - vec2(0.025, 0.0)));
   vec3 col = tint * m;
   float k = dot(col, vec3(0.4));
   col = mix(col, vec3(k * 2.2, k * 0.25, k * 0.2), hurt);
-  gl_FragColor = vec4(vec3(0.035) + col, 1.0);
+  gl_FragColor = vec4(vec3(0.02, 0.022, 0.04) + col, 1.0);
 }`;
 
 const glyphIndex = (ch: string): number => CHARSET.indexOf(ch);
