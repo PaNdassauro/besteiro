@@ -209,10 +209,12 @@ describe("dragão", () => {
     s.player.hp = Infinity;
     s.dragon.enraged = true;
     const steps = Math.round(60 / DT);
+    let lowest = Infinity;
     for (let i = 0; i < steps; i++) {
       step(s, NO_INPUT, DT);
-      for (const v of s.dragon.spine) expect(v.y).toBeGreaterThan(0);
+      for (const v of s.dragon.spine) lowest = Math.min(lowest, v.y);
     }
+    expect(lowest).toBeGreaterThan(0);
   });
 
   it("anuncia antes de atacar e passa por todos os ataques", () => {
