@@ -4,7 +4,7 @@ import { variantOf } from "../../lib/world/scatter";
 import type { Prop, PropKind } from "../../lib/world/types";
 import type { World } from "../../lib/world/world";
 import { NO_OUTLINE_LAYER } from "../obra";
-import { buildProp, PROP_VARIANTS } from "../props";
+import { buildProp, buildPropFar, PROP_FAR_KINDS, PROP_VARIANTS } from "../props";
 
 /** Até onde cada tipo aparece (m). O miúdo some cedo; árvore e pedregulho vão até a névoa. */
 export const PROP_RANGE: Record<PropKind, number> = {
@@ -52,6 +52,16 @@ const BUILDS_PER_UPDATE = 12;
 /** Do alcance pra cima o tipo só some pelo pedaço; abaixo disso o shader também corta por instância. */
 const SHADER_CULL_BELOW = 200;
 
+/** Distância (m) do pedaço à câmera a partir da qual os tipos com versão distante trocam o modelo cheio pelo simples. */
+export const FAR_ENTER = 125;
+/** Volta ao modelo cheio abaixo disso (histerese: entre FAR_EXIT e FAR_ENTER vale o que já estava). */
+export const FAR_EXIT = 110;
+
+/** Escolha pura do nível de detalhe: `true` = versão distante. A faixa entre os limiares mantém `wasFar`. */
+export function wantsFar(dist: number, wasFar: boolean): boolean {
+  return wasFar ? dist > FAR_EXIT : dist > FAR_ENTER;
+}
+
 /** Props de um pedaço, de um tipo e uma variante, com a caixa (x, z) que eles ocupam. */
 export type PropGroup = {
   cx: number;
@@ -89,7 +99,8 @@ export function groupProps(props: readonly Prop[]): PropGroup[] {
 
 /** Os dois materiais de um tipo: cor (Lambert) e geometria pro passe de normais (mesmo balanço). */
 type Mats = { color: THREE.MeshLambertMaterial; geo: THREE.MeshNormalMaterial | null };
-type Slot = { group: PropGroup; mesh: THREE.InstancedMesh | null };
+/** `mesh` é o modelo cheio (dono das matrizes); `far` o simples, montado só na primeira vez que precisa e com as mesmas matrizes. */
+type Slot = { group: PropGroup; mesh: THREE.InstancedMesh | null; far: THREE.InstancedMesh | null; isFar: boolean };
 
 const chunkIndex = (cx: number, cz: number): number => (cx + 512) * 1024 + (cz + 512);
 
@@ -103,6 +114,7 @@ export class PropField {
   private chunks = new Map<number, Slot[]>();
   private mats = new Map<PropKind, Mats>();
   private geos = new Map<string, THREE.BufferGeometry>();
+  private farGeos = new Map<string, THREE.BufferGeometry>();
   private active: Slot[] = [];
   private lastX = Infinity;
   private lastZ = Infinity;
@@ -114,12 +126,12 @@ export class PropField {
   private uniforms = { uTime: { value: 0 } };
   private maxRange = Math.max(...Object.values(PROP_RANGE));
 
-  constructor(world: World) {
+  constructor(world: Pick<World, "props">) {
     for (const g of groupProps(world.props)) {
       const k = chunkIndex(g.cx, g.cz);
       let list = this.chunks.get(k);
       if (!list) this.chunks.set(k, (list = []));
-      list.push({ group: g, mesh: null });
+      list.push({ group: g, mesh: null, far: null, isFar: false });
     }
   }
 
@@ -190,6 +202,18 @@ export class PropField {
     return g;
   }
 
+  private farGeometry(kind: PropKind, variant: number): THREE.BufferGeometry {
+    const key = `${kind}:${variant}`;
+    let g = this.farGeos.get(key);
+    if (!g) {
+      g = buildPropFar(kind, variant);
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      this.farGeos.set(key, g);
+    }
+    return g;
+  }
+
   /** Monta a malha de um grupo (uma vez): matrizes, cores, esfera de recorte, camadas e sombras. */
   private build(slot: Slot): THREE.InstancedMesh {
     const { kind, variant, props } = slot.group;
@@ -230,6 +254,25 @@ export class PropField {
     return mesh;
   }
 
+  /** Malha simples do grupo (uma vez): divide com a cheia as matrizes, as cores, a esfera e os materiais. */
+  private buildFar(slot: Slot, near: THREE.InstancedMesh): THREE.InstancedMesh {
+    const { kind, variant } = slot.group;
+    const far = new THREE.InstancedMesh(this.farGeometry(kind, variant), near.material, near.count);
+    far.instanceMatrix = near.instanceMatrix;
+    far.instanceColor = near.instanceColor;
+    far.boundingSphere = near.boundingSphere ? near.boundingSphere.clone() : null;
+    far.frustumCulled = true;
+    far.castShadow = near.castShadow;
+    far.receiveShadow = near.receiveShadow;
+    far.matrixAutoUpdate = false;
+    far.visible = false;
+    far.layers.mask = near.layers.mask;
+    far.userData.geoMaterial = near.userData.geoMaterial;
+    this.group.add(far);
+    slot.far = far;
+    return far;
+  }
+
   update(x: number, z: number, time: number): void {
     this.uniforms.uTime.value = time;
     if (!this.pending && Math.hypot(x - this.lastX, z - this.lastZ) < MOVE_STEP) return;
@@ -239,7 +282,10 @@ export class PropField {
     let budget = this.first ? Infinity : BUILDS_PER_UPDATE;
     this.first = false;
 
-    for (const s of this.active) if (s.mesh) s.mesh.visible = false;
+    for (const s of this.active) {
+      if (s.mesh) s.mesh.visible = false;
+      if (s.far) s.far.visible = false;
+    }
     this.active.length = 0;
 
     const maxR = this.maxRange;
@@ -257,7 +303,8 @@ export class PropField {
           const dx = Math.max(g.minX - x, 0, x - g.maxX);
           const dz = Math.max(g.minZ - z, 0, z - g.maxZ);
           const r = PROP_RANGE[g.kind];
-          if (dx * dx + dz * dz > r * r) continue;
+          const d2 = dx * dx + dz * dz;
+          if (d2 > r * r) continue;
           let mesh = s.mesh;
           if (!mesh) {
             if (budget <= 0) {
@@ -267,7 +314,20 @@ export class PropField {
             budget--;
             mesh = this.build(s);
           }
-          mesh.visible = true;
+          let shown = mesh;
+          if (PROP_FAR_KINDS.has(g.kind)) {
+            const wantFar = wantsFar(Math.sqrt(d2), s.isFar);
+            let far = s.far;
+            if (wantFar && !far) {
+              if (budget > 0) {
+                budget--;
+                far = this.buildFar(s, mesh);
+              } else this.pending = true; // sem orçamento: segue com o cheio e tenta de novo no próximo update
+            }
+            s.isFar = wantFar && far !== null;
+            if (s.isFar && far) shown = far;
+          }
+          shown.visible = true;
           this.active.push(s);
         }
       }

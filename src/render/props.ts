@@ -337,7 +337,8 @@ function conifer(rng: Rng, s: ConiferSpec): THREE.BufferGeometry {
   return soup.geometry();
 }
 
-function pine(rng: Rng, variant: number): THREE.BufferGeometry {
+/** Medidas do pinheiro `variant` (o LOD distante lê as mesmas). */
+function pineSpec(rng: Rng, variant: number): ConiferSpec {
   const base: ConiferSpec = {
     h: 9,
     trunkTop: 1.5,
@@ -355,11 +356,11 @@ function pine(rng: Rng, variant: number): THREE.BufferGeometry {
   };
   if (variant === 1) {
     // mais ralo: um andar a menos, mais tronco à mostra
-    return conifer(rng, { ...base, tiers: 4, trunkTop: 2.1, radius: 1.9, tierH: 0.3, tone: 0.36 });
+    return { ...base, tiers: 4, trunkTop: 2.1, radius: 1.9, tierH: 0.3, tone: 0.36 };
   }
   if (variant === 2) {
     // torto: topo deslocado, saia mais larga de um lado
-    return conifer(rng, {
+    return {
       ...base,
       radius: 2.1,
       tone: 0.42,
@@ -367,12 +368,16 @@ function pine(rng: Rng, variant: number): THREE.BufferGeometry {
       leanZ: 0.4,
       skew: 0.35,
       skewDir: rng() * TAU,
-    });
+    };
   }
-  return conifer(rng, base);
+  return base;
 }
 
-function pineTall(rng: Rng, variant: number): THREE.BufferGeometry {
+function pine(rng: Rng, variant: number): THREE.BufferGeometry {
+  return conifer(rng, pineSpec(rng, variant));
+}
+
+function pineTallSpec(variant: number): ConiferSpec {
   const base: ConiferSpec = {
     h: 14,
     trunkTop: 4.2,
@@ -388,16 +393,19 @@ function pineTall(rng: Rng, variant: number): THREE.BufferGeometry {
     skew: 0,
     skewDir: 0,
   };
-  if (variant === 1) return conifer(rng, { ...base, tiers: 6, radius: 1.3, tone: 0.43, leanX: -0.4, leanZ: 0.5 });
-  return conifer(rng, base);
+  if (variant === 1) return { ...base, tiers: 6, radius: 1.3, tone: 0.43, leanX: -0.4, leanZ: 0.5 };
+  return base;
+}
+
+function pineTall(rng: Rng, variant: number): THREE.BufferGeometry {
+  return conifer(rng, pineTallSpec(variant));
 }
 
 // ---- bétula --------------------------------------------------------------------
 
-function birch(rng: Rng, variant: number): THREE.BufferGeometry {
-  const soup = new Soup();
+/** Anéis do tronco da bétula (e o desvio de fase): são os primeiros sorteios, o LOD distante os refaz. */
+function birchTrunk(rng: Rng, variant: number): { rings: Ring[]; ph: number; lens: number[] } {
   const lean = [v3(0.5, 0, 0.2), v3(-0.6, 0, 0.3), v3(0.2, 0, -0.7)][variant];
-  const crown = [4, 3, 5][variant];
   const lens = [1.1, 0.22, 1.3, 0.22, 1.2, 0.25, 1.4, 0.3].map((l) => l * range(rng, 0.9, 1.1));
   const ph = rng() * TAU;
 
@@ -413,6 +421,13 @@ function birch(rng: Rng, variant: number): THREE.BufferGeometry {
     });
     if (k < lens.length) y += lens[k];
   }
+  return { rings, ph, lens };
+}
+
+function birch(rng: Rng, variant: number): THREE.BufferGeometry {
+  const soup = new Soup();
+  const crown = [4, 3, 5][variant];
+  const { rings, ph, lens } = birchTrunk(rng, variant);
   // quais faces de cada faixa são escuras (marcas parciais, não anéis inteiros)
   const sides = 6;
   const dark = lens.map((_, k) => {
@@ -447,16 +462,21 @@ function birch(rng: Rng, variant: number): THREE.BufferGeometry {
 
 // ---- árvore seca ---------------------------------------------------------------
 
-function deadTree(rng: Rng, variant: number): THREE.BufferGeometry {
-  const soup = new Soup();
-  const ph = rng() * TAU;
+/** Anéis do tronco da árvore seca; `ph` é o primeiro sorteio da variante (o LOD distante o refaz). */
+function deadTrunk(variant: number, ph: number): Ring[] {
   const wob = variant === 1 ? 0.5 : 0.35;
   const ys = [-0.2, 1.3, 2.7, 4.2, 5.4];
   const rs = [0.45, 0.3, 0.22, 0.15, 0.08];
-  const rings: Ring[] = ys.map((y, k) => ({
+  return ys.map((y, k) => ({
     c: v3(k > 0 ? wob * Math.sin(0.9 * k + ph) : 0, y, k > 0 ? wob * 0.85 * Math.cos(1.1 * k + ph) : 0),
     r: rs[k],
   }));
+}
+
+function deadTree(rng: Rng, variant: number): THREE.BufferGeometry {
+  const soup = new Soup();
+  const ph = rng() * TAU;
+  const rings = deadTrunk(variant, ph);
   const tip = rings[rings.length - 1].c;
   tube(soup, rings, {
     sides: 5,
@@ -733,15 +753,20 @@ function reeds(rng: Rng): THREE.BufferGeometry {
 
 // ---- entrada -------------------------------------------------------------------
 
+const wrapVariant = (kind: PropKind, variant: number): number => {
+  const n = PROP_VARIANTS[kind];
+  return ((Math.trunc(variant) % n) + n) % n;
+};
+const rngOf = (kind: PropKind, v: number): Rng => mulberry32(hashSeed(`${kind}:${v}`));
+
 /**
  * Geometria de um tipo de planta/pedra, variante `variant` (0..PROP_VARIANTS[kind]-1; fora disso dá a volta).
  * Base em y = 0, centrada em x = z = 0, tamanho "1x" (o mundo aplica escala e giro).
  * Atributos: position, normal, color (RGB em cinza). Sombreamento chapado (não indexada).
  */
 export function buildProp(kind: PropKind, variant: number): THREE.BufferGeometry {
-  const n = PROP_VARIANTS[kind];
-  const v = ((Math.trunc(variant) % n) + n) % n;
-  const rng = mulberry32(hashSeed(`${kind}:${v}`));
+  const v = wrapVariant(kind, variant);
+  const rng = rngOf(kind, v);
   switch (kind) {
     case "pine":
       return pine(rng, v);
@@ -769,5 +794,193 @@ export function buildProp(kind: PropKind, variant: number): THREE.BufferGeometry
       return flowers(rng);
     case "reeds":
       return reeds(rng);
+  }
+}
+
+// ---- nível distante (LOD) ----------------------------------------------------------
+
+/** Tipos que têm versão distante (os de alcance longo: a 150-300 m o modelo cheio é desperdício). */
+export const PROP_FAR_KINDS: ReadonlySet<PropKind> = new Set(["pine", "pineTall", "birch", "deadTree", "boulder"]);
+
+/** Orçamento de triângulos da versão distante (árvores / pedregulho). */
+export const PROP_FAR_BUDGET = { tree: 28, boulder: 12 } as const;
+
+/** Sem sorteio: o LOD distante é regular, só as medidas vêm do modelo cheio. */
+const still: Rng = () => 0.5;
+
+/** Maior largura horizontal (x ou z) da geometria. */
+function widthOf(g: THREE.BufferGeometry): number {
+  const s = new THREE.Box3().setFromBufferAttribute(g.getAttribute("position") as THREE.BufferAttribute).getSize(new THREE.Vector3());
+  return Math.max(s.x, s.z);
+}
+
+/**
+ * Monta com `make(k)` (k escala o que é horizontal) e acerta k pra largura bater com `width`.
+ * Duas correções bastam: a largura é quase linear em k.
+ */
+function fitWidth(make: (k: number) => THREE.BufferGeometry, width: number): THREE.BufferGeometry {
+  let k = 1;
+  let g = make(k);
+  for (let i = 0; i < 2; i++) {
+    const w = widthOf(g);
+    if (w < 1e-6 || Math.abs(w - width) < width * 0.02) break;
+    g.dispose();
+    k = THREE.MathUtils.clamp((k * width) / w, 0.4, 2.5);
+    g = make(k);
+  }
+  return g;
+}
+
+/** Pirâmide aberta (sem base) de `sides` faces: galho seco de longe. */
+function spike(soup: Soup, base: Vec, tip: Vec, r: number, sides: number, rot: number, shade: Shade): void {
+  const d = tip.clone().sub(base).normalize();
+  const u = new THREE.Vector3().crossVectors(d, Math.abs(d.y) < 0.9 ? v3(0, 1, 0) : AX_X).normalize();
+  const w = new THREE.Vector3().crossVectors(d, u);
+  const ring: Vec[] = [];
+  for (let j = 0; j < sides; j++) {
+    const a = rot + (TAU * j) / sides;
+    ring.push(base.clone().addScaledVector(u, Math.cos(a) * r).addScaledVector(w, Math.sin(a) * r));
+  }
+  for (let j = 0; j < sides; j++) soup.tri(ring[j], ring[(j + 1) % sides], tip, shade, base);
+}
+
+/** Conífera: tronco de 3 lados + 3 cones de 4 lados (24 triângulos), com a altura e as proporções do modelo cheio. */
+function coniferFar(s: ConiferSpec, k: number): THREE.BufferGeometry {
+  const soup = new Soup();
+  const span = s.h - s.trunkTop;
+  const lean = (y: number): Vec => {
+    const t = THREE.MathUtils.clamp((y - s.trunkTop) / span, 0, 1) ** 1.5;
+    return v3(s.leanX * t, y, s.leanZ * t);
+  };
+  const topY = s.h * 0.93;
+  tube(
+    soup,
+    [{ c: lean(-0.2), r: s.trunkR * 1.2 * Math.min(k, 1.5) }, { c: lean(topY), r: s.trunkR * 0.3 }],
+    { sides: 3, rng: still, shade: () => 0.25 },
+  );
+
+  const cones = 3;
+  const topH = s.h * s.tierH * 0.6;
+  const step = (s.h - topH - s.trunkTop) / (cones - 1);
+  for (let i = 0; i < cones; i++) {
+    const t = i / (cones - 1);
+    const yb = lerp(s.trunkTop, s.h - topH, t);
+    // os andares de cima do modelo cheio se sobrepõem; com menos cones, cada um cobre o seu e o próximo
+    const h = i === cones - 1 ? topH : Math.max(s.h * s.tierH * (1 - 0.4 * t), step * 1.35);
+    const r = s.radius * (1 - s.taper * t) * 1.1 * k;
+    const o = lean(yb);
+    const rot = 0.5 + i * 0.7;
+    const out: Vec[] = [];
+    for (let j = 0; j < 4; j++) {
+      const a = rot + (TAU * j) / 4;
+      out.push(v3(o.x + Math.cos(a) * r, yb, o.z + Math.sin(a) * r));
+    }
+    const apex = v3(o.x, yb + h, o.z);
+    const axis = v3(o.x, yb - 1, o.z);
+    for (let j = 0; j < 4; j++) {
+      soup.tri(apex, out[j], out[(j + 1) % 4], s.tone + (j % 2 ? 0.03 : -0.03), axis);
+    }
+    const under = s.tone * 0.85;
+    soup.tri(out[0], out[1], out[2], under, apex);
+    soup.tri(out[0], out[2], out[3], under, apex);
+  }
+  return soup.geometry();
+}
+
+/** Bétula: tronco claro de 3 lados + uma copa icosaédrica (26 triângulos) na altura e largura do modelo cheio. */
+function birchFar(variant: number, full: THREE.Box3, k: number): THREE.BufferGeometry {
+  const soup = new Soup();
+  const { rings } = birchTrunk(rngOf("birch", variant), variant);
+  const top = rings[rings.length - 1];
+  tube(soup, [rings[0], top], { sides: 3, rng: still, shade: (_, j) => (j === 2 ? 0.3 : 0.84) });
+  // copa: do pé das bolhas do modelo cheio (um pouco abaixo do topo do tronco) até o topo da caixa
+  const bottom = top.c.y - 1.1;
+  const ico = poly("ico", 0);
+  const ICO_Y = 0.8507; // alcance vertical do icosaedro unitário
+  const ry = (full.max.y - bottom) / 2 / ICO_Y;
+  const cx = (full.min.x + full.max.x) / 2;
+  const cz = (full.min.z + full.max.z) / 2;
+  const rx = 1.75 * k;
+  blob(soup, still, ico, v3(cx, bottom + ry * ICO_Y, cz), v3(rx, ry, rx), 0, (n) => 0.46 + 0.08 * n.y);
+  return soup.geometry();
+}
+
+/** Árvore seca: tronco de 3 lados (2 trechos) com ponta + 3 galhos em pirâmide (24 triângulos). */
+function deadTreeFar(variant: number, k: number): THREE.BufferGeometry {
+  const soup = new Soup();
+  const ph = rngOf("deadTree", variant)() * TAU;
+  const rings = deadTrunk(variant, ph);
+  const tip = rings[rings.length - 1].c;
+  tube(soup, [rings[0], rings[2], rings[4]], {
+    sides: 3,
+    rng: still,
+    apex: v3(tip.x + 0.1, 6.1, tip.z),
+    apexShade: 0.3,
+    shade: () => 0.3,
+  });
+  const ys = [2.8, 3.9, 4.9];
+  const lens = [2.2, 1.8, 1.3];
+  for (let b = 0; b < 3; b++) {
+    const a = ph + b * 2.1;
+    const el = 0.5;
+    const c = pathAt(rings, ys[b]);
+    const dir = v3(Math.cos(a) * Math.cos(el), Math.sin(el), Math.sin(a) * Math.cos(el));
+    const len = lens[b];
+    const tipB = c.clone().add(v3(dir.x * len * k, dir.y * len, dir.z * len * k));
+    spike(soup, c, tipB, 0.14 - b * 0.02, 3, a, 0.28);
+  }
+  return soup.geometry();
+}
+
+/** Pedregulho: bipirâmide hexagonal (12 triângulos) que ocupa a mesma caixa do modelo cheio, com o musgo em cima. */
+function boulderFar(full: THREE.Box3): THREE.BufferGeometry {
+  const soup = new Soup();
+  const size = full.getSize(new THREE.Vector3());
+  const cx = (full.min.x + full.max.x) / 2;
+  const cz = (full.min.z + full.max.z) / 2;
+  const ye = full.min.y + size.y * 0.45;
+  // vértice em 0° encosta em x; os em ±60° e 120° dão a largura em z (sin 60° da meia-largura)
+  const rx = size.x / 2;
+  const rz = size.z / (2 * Math.sin(Math.PI / 3));
+  const eq: Vec[] = [];
+  for (let j = 0; j < 6; j++) {
+    const a = (TAU * j) / 6;
+    eq.push(v3(cx + Math.cos(a) * rx, ye, cz + Math.sin(a) * rz));
+  }
+  const up = v3(cx, full.max.y, cz);
+  const down = v3(cx, full.min.y, cz);
+  const mid = v3(cx, ye, cz);
+  const face = (n: Vec): number => (n.y > 0.6 ? 0.3 : n.y > 0.4 ? 0.42 : 0.62);
+  for (let j = 0; j < 6; j++) {
+    soup.tri(eq[j], eq[(j + 1) % 6], up, face, mid);
+    soup.tri(eq[j], eq[(j + 1) % 6], down, face, mid);
+  }
+  return soup.geometry();
+}
+
+/**
+ * Versão distante (poucos triângulos) de um tipo de alcance longo (`PROP_FAR_KINDS`), mesma variante:
+ * mesma altura, largura e caráter do `buildProp` (pinheiro = pilha de cones sobre tronco, árvore seca = tronco
+ * com galhos nus, bétula = tronco fino com copa em bolha, pedregulho = bloco com musgo em cima), e os mesmos
+ * atributos (position, normal, color), então os mesmos materiais servem. Altura e largura vêm da caixa do modelo cheio.
+ */
+export function buildPropFar(kind: PropKind, variant: number): THREE.BufferGeometry {
+  if (!PROP_FAR_KINDS.has(kind)) throw new RangeError(`sem versão distante para "${kind}"`);
+  const v = wrapVariant(kind, variant);
+  const ref = buildProp(kind, v);
+  const full = new THREE.Box3().setFromBufferAttribute(ref.getAttribute("position") as THREE.BufferAttribute);
+  ref.dispose();
+  const width = Math.max(full.max.x - full.min.x, full.max.z - full.min.z);
+  switch (kind) {
+    case "pine":
+      return fitWidth((k) => coniferFar(pineSpec(rngOf(kind, v), v), k), width);
+    case "pineTall":
+      return fitWidth((k) => coniferFar(pineTallSpec(v), k), width);
+    case "birch":
+      return fitWidth((k) => birchFar(v, full, k), width);
+    case "deadTree":
+      return fitWidth((k) => deadTreeFar(v, k), width);
+    default:
+      return boulderFar(full);
   }
 }

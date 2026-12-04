@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { place } from "../../lib/world/layout";
 import { world } from "../../lib/world/world";
-import { groupProps, PROP_CHUNK, PropField, PROP_RANGE } from "./propField";
+import { PROP_FAR_KINDS } from "../props";
+import { FAR_ENTER, FAR_EXIT, groupProps, PROP_CHUNK, PropField, PROP_RANGE, wantsFar } from "./propField";
 
 describe("groupProps", () => {
   const w = world();
@@ -23,7 +24,7 @@ describe("groupProps", () => {
     }
     expect(total).toBe(w.props.length);
     expect(seen.size).toBe(w.props.length);
-  });
+  }, 30_000); // o mundo tem centenas de milhares de props: com a máquina carregada passa dos 5 s padrão
 });
 
 describe("PropField", () => {
@@ -81,5 +82,130 @@ describe("PropField", () => {
     }
     for (const set of pairs.values()) expect(set.size).toBe(1);
     expect(PROP_RANGE.grass).toBeLessThan(PROP_RANGE.pine);
+  });
+});
+
+describe("wantsFar (histerese do nível de detalhe)", () => {
+  it("limiares coerentes e todo tipo de alcance longo tem versão distante", () => {
+    expect(FAR_EXIT).toBeLessThan(FAR_ENTER);
+    expect(FAR_ENTER).toBeLessThan(Math.min(...[...PROP_FAR_KINDS].map((k) => PROP_RANGE[k])));
+    for (const [kind, range] of Object.entries(PROP_RANGE)) {
+      expect(PROP_FAR_KINDS.has(kind as keyof typeof PROP_RANGE)).toBe(range >= 260);
+    }
+  });
+
+  it("perto = cheio, longe = simples, nos dois sentidos", () => {
+    expect(wantsFar(0, false)).toBe(false);
+    expect(wantsFar(0, true)).toBe(false);
+    expect(wantsFar(FAR_ENTER + 1, false)).toBe(true);
+    expect(wantsFar(FAR_ENTER + 1, true)).toBe(true);
+    expect(wantsFar(FAR_EXIT - 1, true)).toBe(false);
+    expect(wantsFar(FAR_EXIT - 1, false)).toBe(false);
+  });
+
+  it("entre os limiares vale o estado anterior (não pisca)", () => {
+    const mid = (FAR_ENTER + FAR_EXIT) / 2;
+    expect(wantsFar(mid, false)).toBe(false);
+    expect(wantsFar(mid, true)).toBe(true);
+    // nos limiares (inclusive) ainda não troca; um passo além, troca
+    expect(wantsFar(FAR_ENTER, false)).toBe(false);
+    expect(wantsFar(FAR_ENTER + 0.01, false)).toBe(true);
+    expect(wantsFar(FAR_EXIT + 0.01, true)).toBe(true);
+    expect(wantsFar(FAR_EXIT, true)).toBe(false);
+    // oscilar dentro da faixa nunca troca
+    let far = false;
+    for (let d = FAR_EXIT + 1; d < FAR_ENTER; d += 0.5) far = wantsFar(d, far);
+    expect(far).toBe(false);
+    far = true;
+    for (let d = FAR_ENTER - 1; d > FAR_EXIT; d -= 0.5) far = wantsFar(d, far);
+    expect(far).toBe(true);
+  });
+});
+
+describe("PropField: nível distante", () => {
+  const w = world();
+  const vau = place("vau");
+
+  /** Pares (cheio, simples) que dividem as mesmas matrizes de instância. */
+  const pairs = (f: PropField): { near: THREE.InstancedMesh; far: THREE.InstancedMesh }[] => {
+    const byMatrix = new Map<THREE.InstancedBufferAttribute, THREE.InstancedMesh[]>();
+    for (const m of f.group.children as THREE.InstancedMesh[]) {
+      const list = byMatrix.get(m.instanceMatrix) ?? [];
+      list.push(m);
+      byMatrix.set(m.instanceMatrix, list);
+    }
+    const out: { near: THREE.InstancedMesh; far: THREE.InstancedMesh }[] = [];
+    for (const list of byMatrix.values()) {
+      if (list.length !== 2) continue;
+      const [near, far] = list; // o cheio é sempre montado antes
+      out.push({ near, far });
+    }
+    return out;
+  };
+
+  it("longe monta a versão simples (mais leve, mesmas matrizes/materiais/camadas/sombra) e só uma aparece", () => {
+    const f = new PropField(w);
+    f.update(vau.x, vau.z, 0);
+    const ps = pairs(f);
+    expect(ps.length).toBeGreaterThan(0);
+    for (const { near, far } of ps) {
+      const tris = (m: THREE.InstancedMesh): number => m.geometry.getAttribute("position").count / 3;
+      expect(tris(far)).toBeLessThan(tris(near));
+      expect(far.count).toBe(near.count);
+      expect(far.instanceColor).toBe(near.instanceColor);
+      expect(far.material).toBe(near.material);
+      expect(far.userData.geoMaterial).toBe(near.userData.geoMaterial);
+      expect(far.layers.mask).toBe(near.layers.mask);
+      expect(far.castShadow).toBe(near.castShadow);
+      expect(far.receiveShadow).toBe(near.receiveShadow);
+      expect(far.frustumCulled).toBe(true);
+      expect(far.boundingSphere).not.toBeNull();
+      expect(far.boundingSphere?.radius).toBeCloseTo(near.boundingSphere?.radius ?? -1, 6);
+      expect(near.visible && far.visible).toBe(false);
+    }
+    expect(ps.some((p) => p.far.visible)).toBe(true);
+  });
+
+  it("andar pra longe esconde as duas; as matrizes não são reescritas", () => {
+    const f = new PropField(w);
+    f.update(vau.x, vau.z, 0);
+    const ps = pairs(f);
+    const before = ps.map((p) => p.near.instanceMatrix.array);
+    f.update(vau.x + 8, vau.z, 1);
+    ps.forEach((p, i) => {
+      expect(p.near.instanceMatrix.array).toBe(before[i]);
+      expect(p.far.instanceMatrix.array).toBe(before[i]);
+    });
+    f.update(vau.x + 3000, vau.z, 2);
+    for (const { near, far } of ps) expect(near.visible || far.visible).toBe(false);
+  });
+
+  it("um pinheiro isolado: cheio perto, simples longe, com histerese ao andar", () => {
+    const pine = { kind: "pine", x: 0, y: 0, z: 0, rot: 0, s: 1 } as const;
+    const f = new PropField({ props: [pine] });
+    const state = (): "near" | "far" | "none" => {
+      const meshes = f.group.children as THREE.InstancedMesh[];
+      const visible = meshes.filter((m) => m.visible);
+      expect(visible.length).toBeLessThanOrEqual(1); // nunca as duas juntas
+      if (visible.length === 0) return "none";
+      const tris = (m: THREE.InstancedMesh): number => m.geometry.getAttribute("position").count / 3;
+      return tris(visible[0]) > 40 ? "near" : "far";
+    };
+    const at = (d: number, t: number): "near" | "far" | "none" => {
+      f.update(d, 0, t);
+      return state();
+    };
+    expect(at(50, 0)).toBe("near");
+    expect(f.group.children.length).toBe(1); // a simples só nasce quando precisa
+    expect(at(FAR_ENTER - 5, 1)).toBe("near"); // abaixo do limiar de ida
+    expect(at(FAR_ENTER + 5, 2)).toBe("far");
+    expect(f.group.children.length).toBe(2);
+    const mid = (FAR_ENTER + FAR_EXIT) / 2;
+    expect(at(mid, 3)).toBe("far"); // na faixa de histerese continua simples
+    expect(at(FAR_EXIT - 5, 4)).toBe("near");
+    expect(at(mid + 2, 5)).toBe("near"); // e na faixa continua cheio
+    expect(at(FAR_ENTER + 5, 6)).toBe("far");
+    expect(f.group.children.length).toBe(2); // sem remontar
+    expect(at(PROP_RANGE.pine + 50, 7)).toBe("none");
   });
 });

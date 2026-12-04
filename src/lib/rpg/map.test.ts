@@ -131,12 +131,12 @@ describe("renderMap", () => {
       markers: [
         { x: -100, z: 120, glyph: "*" },
         { x: 100, z: 100, glyph: "!" },
-        { x: 9999, z: 0, glyph: "#" },
+        { x: 9999, z: 0, glyph: "&" },
       ],
     });
     expect(at(rows, -100, 120)).toBe("*");
     expect(at(rows, 100, 100)).toBe("^");
-    expect(rows.join("")).not.toContain("#");
+    expect(rows.join("")).not.toContain("&");
   });
 });
 

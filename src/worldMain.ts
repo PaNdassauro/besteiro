@@ -491,7 +491,7 @@ function drawPanels(): void {
     const known = all.filter((l) => !l.startsWith("?"));
     const hidden = all.length - known.length;
     const legend = known.join("   ") + (hidden > 0 ? `   ?  ${hidden} lugares por descobrir` : "");
-    drawPanel("mapa", "TERRAS DE BRUMAFRIA", `${rows.join("\n")}\n\n${legend}\n@ você   ! objetivo   x achado   $ seu ouro   = estrada   ~ água   ^ serra`, [], "M fechar");
+    drawPanel("mapa", "TERRAS DE BRUMAFRIA", `${rows.join("\n")}\n\n${legend}\n@ você   ! objetivo   x achado   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`, [], "M fechar");
     return;
   }
   clearPanel();
@@ -510,7 +510,9 @@ function drawHud(): void {
       else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?" });
     }
     if (game.sack) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, game.sack.x, game.sack.z), glyph: "$" });
-    const t = activeTarget();
+    // no duelo o `!` segue a cabeça do dragão (ele voa em volta: sem isso some do quadro e ninguém acha)
+    const head = game.duel?.dragon.spine[0];
+    const t = head ? { x: summit().x + head.x, z: summit().z + head.z } : activeTarget();
     if (t && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) > 6) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!" });
   }
   setText(compassEl, `<${compass(p.yaw, 61, Math.PI * 0.75, markers)}>`);

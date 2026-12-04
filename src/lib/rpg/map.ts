@@ -73,7 +73,7 @@ function terrainGlyph(cols: number, rows: number, c: number, r: number): string 
   slope /= n;
   if (water >= 2) return "~";
   if (h > SNOW_LINE) return "^";
-  if (h > 34 && slope > 1.1) return "A";
+  if (h > 34 && slope > 1.1) return "#"; // penhasco (letra não: "A" é o acampamento)
   if (forest > 0.55) return '"';
   if (h > 44) return "-";
   if (h > 32) return ":";

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { PROP_KINDS, type PropKind } from "../lib/world/types";
-import { buildProp, PROP_VARIANTS } from "./props";
+import { buildProp, buildPropFar, PROP_FAR_BUDGET, PROP_FAR_KINDS, PROP_VARIANTS } from "./props";
 
 /** Orçamento de triângulos por tipo. */
 const BUDGET: Record<PropKind, number> = {
@@ -108,5 +108,90 @@ describe("buildProp", () => {
     const a = buildProp("pine", 0).getAttribute("position").array;
     const b = buildProp("pine", 1).getAttribute("position").array;
     expect(Array.from(a)).not.toEqual(Array.from(b));
+  });
+});
+
+describe("buildPropFar", () => {
+  const farCases = cases.filter(([kind]) => PROP_FAR_KINDS.has(kind));
+  const boxOf = (g: THREE.BufferGeometry): THREE.Box3 =>
+    new THREE.Box3().setFromBufferAttribute(g.getAttribute("position") as THREE.BufferAttribute);
+  const meanColor = (g: THREE.BufferGeometry): number => {
+    const a = g.getAttribute("color").array;
+    let sum = 0;
+    for (const x of a) sum += x;
+    return sum / a.length;
+  };
+
+  it("cobre só os tipos de alcance longo e recusa os outros", () => {
+    expect([...PROP_FAR_KINDS].sort()).toEqual(["birch", "boulder", "deadTree", "pine", "pineTall"]);
+    expect(() => buildPropFar("grass", 0)).toThrow(RangeError);
+  });
+
+  it.each(farCases)("%s #%i: orçamento de triângulos, atributos e caixa do modelo cheio", (kind, variant) => {
+    const full = buildProp(kind, variant);
+    const far = buildPropFar(kind, variant);
+    const tris = far.getAttribute("position").count / 3;
+    expect(tris).toBeGreaterThan(0);
+    expect(tris).toBeLessThanOrEqual(kind === "boulder" ? PROP_FAR_BUDGET.boulder : PROP_FAR_BUDGET.tree);
+    expect(Object.keys(far.attributes).sort()).toEqual(Object.keys(full.attributes).sort());
+    expect(far.index).toBeNull();
+    for (const name of Object.keys(far.attributes)) {
+      const a = far.getAttribute(name);
+      expect(a.count).toBe(far.getAttribute("position").count);
+      expect(a.itemSize).toBe(full.getAttribute(name).itemSize);
+      for (const x of a.array) expect(Number.isFinite(x)).toBe(true);
+    }
+    const nor = far.getAttribute("normal");
+    for (let i = 0; i < nor.count; i++) expect(Math.hypot(nor.getX(i), nor.getY(i), nor.getZ(i))).toBeCloseTo(1, 4);
+
+    const bf = boxOf(full);
+    const bn = boxOf(far);
+    const sf = bf.getSize(new THREE.Vector3());
+    const sn = bn.getSize(new THREE.Vector3());
+    // altura (topo e pé) dentro de 15% da altura do modelo cheio
+    const h = bf.max.y - bf.min.y;
+    expect(Math.abs(bn.max.y - bf.max.y)).toBeLessThanOrEqual(h * 0.15);
+    expect(Math.abs(bn.min.y - bf.min.y)).toBeLessThanOrEqual(h * 0.15);
+    // largura (a maior entre x e z) dentro de 25%
+    const wf = Math.max(sf.x, sf.z);
+    const wn = Math.max(sn.x, sn.z);
+    expect(Math.abs(wn - wf)).toBeLessThanOrEqual(wf * 0.25);
+    // cor média parecida: o mesmo material não pode mudar o tom da árvore
+    expect(Math.abs(meanColor(far) - meanColor(full))).toBeLessThan(0.15);
+    for (const x of far.getAttribute("color").array) {
+      expect(x).toBeGreaterThanOrEqual(0);
+      expect(x).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it.each(farCases)("%s #%i: determinístico", (kind, variant) => {
+    const a = buildPropFar(kind, variant).getAttribute("position").array;
+    const b = buildPropFar(kind, variant).getAttribute("position").array;
+    expect(Array.from(b)).toEqual(Array.from(a));
+  });
+
+  it("variantes dão volta como no modelo cheio", () => {
+    const a = buildPropFar("pine", 1).getAttribute("position").array;
+    const b = buildPropFar("pine", 1 + PROP_VARIANTS.pine).getAttribute("position").array;
+    expect(Array.from(b)).toEqual(Array.from(a));
+  });
+
+  it("pedregulho distante: faces apontam pra fora e o topo tem musgo (escuro)", () => {
+    const g = buildPropFar("boulder", 0);
+    const pos = g.getAttribute("position");
+    const nor = g.getAttribute("normal");
+    const col = g.getAttribute("color");
+    const box = boxOf(g);
+    const mid = box.getCenter(new THREE.Vector3());
+    for (let i = 0; i < pos.count; i += 3) {
+      const cx = (pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3 - mid.x;
+      const cy = (pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3 - mid.y;
+      const cz = (pos.getZ(i) + pos.getZ(i + 1) + pos.getZ(i + 2)) / 3 - mid.z;
+      expect(nor.getX(i) * cx + nor.getY(i) * cy + nor.getZ(i) * cz).toBeGreaterThan(0);
+    }
+    let top = 0;
+    for (let i = 1; i < pos.count; i++) if (pos.getY(i) > pos.getY(top)) top = i;
+    expect(nor.getY(top)).toBeGreaterThan(0);
+    expect(col.getX(top)).toBeLessThan(0.5);
   });
 });
