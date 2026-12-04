@@ -21,3 +21,17 @@
   só de marcas leves, preto e branco chapados nas pontas.
 - **Mudar regra de jogo quebra teste de propósito**: troque a asserção e o nome do teste na mesma hora, dizendo a
   regra nova, em vez de afrouxar o intervalo.
+- **"Caiu o desempenho" sem número de antes não é regressão, é palpite.** Gastei cinco hipóteses (tochas, sombra,
+  HUD com `mix-blend-mode`, carga da máquina, alvo grande) até servir o commit anterior numa cópia congelada e
+  medir os dois lado a lado: o anterior era igual. Regra: antes de procurar o culpado, meça a linha de base no
+  mesmo aparelho e com o mesmo script.
+- **Medir WebGL no swiftshader**: `gl.finish()` não espera o desenho (deu 10 ms num quadro de 1,5 s) e o perfil de
+  CPU mostra a thread principal ociosa. O que mede de verdade é um `gl.readPixels` de 1 pixel depois de cada
+  `renderer.render`, e `renderer.info.render` logo depois do passe de cor. Contar `requestAnimationFrame` mede a
+  apresentação, não o JavaScript: `window.__fps` do jogo pode dizer 28 com a tela trocando 1 vez por segundo.
+- **Print de vários lugares em lote**: um navegador por print, com limite de tempo em cada espera
+  (`goto`, `waitForFunction`, `screenshot`) e `try/catch` por print. Uma página presa não pode levar a galeria.
+- **Tom do filtro se escolhe com três vistas, não uma**: campo aberto, mata fechada e vila, mais uma de noite.
+  O ajuste que deixava a largada linda (exposição 2,4) estourava o chão em papel liso e a mata em bloco preto.
+- **Trocar um glifo do mapa pode colidir com letra de lugar ou com glifo usado em teste** (`A` do acampamento,
+  `#` do marcador de teste): procure o caractere no módulo e nos testes antes.
