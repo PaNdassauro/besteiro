@@ -26,7 +26,7 @@ describe("groupProps", () => {
     expect(seen.size).toBe(w.props.length);
   }, 30_000); // o mundo tem centenas de milhares de props: com a máquina carregada passa dos 5 s padrão
 
-  it("os tipos com versão distante se dividem em células de 32 m; os outros ficam no pedaço", () => {
+  it("os tipos com versão distante se dividem em células de 64 m; os outros ficam no pedaço", () => {
     let far = 0;
     for (const g of groups) {
       const side = PROP_FAR_KINDS.has(g.kind) ? PROP_FAR_CELL : PROP_CHUNK;

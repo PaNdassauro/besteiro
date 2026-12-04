@@ -341,7 +341,9 @@ function conifer(rng: Rng, s: ConiferSpec): THREE.BufferGeometry {
 function pineSpec(rng: Rng, variant: number): ConiferSpec {
   const base: ConiferSpec = {
     h: 9,
-    trunkTop: 1.5,
+    // a saia de baixo tem de passar por cima do olho de quem anda (ver "copa acima do olho" no teste):
+    // o tronco só bloqueia um palmo, então dá pra andar por baixo de todo pinheiro
+    trunkTop: 2.75,
     tiers: 5,
     radius: 2.3,
     taper: 0.8,
@@ -356,7 +358,7 @@ function pineSpec(rng: Rng, variant: number): ConiferSpec {
   };
   if (variant === 1) {
     // mais ralo: um andar a menos, mais tronco à mostra
-    return { ...base, tiers: 4, trunkTop: 2.1, radius: 1.9, tierH: 0.3, tone: 0.36 };
+    return { ...base, tiers: 4, trunkTop: 3.3, radius: 1.9, tierH: 0.3, tone: 0.36 };
   }
   if (variant === 2) {
     // torto: topo deslocado, saia mais larga de um lado

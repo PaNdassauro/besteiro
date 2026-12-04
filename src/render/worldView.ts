@@ -156,7 +156,7 @@ export class WorldView {
     this.sack.visible = false;
     this.scene.add(this.sack);
 
-    this.bow.group.scale.setScalar(0.7);
+    this.bow.group.scale.setScalar(0.56); // menor e mais baixa: a besta não pode tomar o terço de baixo da tela
     // a besta é uma silhueta chapada: madeira em tinta lisa, ferro em papel liso, contorno por fora.
     // sem luz da cena (na sombra ela sumiria) e sem cor (latão saturado viraria acento)
     const flat = new Set<THREE.Material>();
@@ -388,8 +388,8 @@ export class WorldView {
     const g = this.bow.group;
     // na cintura: à direita, levemente virada pro centro. Mirando: no eixo, olhando pela canaleta.
     g.position.set(
-      0.36 * (1 - k),
-      -0.5 + 0.2 * k - dip * 0.09 + Math.sin(this.bob * 2) * 0.012,
+      0.4 * (1 - k),
+      -0.55 + 0.25 * k - dip * 0.09 + Math.sin(this.bob * 2) * 0.012,
       -0.98 + 0.12 * k + bow.kick * 0.13 + Math.cos(this.bob) * 0.01,
     );
     g.rotation.set(0.05 + bow.kick * 0.14 - dip * 0.2, 0.09 * (1 - k), dip * 0.22 * (1 - k));
@@ -504,12 +504,11 @@ export class WorldView {
     const sun = this.sky.sun;
     const si = this.shadowIn;
     si.on = sun.shadow.autoUpdate;
-    si.fx = sun.target.position.x;
-    si.fy = sun.target.position.y;
-    si.fz = sun.target.position.z;
-    si.sx = sun.position.x - si.fx;
-    si.sy = sun.position.y - si.fy;
-    si.sz = sun.position.z - si.fz;
+    si.ka = this.sky.shadowA;
+    si.kb = this.sky.shadowB;
+    si.sx = sun.position.x - sun.target.position.x;
+    si.sy = sun.position.y - sun.target.position.y;
+    si.sz = sun.position.z - sun.target.position.z;
     si.epoch = this.shadowEpoch + this.props.revision;
     si.moving = this.shadowMoving;
 

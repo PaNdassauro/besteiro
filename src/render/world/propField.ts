@@ -48,8 +48,10 @@ export const PROP_CHUNK = 128;
 /**
  * Lado (m) da célula dos tipos com versão distante: o modelo simples vale por célula, então um pedaço de
  * 128 m não mantém tudo no modelo cheio só porque um canto dele está perto. Os outros tipos ficam no pedaço.
+ * 64 e não 32: medido no vau, 32 m rende ~20% menos triângulos mas quase dobra as chamadas de desenho (cada
+ * célula é uma malha por tipo e variante); 64 m leva ~2/3 desse ganho com ~1/3 das chamadas a mais.
  */
-export const PROP_FAR_CELL = 32;
+export const PROP_FAR_CELL = 64;
 /** Quanto andar (m) antes de reavaliar quais pedaços estão no alcance. */
 const MOVE_STEP = 4;
 /** Malhas montadas por chamada de `update` depois da primeira (a primeira monta tudo que está no alcance). */
@@ -115,7 +117,7 @@ type Slot = { group: PropGroup; mesh: THREE.InstancedMesh | null; far: THREE.Ins
 const chunkIndex = (cx: number, cz: number): number => (cx + 512) * 1024 + (cz + 512);
 
 /**
- * O mato do mundo, em malhas instanciadas por pedaço de 128 m (células de 32 m nos tipos com versão distante) × tipo × variante. Cada malha é montada
+ * O mato do mundo, em malhas instanciadas por pedaço de 128 m (células de 64 m nos tipos com versão distante) × tipo × variante. Cada malha é montada
  * uma vez (quando o pedaço entra no alcance pela primeira vez) e depois só liga/desliga `visible` por
  * distância; o recorte por frustum fica com o three (esfera de cada malha). Nenhuma matriz é reescrita.
  */
@@ -196,7 +198,7 @@ export class PropField {
     const key = `prop:${sway}:${range < SHADER_CULL_BELOW ? range : 0}`;
     color.onBeforeCompile = (sh) => this.shaderPatch(sh, sway, range);
     color.customProgramCacheKey = () => key;
-    const geo = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+    const geo = new THREE.MeshNormalMaterial({ side: color.side }); // mesmo lado da cor (ver ObraPass.normalFor)
     geo.onBeforeCompile = (sh) => this.shaderPatch(sh, sway, range);
     geo.customProgramCacheKey = () => `${key}:geo`;
     return { color, geo };

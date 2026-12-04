@@ -106,13 +106,13 @@ não estava de fato feito está marcado abaixo como **corrigido agora**.
 ### Kenji (engenharia gráfica) — 6
 | Ponto | O que foi feito |
 |---|---|
-| Mapa de sombra refeito todo quadro sem motivo (a sombra nem balança) | ver rodada de desempenho abaixo |
-| LOD por pedaço de 128 m deixa 3×3 pedaços cheios | ver abaixo |
-| Terreno sem LOD (346 mil triângulos) | ver abaixo |
-| Céu desenhado primeiro, 4 tochas em todo shader, malha de virotes vazia desenhada | ver abaixo |
-| Estado do renderer não restaurado; alocação por quadro que sobrou | ver abaixo |
+| Mapa de sombra refeito todo quadro sem motivo (a sombra nem balança) | ver "Rodada de desempenho" abaixo |
+| LOD por pedaço de 128 m deixa 3×3 pedaços cheios | ver "Rodada de desempenho" abaixo |
+| Terreno sem LOD (346 mil triângulos) | ver "Rodada de desempenho" abaixo |
+| Céu desenhado primeiro, 4 tochas em todo shader, malha de virotes vazia desenhada | ver "Rodada de desempenho" abaixo |
+| Estado do renderer não restaurado; alocação por quadro que sobrou | ver "Rodada de desempenho" abaixo |
 | 13 ms de JavaScript por quadro (três travessias, ~13 malhas por ator) | **adiado**: juntar o ator numa malha só é redesenho do modelo; fica anotado |
-| Rodada 1: "alocação por quadro: feito" não estava | **corrigido agora** (ver abaixo) |
+| Rodada 1: "alocação por quadro: feito" não estava | **corrigido agora** (ver "Rodada de desempenho") |
 
 ### Marina (joga pouco) — 6
 | Ponto | O que foi feito |
@@ -125,3 +125,36 @@ não estava de fato feito está marcado abaixo como **corrigido agora**.
 | Tela de abertura com seis linhas de teclas | **em parte**: saiu a linha do traço de contorno; continuam cinco linhas |
 | "E a primeira" no rodapé da conversa | **feito**: "E escolhe a primeira" |
 | Mina toda laranja; lago sem água; dragão parece raiz | **em parte**: a mina laranja era o dano na tela inteira (consertado); lago e dragão voltam na rodada 3 |
+
+### Rodada de desempenho (lista do Kenji, depois da rodada 2)
+Medido por mim, alternando o commit `fde655d` (cópia congelada) e a árvore atual, mesmo aparelho e mesmo
+script (`gpu3.mjs`: `readPixels` depois de cada passe; `?go&new&hour=9&at=40,285&yaw=0.3`, 1280×720, swiftshader):
+
+| | chamadas | triângulos | passe de cor | passe de geometria |
+|---|---|---|---|---|
+| `fde655d` (duas medidas) | 506–510 | 1,19 milhão | 593–629 ms | 213–219 ms |
+| agora (duas medidas) | 444–450 | 537 mil | 404–519 ms | 146–199 ms |
+
+Triângulos e chamadas são exatos; os milissegundos são de renderizador por software com a máquina carregada
+(servem pra comparar lado a lado, não como número absoluto). GPU de verdade não foi medida.
+
+| Ponto | O que foi feito |
+|---|---|
+| Mapa de sombra refeito todo quadro | **feito**: `render/shadowGate.ts` (com teste) só manda redesenhar quando a imagem pode ter mudado: o foco da luz mudou de célula (agora de 32 texels, ~2,2 m), o sol girou mais de 0,1°, mudou o que está na cena, ou há quem se mexa por perto (aí a cada 0,25 s, e mais uma vez ao parar). Parado, o quadro não desenha sombra. Quadro que redesenha a sombra: ~640 chamadas e ~700 mil triângulos |
+| LOD de props por pedaço de 128 m | **em parte**: as cinco espécies com modelo distante agrupam em células de 64 m (`PROP_FAR_CELL`). 32 m cortava 123 mil triângulos mas somava 291 chamadas; 64 m corta 80 mil por 110 chamadas. Ficou 64 |
+| Terreno sem LOD | **feito**: `TerrainLod` dá a cada ladrilho uma segunda malha de 8 m que guarda todos os nós de 2 m da borda (sem fresta e sem saia; teste de costura). Troca a 140 m, volta a 120 m. −27% de triângulos de terreno |
+| Céu primeiro, tochas em todo shader, virotes vazios | **feito**: céu por último; as 4 tochas moram no grupo da cripta (pré-compilada na abertura); malha de virotes escondida com zero; o passe de silhueta desenha só a besta. **Sobrou**: na primeira entrada da cripta os atores de lá ainda compilam 5 programas (são criados na hora) |
+| Estado do renderer; alocação por quadro | **feito**: cor de limpeza e máscara de camadas da câmera restauradas; `resize` com espera de 120 ms (10 eventos → 1 `setSize`) e atento à troca de densidade de pixel; saíram o `Set`, os fechamentos, a ordenação das tochas e os `filter`/`forEach` por quadro; faíscas do duelo em reserva |
+| 13 ms de JavaScript por quadro | **adiado** (juntar o ator numa malha só e desligar `matrixWorldAutoUpdate` são redesenho) |
+
+### Achado meu ao refazer os prints (não veio de persona)
+- **Pinheiro engolia a câmera.** Três prints saíram com a tela coberta de escuro. Não era o LOD novo: a câmera
+  estava a 1,2 m de um tronco, e a saia de baixo do pinheiro caía a 1,2 m do chão (o tronco só bloqueia 0,38 m).
+  Quem encostava numa árvore ficava debaixo de um guarda-chuva fechado. **Feito**: tronco livre até 2,75 m,
+  escala mínima do pinheiro 0,85, teste "copa acima do olho" (nenhuma malha entre 1,30 e 2,00 m fora do tronco,
+  do menor ao maior tamanho; o que se atravessa não passa de 1,35 m). De quebra a mata ganhou colunata de
+  troncos e dá pra ver por baixo das copas.
+- **Passe de geometria desenhava as duas faces de quem a cor desenha uma.** Agora a normal segue o lado do
+  material de cor (`ObraPass.normalFor`).
+- **Besta menor e mais baixa** (pedido da Lúcia na rodada 2): escala 0,7 → 0,56, descida pra borda da tela.
+- Pontos de vista dos prints agora saem de `tools/vista.ts` (clareira, sem tronco no caminho).

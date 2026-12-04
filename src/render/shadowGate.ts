@@ -1,6 +1,6 @@
 /**
  * Quando o mapa de sombra do sol precisa ser redesenhado. Ele não precisa de todo quadro: só muda se o
- * foco (já arredondado pra grade de texels) andou, se o sol girou um tiquinho, se mudou o que está em
+ * foco (a célula dele na grade de texels) mudou, se o sol girou um tiquinho, se mudou o que está em
  * cena (zona, saco, bicho que entrou ou saiu) ou, num ritmo baixo, enquanto há bicho se mexendo por perto.
  */
 
@@ -8,7 +8,7 @@
 export const SHADOW_MOVING_PERIOD = 0.25;
 /** Giro do sol (graus) a partir do qual o mapa é refeito. */
 export const SHADOW_SUN_DEG = 0.1;
-/** Foco que andou menos que isto (m) é o mesmo foco. */
+/** Chaves de foco que diferem menos que isto são a mesma. */
 const FOCUS_EPS = 1e-3;
 const SUN_COS = Math.cos((SHADOW_SUN_DEG * Math.PI) / 180);
 
@@ -16,10 +16,9 @@ const SUN_COS = Math.cos((SHADOW_SUN_DEG * Math.PI) / 180);
 export type ShadowInput = {
   /** O mapa está ligado (de noite o sol não projeta e o three nem o desenha). */
   on: boolean;
-  /** Foco da câmera de luz, já no passo da grade. */
-  fx: number;
-  fy: number;
-  fz: number;
+  /** Célula do foco da câmera de luz na grade de texels (o par que `Sky` expõe): igual = mesma imagem. */
+  ka: number;
+  kb: number;
   /** Direção do alvo ao sol (qualquer comprimento). */
   sx: number;
   sy: number;
@@ -31,15 +30,14 @@ export type ShadowInput = {
 };
 
 export function newShadowInput(): ShadowInput {
-  return { on: false, fx: 0, fy: 0, fz: 0, sx: 0, sy: 1, sz: 0, epoch: 0, moving: false };
+  return { on: false, ka: 0, kb: 0, sx: 0, sy: 1, sz: 0, epoch: 0, moving: false };
 }
 
 /** Guarda o que foi desenhado da última vez e responde, quadro a quadro, se é hora de desenhar de novo. */
 export class ShadowGate {
   private has = false;
-  private fx = 0;
-  private fy = 0;
-  private fz = 0;
+  private ka = 0;
+  private kb = 0;
   private sx = 0;
   private sy = 1;
   private sz = 0;
@@ -60,17 +58,15 @@ export class ShadowGate {
     const go =
       !this.has ||
       i.epoch !== this.epoch ||
-      Math.abs(i.fx - this.fx) > FOCUS_EPS ||
-      Math.abs(i.fy - this.fy) > FOCUS_EPS ||
-      Math.abs(i.fz - this.fz) > FOCUS_EPS ||
+      Math.abs(i.ka - this.ka) > FOCUS_EPS ||
+      Math.abs(i.kb - this.kb) > FOCUS_EPS ||
       sx * this.sx + sy * this.sy + sz * this.sz < SUN_COS ||
       (i.moving && now - this.at >= SHADOW_MOVING_PERIOD) ||
       (this.wasMoving && !i.moving); // parou: um último desenho com a pose final
     if (go) {
       this.has = true;
-      this.fx = i.fx;
-      this.fy = i.fy;
-      this.fz = i.fz;
+      this.ka = i.ka;
+      this.kb = i.kb;
       this.sx = sx;
       this.sy = sy;
       this.sz = sz;

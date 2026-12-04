@@ -37,7 +37,7 @@ export const RULES: readonly Rule[] = [
   {
     kind: "pine",
     cell: 4.4,
-    scale: [0.7, 1.35],
+    scale: [0.85, 1.35], // o menor ainda deixa a saia acima do olho (teste "copa acima do olho")
     clear: 4,
     density: (s) => (s.slope > 1.2 ? 0 : (0.04 + 0.86 * s.forest) * (1 - smoothstep(70, 95, s.h)) * (s.water < 4 ? 0 : 1)),
   },

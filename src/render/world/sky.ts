@@ -83,6 +83,12 @@ export class Sky {
   private readonly axisX = new THREE.Vector3();
   private readonly axisY = new THREE.Vector3();
   private readonly snapped = new THREE.Vector3();
+  /**
+   * Em que célula da grade de texels (nos eixos da luz) o mapa de sombra está: enquanto o par não muda,
+   * o mapa desenha a mesma imagem (andar ao longo do raio de luz não a move). Com a luz a pino, a posição.
+   */
+  shadowA = 0;
+  shadowB = 0;
 
   constructor() {
     this.mat = new THREE.ShaderMaterial({
@@ -157,6 +163,8 @@ export class Sky {
     const sc = this.sun.shadow.camera;
     const texel = ((sc.right - sc.left) / this.sun.shadow.mapSize.x) * SHADOW_SNAP_TEXELS;
     this.snapped.copy(focus);
+    this.shadowA = focus.x;
+    this.shadowB = focus.z;
     // eixos da câmera de luz (mesma conta do lookAt: x = cima × z, y = z × x, z = alvo → luz)
     this.axisY.set(0, 1, 0).cross(this.lightDir);
     const lx = this.axisY.length();
@@ -165,9 +173,9 @@ export class Sky {
     this.axisY.copy(this.lightDir).normalize().cross(this.axisX);
     const a = focus.dot(this.axisX);
     const b = focus.dot(this.axisY);
-    this.snapped
-      .addScaledVector(this.axisX, Math.round(a / texel) * texel - a)
-      .addScaledVector(this.axisY, Math.round(b / texel) * texel - b);
+    this.shadowA = Math.round(a / texel);
+    this.shadowB = Math.round(b / texel);
+    this.snapped.addScaledVector(this.axisX, this.shadowA * texel - a).addScaledVector(this.axisY, this.shadowB * texel - b);
   }
 
   update(hours: number, time: number, eye: THREE.Vector3, focus: THREE.Vector3): void {

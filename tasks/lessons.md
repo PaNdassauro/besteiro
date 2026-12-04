@@ -35,3 +35,14 @@
   O ajuste que deixava a largada linda (exposição 2,4) estourava o chão em papel liso e a mata em bloco preto.
 - **Trocar um glifo do mapa pode colidir com letra de lugar ou com glifo usado em teste** (`A` do acampamento,
   `#` do marcador de teste): procure o caractere no módulo e nos testes antes.
+- **"Tela coberta por uma superfície escura" em três prints: era eu dentro de um pinheiro**, não o LOD nem o céu
+  do subagente (que eu já ia culpar). `?at=` ignora colisão e o ponto que escolhi ficava a 1,2 m de um tronco.
+  A bisseção (esconder os filhos de `outdoors` um a um) apontou as props; listar as árvores mais perto da câmera
+  fechou em um minuto. Regra: ponto de vista de print sai de `tools/vista.ts` (sem copa em cima, sem tronco no
+  caminho), e antes de culpar mudança alheia, medir onde a câmera está.
+- **Mas o print ruim achou um defeito de verdade**: a saia de baixo do pinheiro caía a 1,2 m do chão e o tronco só
+  bloqueia 0,38 m: quem encostava numa árvore ficava debaixo de um guarda-chuva fechado. Corrigido na forma
+  (tronco livre até 2,75 m, escala mínima 0,85) e travado por teste ("copa acima do olho"). Regra: o que se
+  atravessa ou se anda por baixo não pode ter malha na altura do olho, do menor ao maior tamanho.
+- **Passe de cor e passe de geometria têm de desenhar o mesmo lado da face.** Cor com face única e normal com
+  face dupla dão profundidade de parede onde a cor mostra o céu (`ObraPass.normalFor`).

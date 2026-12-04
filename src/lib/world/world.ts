@@ -17,7 +17,7 @@ export type World = {
 };
 
 /** Quanto do corpo de cada tipo de planta/pedra bloqueia (raio no chão por escala); 0: atravessa. */
-const PROP_BLOCK: Record<PropKind, number> = {
+export const PROP_BLOCK: Record<PropKind, number> = {
   pine: 0.38,
   pineTall: 0.34,
   birch: 0.26,

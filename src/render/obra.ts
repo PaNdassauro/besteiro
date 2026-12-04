@@ -399,7 +399,14 @@ export class ObraPass {
   private cells: THREE.WebGLRenderTarget;
   /** Piso de tom de perto com sol a pino (0 = desligado). */
   private nearFloorDay = 0.15;
+  /**
+   * Normais do passe de geometria, um por lado: a malha usa o MESMO lado do material de cor dela. Se a cor
+   * some por dentro (face única) e a normal não, a câmera dentro de uma copa vê o céu na cor e uma parede
+   * a um palmo na profundidade: a tela inteira vira "superfície de perto".
+   */
   private normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+  private normalFront = new THREE.MeshNormalMaterial({ side: THREE.FrontSide });
+  private normalBack = new THREE.MeshNormalMaterial({ side: THREE.BackSide });
   /** Normal constante (virada pra câmera): nenhuma quina dispara, só a profundidade desenha. */
   private flatMat = new THREE.MeshBasicMaterial({
     color: 0x8080ff,
@@ -558,6 +565,11 @@ export class ObraPass {
     renderer.render(this.quadScene, this.quadCam);
   }
 
+  private normalFor(color: THREE.Material | THREE.Material[]): THREE.Material {
+    const side = Array.isArray(color) ? THREE.DoubleSide : color.side;
+    return side === THREE.FrontSide ? this.normalFront : side === THREE.BackSide ? this.normalBack : this.normalMat;
+  }
+
   /** Passe de geometria: troca o material de cada malha e esconde o que não tem normal (sem closure por quadro). */
   private collect = (o: THREE.Object3D): void => {
     const m = o as THREE.Mesh;
@@ -565,7 +577,7 @@ export class ObraPass {
       this.meshes.push(m);
       this.stash.push(m.material);
       const geo = m.userData.geoMaterial as THREE.Material | undefined;
-      m.material = geo ?? (m.layers.isEnabled(SILHOUETTE_LAYER) ? this.flatMat : this.normalMat);
+      m.material = geo ?? (m.layers.isEnabled(SILHOUETTE_LAYER) ? this.flatMat : this.normalFor(m.material));
     } else if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) {
       this.hidden.push(o); // faísca e risco não têm normal: ficam fora
     }

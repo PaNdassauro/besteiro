@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
 import { PROP_KINDS, type PropKind } from "../lib/world/types";
+import { RULES } from "../lib/world/scatter";
+import { PROP_BLOCK } from "../lib/world/world";
+import { T } from "../lib/tuning";
 import { buildProp, buildPropFar, PROP_FAR_BUDGET, PROP_FAR_KINDS, PROP_VARIANTS } from "./props";
 
 /** Orçamento de triângulos por tipo. */
@@ -193,5 +196,64 @@ describe("buildPropFar", () => {
     for (let i = 1; i < pos.count; i++) if (pos.getY(i) > pos.getY(top)) top = i;
     expect(nor.getY(top)).toBeGreaterThan(0);
     expect(col.getX(top)).toBeLessThan(0.5);
+  });
+});
+
+describe("copa acima do olho", () => {
+  // Dá pra andar por baixo de árvore (o tronco só bloqueia um palmo). Se a saia de baixo cai na altura do
+  // olho, quem encosta fica debaixo de um guarda-chuva fechado e a tela inteira vira folhagem.
+  const WALK_UNDER: readonly PropKind[] = ["pine", "pineTall", "birch"];
+  const BODY = 0.35; // raio de quem anda
+  const LOW = T.eyeH - 0.35;
+  const HIGH = T.eyeH + 0.35;
+
+  /** Menor distância, em altura, de um ponto da malha (fora do tronco) à faixa do olho; 0 = dentro. */
+  function inBand(g: THREE.BufferGeometry, block: number, s: number): number {
+    const pos = g.getAttribute("position");
+    const idx = g.getIndex();
+    const n = idx ? idx.count : pos.count;
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    const p = new THREE.Vector3();
+    let hits = 0;
+    for (let t = 0; t < n; t += 3) {
+      a.fromBufferAttribute(pos, idx ? idx.getX(t) : t);
+      b.fromBufferAttribute(pos, idx ? idx.getX(t + 1) : t + 1);
+      c.fromBufferAttribute(pos, idx ? idx.getX(t + 2) : t + 2);
+      for (let i = 0; i <= 8; i++) {
+        for (let j = 0; j <= 8 - i; j++) {
+          p.set(0, 0, 0).addScaledVector(a, i / 8).addScaledVector(b, j / 8).addScaledVector(c, 1 - (i + j) / 8).multiplyScalar(s);
+          if (Math.hypot(p.x, p.z) > block * s + BODY && p.y >= LOW && p.y <= HIGH) hits++;
+        }
+      }
+    }
+    return hits;
+  }
+
+  for (const kind of WALK_UNDER) {
+    const rule = RULES.find((r) => r.kind === kind);
+    it(`${kind}: nenhuma folhagem entre ${LOW.toFixed(2)} e ${HIGH.toFixed(2)} m, do menor ao maior`, () => {
+      expect(rule).toBeDefined();
+      if (!rule) return;
+      const [lo, hi] = rule.scale;
+      for (let v = 0; v < PROP_VARIANTS[kind]; v++) {
+        const g = buildProp(kind, v);
+        for (const s of [lo, (lo + hi) / 2, hi]) expect(inBand(g, PROP_BLOCK[kind], s), `${kind}#${v} em escala ${s}`).toBe(0);
+      }
+    });
+  }
+
+  it("o que se atravessa (moita, samambaia, capim, flor) não passa da altura do olho", () => {
+    for (const kind of ["bush", "fern", "grass", "flowers"] as const) {
+      const rule = RULES.find((r) => r.kind === kind);
+      expect(rule).toBeDefined();
+      if (!rule) continue;
+      for (let v = 0; v < PROP_VARIANTS[kind]; v++) {
+        const g = buildProp(kind, v);
+        g.computeBoundingBox();
+        expect((g.boundingBox?.max.y ?? 0) * rule.scale[1], `${kind}#${v}`).toBeLessThan(T.eyeH - 0.3);
+      }
+    }
   });
 });

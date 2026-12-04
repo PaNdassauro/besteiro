@@ -13,11 +13,11 @@ describe("ShadowGate", () => {
     for (let t = 1; t <= 600; t++) expect(g.due(i, t / 60)).toBe(false);
   });
 
-  it("foco que andou, zona (época) trocada ou mapa desligado e religado redesenham", () => {
+  it("célula do foco trocada, zona (época) trocada ou mapa desligado e religado redesenham", () => {
     const g = new ShadowGate();
     const i = base();
     g.due(i, 0);
-    i.fx += 2.2;
+    i.ka += 1;
     expect(g.due(i, 0.1)).toBe(true);
     expect(g.due(i, 0.2)).toBe(false);
     i.epoch++;
