@@ -12,7 +12,8 @@ export const yawTo = (x: number, z: number, tx: number, tz: number): number => M
 /** Diferença de ângulos em (-π, π]. */
 export const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 
-export type Marker = { yaw: number; glyph: string };
+/** `pin`: o marcador nunca some; fora da faixa, gruda na ponta do lado em que está, com uma seta. */
+export type Marker = { yaw: number; glyph: string; pin?: boolean };
 
 /**
  * Bússola em ASCII: uma faixa de `width` caracteres que mostra `span` radianos em volta do olhar.
@@ -44,3 +45,44 @@ export function compass(yaw: number, width: number, span: number, markers: reado
   for (const m of markers) if (inView(m.yaw)) row[col(m.yaw)] = m.glyph;
   return row.join("");
 }
+
+/**
+ * A linha de marcadores da bússola, pra ir embaixo da de `compass()` (mesma largura e mesma faixa):
+ * cada marcador na coluna do seu rumo, sem brigar com as letras dos pontos cardeais. Um marcador
+ * com `pin` que está fora da faixa aparece na ponta, com uma seta (`<!` ou `!>`).
+ */
+export function compassMarks(yaw: number, width: number, span: number, markers: readonly Marker[]): string {
+  const row: string[] = Array.from({ length: width }, () => " ");
+  const pinned: Marker[] = [];
+  for (const m of markers) {
+    const d = wrapAngle(m.yaw - yaw);
+    if (Math.abs(d) <= span / 2) {
+      if (m.pin) pinned.push(m);
+      else row[Math.round((0.5 - d / span) * (width - 1))] = m.glyph;
+    } else if (m.pin && width >= 4) {
+      // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
+      if (d > 0) {
+        row[0] = "<";
+        row[1] = m.glyph;
+      } else {
+        row[width - 2] = m.glyph;
+        row[width - 1] = ">";
+      }
+    }
+  }
+  // o que tem `pin` vence os outros na mesma coluna
+  for (const m of pinned) row[Math.round((0.5 - wrapAngle(m.yaw - yaw) / span) * (width - 1))] = m.glyph;
+  return row.join("");
+}
+
+/** Número com vírgula decimal, sem zeros sobrando: `num(0.75) = "0,75"`, `num(2.5) = "2,5"`, `num(3) = "3"`. */
+export function num(v: number, digits = 2): string {
+  const t = v.toFixed(digits);
+  return (t.includes(".") ? t.replace(/0+$/, "").replace(/\.$/, "") : t).replace(".", ",");
+}
+
+/** Arredonda um tamanho em pixels pra cima até um múltiplo da célula (caixa do HUD presa à grade). */
+export const snapUp = (px: number, cell: number): number => Math.ceil(px / cell - 1e-6) * cell;
+
+/** Posição (px) de uma caixa de largura `w` centrada numa tela de largura `screen`, num múltiplo da célula. */
+export const snapCenter = (screen: number, w: number, cell: number): number => Math.round((screen - w) / 2 / cell) * cell;

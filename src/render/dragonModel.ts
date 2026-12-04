@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { radiusAt, SPINE_N, spineAt, type Dragon } from "../lib/dragon";
 import { kindFor } from "../lib/kinds";
 import { NO_OUTLINE_LAYER } from "./ascii";
+import { FIGURE_GEO_MATERIAL } from "./obra";
 import { setBar } from "./crossbow";
 import { scaleTexture } from "./textures";
 
@@ -125,6 +126,11 @@ export class DragonModel {
     this.buildHead();
     this.buildWings();
     this.group.add(this.head, this.wingRoot);
+    // no mundo aberto o dragão é figura: o filtro abre um aro de papel que o separa da serra e das nuvens
+    // (a arena antiga, com o outro filtro, ignora isso)
+    this.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh && o.layers.mask === 1) o.userData.geoMaterial = FIGURE_GEO_MATERIAL;
+    });
   }
 
   private mesh(geo: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D, x = 0, y = 0, z = 0): THREE.Mesh {

@@ -56,6 +56,11 @@ void main() {
   gl_FragColor = vec4(col, 1.0);
 }`;
 
+/** Ordem de desenho da abóbada: depois de todo opaco (que tem ordem 0), antes do transparente. */
+export const SKY_ORDER = 100;
+/** O foco da sombra anda em passos de tantos texels do mapa (múltiplo do texel: sem tremida, e o mapa só se refaz a cada passo). */
+export const SHADOW_SNAP_TEXELS = 32;
+
 /** Céu inteiro: abóbada, estrelas, lua e as luzes do dia. Segue a câmera. */
 export class Sky {
   readonly group = new THREE.Group();
@@ -96,7 +101,9 @@ export class Sky {
     });
     const dome = new THREE.Mesh(new THREE.SphereGeometry(900, 32, 16), this.mat);
     dome.frustumCulled = false;
-    dome.renderOrder = -10;
+    // por último entre os opacos: `xyww` o põe no plano distante (profundidade 1) e o teste de profundidade
+    // descarta, antes do shader de nuvens, tudo que o relevo e o mato já cobriram
+    dome.renderOrder = SKY_ORDER;
     dome.layers.set(NO_OUTLINE_LAYER);
     this.group.add(dome);
 
@@ -148,7 +155,7 @@ export class Sky {
    */
   private snapFocus(focus: THREE.Vector3): void {
     const sc = this.sun.shadow.camera;
-    const texel = (sc.right - sc.left) / this.sun.shadow.mapSize.x;
+    const texel = ((sc.right - sc.left) / this.sun.shadow.mapSize.x) * SHADOW_SNAP_TEXELS;
     this.snapped.copy(focus);
     // eixos da câmera de luz (mesma conta do lookAt: x = cima × z, y = z × x, z = alvo → luz)
     this.axisY.set(0, 1, 0).cross(this.lightDir);
@@ -171,17 +178,21 @@ export class Sky {
     u.day.value = day;
     u.time.value = time;
     // dourado no nascer e no pôr, azul de dia, quase preto à noite
-    const dusk = Math.max(0, 1 - Math.abs(s.y) / 0.22) * (s.y > -0.15 ? 1 : 0);
+    const dusk = Math.max(0, 1 - Math.abs(s.y) / 0.34) * (s.y > -0.15 ? 1 : 0);
     // de dia o céu é papel: horizonte liso, zênite com um pontilhado ralo. De noite, tinta.
-    const zen = this.tmpA.setRGB(0.0, 0.0, 0.004).lerp(this.tmpB.setRGB(0.6, 0.66, 0.74), day);
-    const hor = this.tmpC.setRGB(0.002, 0.002, 0.004).lerp(this.tmpB.setRGB(0.95, 0.95, 0.93), day).lerp(this.tmpB.setRGB(0.75, 0.42, 0.2), dusk * 0.5);
+    // na aurora e no crepúsculo o zênite cai pro meio-tom: o céu vira um degradê pontilhado até o horizonte claro
+    // o céu clareia antes e escurece depois da luz no chão: no pôr do sol ele ainda é claro
+    const sk = Math.min(1, Math.max(0, (s.y + 0.2) / 0.35));
+    const skyK = sk * sk * (3 - 2 * sk);
+    const zen = this.tmpA.setRGB(0.0, 0.0, 0.004).lerp(this.tmpB.setRGB(0.6, 0.66, 0.74), skyK).multiplyScalar(1 - 0.5 * dusk);
+    const hor = this.tmpC.setRGB(0.002, 0.002, 0.004).lerp(this.tmpB.setRGB(0.95, 0.95, 0.93), skyK).lerp(this.tmpB.setRGB(0.75, 0.42, 0.2), dusk * 0.5);
     (u.zenith.value as THREE.Color).copy(zen);
     (u.horizon.value as THREE.Color).copy(hor);
     this.horizon.copy(hor);
 
     this.group.position.copy(eye);
     (this.stars.material as THREE.PointsMaterial).opacity = 1;
-    this.stars.visible = day < 0.35;
+    this.stars.visible = skyK < 0.3;
     this.moon.position.set(-s.x * 820, Math.max(-200, -s.y * 820 + 120), -s.z * 820 + 200);
     this.moon.visible = this.moon.position.y > -20;
 

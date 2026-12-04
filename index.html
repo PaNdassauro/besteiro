@@ -39,46 +39,33 @@
         pointer-events: none;
         color: var(--paper);
       }
+      /* canto e tamanho de cada caixa vêm do `snapHud()` (múltiplos da célula do mundo) */
       .tag {
         background: var(--ink);
         padding: 3px 9px;
+        box-sizing: border-box;
       }
       .tag:empty {
         display: none;
       }
       #compass {
-        top: 12px;
-        left: 50%;
-        transform: translateX(-50%);
         letter-spacing: 1px;
       }
       #boss {
-        top: 44px;
-        left: 50%;
-        transform: translateX(-50%);
         text-align: center;
       }
       #boss.enraged {
         color: var(--accent);
       }
       #where {
-        right: 16px;
-        top: 12px;
         text-align: right;
       }
+      /* estreita o bastante pra não encostar na bússola do meio */
       #quest {
-        left: 16px;
-        top: 12px;
-        max-width: 34ch;
+        max-width: 29ch;
         white-space: pre-wrap;
       }
-      #vitals {
-        left: 16px;
-        bottom: 14px;
-      }
       #bow {
-        right: 16px;
-        bottom: 14px;
         text-align: right;
       }
       #bow.focus,
@@ -86,9 +73,6 @@
         color: var(--accent);
       }
       #prompt {
-        left: 50%;
-        top: 62%;
-        transform: translateX(-50%);
         text-align: center;
       }
       #toasts {
@@ -169,6 +153,12 @@
         border-bottom: 2px solid var(--paper);
         padding-bottom: 6px;
         margin-bottom: 10px;
+      }
+      /* o jogador no mapa: um quadro em cor de acento */
+      #panel .me {
+        background: var(--accent);
+        color: var(--ink);
+        font-weight: bold;
       }
       #panel .dim {
         opacity: 0.45;

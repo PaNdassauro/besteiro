@@ -168,6 +168,7 @@ export function buildTerrainTiles(material: THREE.Material, tiles = 8): THREE.Gr
       g.setIndex(new THREE.BufferAttribute(idx, 1));
       g.computeBoundingBox();
       g.computeBoundingSphere();
+      g.userData.nodes = { w, h }; // nós por linha e por coluna (o ladrilho grosso reaproveita os mesmos nós)
       const mesh = new THREE.Mesh(g, material);
       mesh.receiveShadow = true;
       mesh.castShadow = false;
@@ -178,6 +179,142 @@ export function buildTerrainTiles(material: THREE.Material, tiles = 8): THREE.Gr
   }
   full.dispose();
   return group;
+}
+
+/** Passo do ladrilho grosso, em nós da grade fina (4 nós = 8 m). */
+export const COARSE_STEP = 4;
+/** Distância (m) do ladrilho à câmera a partir da qual ele troca pra malha grossa. */
+export const TERRAIN_FAR_ENTER = 140;
+/** Volta à malha fina abaixo disso (histerese). */
+export const TERRAIN_FAR_EXIT = 120;
+
+/** Escolha pura do nível do ladrilho: `true` = grosso. Entre os dois limiares vale o que já estava. */
+export function wantsCoarse(dist: number, wasCoarse: boolean): boolean {
+  return wasCoarse ? dist > TERRAIN_FAR_EXIT : dist > TERRAIN_FAR_ENTER;
+}
+
+/** Nós da linha grossa: de `step` em `step`, e sempre o último. */
+function coarseLine(n: number, step: number): number[] {
+  const out: number[] = [];
+  for (let i = 0; i < n - 1; i += step) out.push(i);
+  out.push(n - 1);
+  return out;
+}
+
+/**
+ * Índices do ladrilho grosso de `w × h` nós. O miolo usa só os nós de `step` em `step`, mas a borda do
+ * ladrilho segue em todos os nós: as células da beira viram leques que passam por cada nó fino da emenda.
+ * Assim a emenda é idêntica à do vizinho, fino ou grosso, e não há fresta nem saia.
+ */
+export function coarseIndices(w: number, h: number, step = COARSE_STEP): Uint32Array {
+  const xs = coarseLine(w, step);
+  const ys = coarseLine(h, step);
+  const out: number[] = [];
+  const v = (i: number, j: number): number => j * w + i;
+  type P = readonly [number, number];
+  /** Nós finos entre a e b (exclusive) quando a aresta corre pela borda do ladrilho; senão, nenhum. */
+  const along = (a: P, b: P): P[] => {
+    const di = b[0] - a[0];
+    const dj = b[1] - a[1];
+    const onI = di === 0 && (a[0] === 0 || a[0] === w - 1);
+    const onJ = dj === 0 && (a[1] === 0 || a[1] === h - 1);
+    if (!onI && !onJ) return [];
+    const n = Math.abs(onI ? dj : di);
+    const mid: P[] = [];
+    for (let k = 1; k < n; k++) mid.push(onI ? [a[0], a[1] + Math.sign(dj) * k] : [a[0] + Math.sign(di) * k, a[1]]);
+    return mid;
+  };
+  /** Triângulo (a, b, c) na ordem de frente pra cima; null se tem mais de uma aresta de borda. */
+  const tri = (a: P, b: P, c: P): number[] | null => {
+    const edges: [P, P, P][] = [
+      [a, b, c],
+      [b, c, a],
+      [c, a, b],
+    ];
+    const fine = edges.filter(([x, y]) => along(x, y).length > 0);
+    if (fine.length === 0) return [v(...a), v(...b), v(...c)];
+    if (fine.length > 1) return null;
+    const [x, y, o] = fine[0]; // aresta x → y da borda, o é o vértice oposto
+    const chain = [x, ...along(x, y), y];
+    const t: number[] = [];
+    for (let k = 0; k + 1 < chain.length; k++) t.push(v(...o), v(...chain[k]), v(...chain[k + 1]));
+    return t;
+  };
+  for (let cj = 0; cj + 1 < ys.length; cj++) {
+    for (let ci = 0; ci + 1 < xs.length; ci++) {
+      const i0 = xs[ci];
+      const i1 = xs[ci + 1];
+      const j0 = ys[cj];
+      const j1 = ys[cj + 1];
+      const A: P = [i0, j0];
+      const B: P = [i1, j0];
+      const C: P = [i0, j1];
+      const D: P = [i1, j1];
+      // quina com duas bordas na mesma metade da célula: troca a diagonal pra cada triângulo ter uma só
+      const flip = (j0 === 0 && i0 === 0) || (j1 === h - 1 && i1 === w - 1);
+      const a = flip ? tri(A, C, D) : tri(A, C, B);
+      const b = flip ? tri(A, D, B) : tri(C, D, B);
+      if (a && b) {
+        out.push(...a, ...b);
+        continue;
+      }
+      // célula que encosta em borda demais (ladrilho minúsculo): fica fina, como em buildTerrain
+      for (let j = j0; j < j1; j++) {
+        for (let i = i0; i < i1; i++) out.push(v(i, j), v(i, j + 1), v(i + 1, j), v(i, j + 1), v(i + 1, j + 1), v(i + 1, j));
+      }
+    }
+  }
+  return Uint32Array.from(out);
+}
+
+/**
+ * O vale em ladrilhos com dois níveis: o fino de `buildTerrainTiles` (grade de 2 m) e, por cima da mesma
+ * lista de nós, um índice grosso (8 m no miolo, borda fina). Só um dos dois aparece por ladrilho, trocado
+ * pela distância da câmera com histerese; nenhum nó, cor ou normal é duplicado.
+ */
+export class TerrainLod {
+  readonly group = new THREE.Group();
+  private fine: THREE.Mesh[];
+  private coarse: THREE.Mesh[] = [];
+
+  constructor(material: THREE.Material, tiles = 8) {
+    const fineGroup = buildTerrainTiles(material, tiles);
+    this.fine = fineGroup.children as THREE.Mesh[];
+    const coarseGroup = new THREE.Group();
+    coarseGroup.name = "terrainCoarse";
+    for (const f of this.fine) {
+      const src = f.geometry;
+      const nodes = src.userData.nodes as { w: number; h: number };
+      const g = new THREE.BufferGeometry();
+      for (const name of ["position", "normal", "color", "uv"]) g.setAttribute(name, src.getAttribute(name));
+      g.setIndex(new THREE.BufferAttribute(coarseIndices(nodes.w, nodes.h), 1));
+      g.boundingBox = src.boundingBox ? src.boundingBox.clone() : null;
+      g.boundingSphere = src.boundingSphere ? src.boundingSphere.clone() : null;
+      const m = new THREE.Mesh(g, material);
+      m.receiveShadow = f.receiveShadow;
+      m.castShadow = f.castShadow;
+      m.matrixAutoUpdate = false;
+      m.visible = false;
+      m.name = `${f.name}:coarse`;
+      this.coarse.push(m);
+      coarseGroup.add(m);
+    }
+    this.group.name = "terrain";
+    this.group.add(fineGroup, coarseGroup);
+  }
+
+  /** Troca o nível de cada ladrilho pela distância horizontal da câmera à caixa dele. */
+  update(x: number, z: number): void {
+    for (let i = 0; i < this.fine.length; i++) {
+      const box = this.fine[i].geometry.boundingBox;
+      if (!box) continue;
+      const dx = Math.max(box.min.x - x, 0, x - box.max.x);
+      const dz = Math.max(box.min.z - z, 0, z - box.max.z);
+      const far = wantsCoarse(Math.hypot(dx, dz), this.coarse[i].visible);
+      this.coarse[i].visible = far;
+      this.fine[i].visible = !far;
+    }
+  }
 }
 
 /**

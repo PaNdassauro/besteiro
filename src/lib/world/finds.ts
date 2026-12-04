@@ -47,7 +47,7 @@ const DATA: readonly Find[] = [
   f(10, "esconderijo", "Toca do Contrabandista", 15, -255, 11.4, -257.1, "A oeste da Mina Velha, escondida do caminho: uma barraca e caixotes de contrabando."),
   // sudoeste
   f(11, "mirante", "Mirante da Nuvem Baixa", -205, 180, -205.8, 176.9, "Na colina a sudoeste, entre o túmulo e o acampamento: dali se vê o vale inteiro."),
-  f(12, "eremita", "Cabana do Ermitão da Serra", -240, 130, -244, 127.7, "Sob a serra, a oeste da vila: uma cabana torta, com a fogueira sempre acesa."),
+  f(12, "eremita", "Cabana do Ermitão da Serra", -240, 130, -244, 127.7, "Sob a serra, a oeste da vila: uma cabana torta, de porta aberta e fogueira fria. Quem morava ali partiu."),
   f(13, "carroca", "Carroça do Tropeiro", -40, 235, -36.4, 232.9, "Ao sul da vila, longe da estrada, uma carroça tombada com um esqueleto ao lado."),
   f(14, "altar", "Pedra Rúnica do Vau", -105, 65, -101.2, 65, "Na campina a oeste do rio, entre a vila e a encruzilhada: uma pedra alta com sulcos."),
   f(15, "bote", "Bote do Pescador Afogado", -135, 5, -136.2, 9.4, "Rio acima, na margem sul: um bote emborcado e o baú de um pescador que não voltou."),

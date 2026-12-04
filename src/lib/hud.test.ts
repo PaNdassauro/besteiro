@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { bar, compass, yawTo } from "./hud";
+import { bar, compass, compassMarks, num, snapCenter, snapUp, yawTo } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -195,5 +195,49 @@ describe("bússola", () => {
     // virado pro leste, o lugar ao norte fica à esquerda
     const east = yawTo(0, 0, 50, 0);
     expect(compass(east, 41, Math.PI, [{ yaw: ahead, glyph: "@" }]).indexOf("@")).toBeLessThan(20);
+  });
+});
+
+describe("marcadores da bússola", () => {
+  const ahead = yawTo(0, 0, 0, -50);
+  const left = yawTo(0, 0, -50, 0);
+  const right = yawTo(0, 0, 50, 0);
+
+  it("mesma largura da faixa de cima, marcador na coluna do rumo", () => {
+    const s = compassMarks(0, 41, Math.PI / 2, [{ yaw: ahead, glyph: "?" }]);
+    expect(s).toHaveLength(41);
+    expect(s[20]).toBe("?");
+    expect(s.trim()).toBe("?");
+  });
+
+  it("fora da faixa: sem `pin` some; com `pin` gruda na ponta do lado certo, com seta", () => {
+    expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: left, glyph: "o" }]).trim()).toBe("");
+    expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: left, glyph: "!", pin: true }]).startsWith("<!")).toBe(true);
+    expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: right, glyph: "!", pin: true }]).endsWith("!>")).toBe(true);
+  });
+
+  it("na mesma coluna, o marcador com `pin` vence, venha antes ou depois", () => {
+    const a = compassMarks(0, 41, Math.PI / 2, [{ yaw: ahead, glyph: "!", pin: true }, { yaw: ahead, glyph: "o" }]);
+    const b = compassMarks(0, 41, Math.PI / 2, [{ yaw: ahead, glyph: "o" }, { yaw: ahead, glyph: "!", pin: true }]);
+    expect(a[20]).toBe("!");
+    expect(b[20]).toBe("!");
+  });
+});
+
+describe("números e grade do HUD", () => {
+  it("vírgula decimal e sem zero sobrando", () => {
+    expect(num(0.75)).toBe("0,75");
+    expect(num(2.5)).toBe("2,5");
+    expect(num(3)).toBe("3");
+    expect(num(1.004)).toBe("1");
+    expect(num(12.345, 1)).toBe("12,3");
+  });
+
+  it("caixa presa à grade: tamanho pra cima, centro num múltiplo da célula", () => {
+    expect(snapUp(100, 6.4)).toBeCloseTo(102.4);
+    expect(snapUp(64, 6.4)).toBeCloseTo(64);
+    const x = snapCenter(1280, 102.4, 6.4);
+    expect(x / 6.4).toBeCloseTo(Math.round(x / 6.4));
+    expect(Math.abs(x + 51.2 - 640)).toBeLessThanOrEqual(3.2 + 1e-9);
   });
 });

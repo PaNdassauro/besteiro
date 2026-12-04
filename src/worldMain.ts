@@ -1,10 +1,11 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, yawTo, type Marker } from "./lib/hud";
+import { bar, compass, compassMarks, num, snapCenter, snapUp, yawTo, type Marker } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
   createOverworld,
+  hintedFinds,
   interact,
   loadGame,
   nearThreat,
@@ -17,14 +18,14 @@ import {
 } from "./lib/overworld";
 import type { Input } from "./lib/player";
 import { ACTOR } from "./lib/rpg/actors";
-import { mapLegend, renderMap, type MapMarker } from "./lib/rpg/map";
-import { ITEMS, journal, npcs, viewTalk, xpForLevel, type ItemId, type StoryEvent } from "./lib/rpg/story";
+import { cellOf, mapLegend, renderMap, type MapMarker } from "./lib/rpg/map";
+import { ITEMS, journal, journalNotes, npcs, viewTalk, xpForLevel, type ItemId, type StoryEvent } from "./lib/rpg/story";
 import { upgradeById } from "./lib/upgrades";
 import { crypt, CRYPT_Y } from "./lib/world/crypt";
 import { groundAt } from "./lib/world/field";
 import { finds } from "./lib/world/finds";
 import { PLACES, ROADS, place } from "./lib/world/layout";
-import { PALETTES } from "./render/obra";
+import { gridFor, PALETTES } from "./render/obra";
 import { WorldView } from "./render/worldView";
 import { Sfx } from "./sfx";
 
@@ -134,7 +135,7 @@ if (params.has("crypt")) {
 if (params.has("duel")) {
   const c = summit();
   game.story.quests.linhagem.stage = 4;
-  game.player.pos = { x: c.x + 24, y: groundAt(c.x + 24, c.z), z: c.z };
+  game.player.pos = { x: c.x + 6, y: groundAt(c.x + 6, c.z), z: c.z };
   if (!params.has("yaw")) yaw = Math.PI / 2;
 }
 const talkTo = params.get("talk");
@@ -149,7 +150,10 @@ if (talkNpc) {
 const startPanel = params.get("panel");
 if (startPanel === "diario" || startPanel === "bolsa" || startPanel === "mapa") panel = startPanel;
 
+/** Página do diário: missões (false) ou anotações (true). */
+let diaryNotes = false;
 let autoTalked = false;
+let autoDuel = params.has("duel");
 let started = demo;
 
 // ---- entrada ---------------------------------------------------------------
@@ -300,6 +304,10 @@ document.addEventListener("keydown", (e) => {
       if (game.talk) game.talk = null;
       panel = "none";
       break;
+    case "KeyN":
+      // com o diário aberto, N vira a página entre missões e anotações
+      if (panel === "diario") diaryNotes = !diaryNotes;
+      break;
     case "KeyJ":
       toggle("diario");
       break;
@@ -389,9 +397,63 @@ function setText(e: HTMLElement, text: string): void {
   if (e.textContent !== text) e.textContent = text;
 }
 
+/** Como cada caixa do HUD se prende à grade de células: lado, margem (em células) e linha. */
+type Anchor = { el: HTMLElement; x: "left" | "center" | "right"; cols: number; y: "top" | "bottom" | number; rows: number };
+const ANCHORS: Anchor[] = [
+  { el: questEl, x: "left", cols: 2, y: "top", rows: 1 },
+  { el: compassEl, x: "center", cols: 0, y: "top", rows: 1 },
+  { el: bossEl, x: "center", cols: 0, y: "top", rows: 6 },
+  { el: whereEl, x: "right", cols: 2, y: "top", rows: 1 },
+  { el: vitalsEl, x: "left", cols: 2, y: "bottom", rows: 1 },
+  { el: bowEl, x: "right", cols: 2, y: "bottom", rows: 1 },
+  { el: promptEl, x: "center", cols: 0, y: 0.62, rows: 0 },
+];
+const shapes = new WeakMap<HTMLElement, string>();
+let gridSig = "";
+
+/**
+ * Prende as caixas do HUD à grade de células do filtro: canto e tamanho em múltiplos da célula,
+ * pra borda da caixa nunca cortar um glifo do mundo ao meio. Só mede de novo quando o formato do
+ * texto (linhas × colunas) ou a grade mudam.
+ */
+function snapHud(): void {
+  const W = window.innerWidth;
+  const H = window.innerHeight;
+  const { cols, rows } = gridFor(W, H, view.cellH);
+  const cw = W / cols;
+  const ch = H / rows;
+  const sig = `${W}x${H}/${cols}x${rows}`;
+  const all = sig !== gridSig;
+  gridSig = sig;
+  for (const a of ANCHORS) {
+    const text = a.el.textContent ?? "";
+    const lines = text.split("\n");
+    const shape = `${lines.length}x${Math.max(...lines.map((l) => l.length))}`;
+    if (!all && shapes.get(a.el) === shape) continue;
+    shapes.set(a.el, shape);
+    const st = a.el.style;
+    if (text === "") continue;
+    st.width = "";
+    st.height = "";
+    const w = snapUp(a.el.offsetWidth, cw);
+    const h = snapUp(a.el.offsetHeight, ch);
+    st.width = `${w}px`;
+    st.height = `${h}px`;
+    st.left = `${a.x === "left" ? a.cols * cw : a.x === "right" ? W - a.cols * cw - w : snapCenter(W, w, cw)}px`;
+    st.top = `${a.y === "top" ? a.rows * ch : a.y === "bottom" ? H - a.rows * ch - h : Math.round((H * a.y) / ch) * ch}px`;
+  }
+}
+
 /** Monta o painel com linhas simples: título, corpo, opções numeradas e rodapé. */
-function drawPanel(kind: string, title: string, body: string, options: { label: string; enabled: boolean; note?: string }[], foot: string): void {
-  const sig = `${kind}|${title}|${body}|${options.map((o) => `${o.label}${o.enabled}${o.note ?? ""}`).join("|")}|${foot}`;
+function drawPanel(
+  kind: string,
+  title: string,
+  body: string,
+  options: { label: string; enabled: boolean; note?: string }[],
+  foot: string,
+  mark = -1, // índice de um caractere do corpo a destacar (o jogador no mapa)
+): void {
+  const sig = `${kind}|${title}|${body}|${options.map((o) => `${o.label}${o.enabled}${o.note ?? ""}`).join("|")}|${foot}|${mark}`;
   if (panelEl.dataset.sig === sig) return;
   panelEl.dataset.sig = sig;
   panelEl.className = kind === "mapa" ? "hud map" : "hud";
@@ -404,7 +466,11 @@ function drawPanel(kind: string, title: string, body: string, options: { label: 
     return s;
   };
   add("title", title);
-  if (body) add("", body);
+  if (body && mark >= 0 && mark < body.length) {
+    add("", body.slice(0, mark));
+    add("me", body[mark]);
+    add("", body.slice(mark + 1));
+  } else if (body) add("", body);
   options.forEach((o, i) => {
     const line = add(o.enabled ? "opt" : "opt dim", "");
     const key = document.createElement("span");
@@ -423,12 +489,23 @@ function clearPanel(): void {
 
 const PERK_NOTE: Record<string, string> = {
   twin: "+1 lasca por disparo (metade do dano, sem gastar virote)",
-  flask: "+2 poções na bolsa, agora",
+  flask: "cabe +1 poção na bolsa, pra sempre",
 };
 
 function activeTarget(): { x: number; z: number } | null {
-  for (const e of journal(game.story)) if (!e.done && e.target) return e.target;
+  const list = journal(game.story);
+  for (const e of list) if (!e.done && e.target) return e.target;
+  // antes da primeira missão o objetivo é chegar à vila: sem isso a bússola abre vazia
+  if (list.length === 0) return place("vau");
   return null;
+}
+
+/** As duas linhas do canto: a missão em curso, ou o primeiro passo antes de haver missão. */
+function questText(): string {
+  const list = journal(game.story);
+  const first = list.find((e) => !e.done);
+  if (first) return `${first.title}\n${first.objective}`;
+  return list.length === 0 ? "A Estrada do Sul\nSiga a estrada até a vila de Vau do Corvo." : "";
 }
 
 function drawPanels(): void {
@@ -439,7 +516,7 @@ function drawPanels(): void {
   }
   if (game.talk) {
     const v = viewTalk(st, game.talk);
-    drawPanel("fala", v.speaker.toUpperCase(), `${v.text}\n`, v.options, "1–9 escolher · E a primeira · X sair");
+    drawPanel("fala", v.speaker.toUpperCase(), `${v.text}\n`, v.options, "1–9 escolher · E escolhe a primeira · X sair");
     return;
   }
   if (game.perkOffers.length > 0) {
@@ -456,25 +533,38 @@ function drawPanels(): void {
       ? list.map((e) => (e.done ? `  [x] ${e.title}` : `  [ ] ${e.title}\n      ${e.objective}`)).join("\n")
       : "  nada anotado ainda. siga a estrada até Vau do Corvo.";
     const places = PLACES.filter((p) => p.discover > 0);
+    // o que o besteiro leu e ouviu pelo caminho (cartas, páginas, inscrições): só o título e o texto
+    const notes = journalNotes(st);
+    if (diaryNotes) {
+      // as cinco mais recentes cabem na tela; as mais antigas ficam contadas
+      const shown = notes.slice(-5);
+      const older = notes.length - shown.length;
+      const text = notes.length
+        ? shown.map((n) => `  ${n.title}\n  ${n.text}`).join("\n\n") + (older > 0 ? `\n\n  (+${older} mais ${older === 1 ? "antiga" : "antigas"})` : "")
+        : "  nada lido ainda. cartas, lápides e páginas soltas que você achar ficam aqui.";
+      drawPanel("diario", "DIÁRIO · ANOTAÇÕES", text, [], "N missões · J fechar");
+      return;
+    }
+    const hints = hintedFinds(game).length;
     const body =
       `${lines}\n\n` +
       `  lugares descobertos   ${game.discovered.length} de ${places.length}\n` +
-      `  achados fora da estrada   ${game.found.length} de ${finds().length}\n` +
+      `  achados fora da estrada   ${game.found.length} de ${finds().length}${hints > 0 ? `   (${hints} ${hints === 1 ? "pista marcada" : "pistas marcadas"} no mapa)` : ""}\n` +
       `  dragões abatidos   ${game.dragons}`;
-    drawPanel("diario", "DIÁRIO", body, [], "J fechar");
+    drawPanel("diario", "DIÁRIO", body, [], notes.length ? `N anotações (${notes.length}) · J fechar` : "J fechar");
     return;
   }
   if (panel === "bolsa") {
     const ids = Object.keys(ITEMS) as ItemId[];
     const have = ids.filter((id) => st.items[id] > 0);
     const items = have.length
-      ? have.map((id) => `  ${String(st.items[id]).padStart(3)} × ${ITEMS[id].name}${id === "virote" ? ` (cabem ${st.maxBolts})` : ""}\n        ${ITEMS[id].desc}`).join("\n")
+      ? have.map((id) => `  ${String(st.items[id]).padStart(3)} × ${ITEMS[id].name}${id === "virote" ? ` (cabem ${st.maxBolts})` : id === "pocao" ? ` (cabem ${st.maxFlasks})` : ""}\n        ${ITEMS[id].desc}`).join("\n")
       : "  bolsa vazia.";
     const next = xpForLevel(st.level + 1);
     const body =
       `${items}\n\n  ouro   ${st.gold}\n\n` +
       `  nível ${st.level}   experiência ${st.xp} de ${next}\n` +
-      `  dano do virote ${Math.round(game.stats.boltDamage + st.boltBonus)}   recarga ${game.stats.reload.toFixed(2)} s   crítico ×${game.stats.headMult.toFixed(2)}\n` +
+      `  dano do virote ${Math.round(game.stats.boltDamage + st.boltBonus)}   tempo pra rearmar ${num(game.stats.reload)} s   tiro na cabeça ×${num(game.stats.headMult)}\n` +
       `  vida ${Math.round(game.player.hp)} de ${game.player.maxHp}   fôlego ${game.player.maxStamina}`;
     drawPanel("bolsa", "BOLSA", body, [], "I fechar");
     return;
@@ -485,17 +575,32 @@ function drawPanels(): void {
     if (t) markers.push({ x: t.x, z: t.z, glyph: "!" });
     if (game.sack) markers.push({ x: game.sack.x, z: game.sack.z, glyph: "$" });
     for (const f of finds()) if (game.found.includes(f.id)) markers.push({ x: f.x, z: f.z, glyph: "x" });
+    // pista ouvida de alguém: um `*` mais ou menos por ali (a posição vem arredondada de propósito)
+    for (const h of hintedFinds(game)) markers.push({ x: h.x, z: h.z, glyph: "*" });
     const p = game.player;
-    const rows = renderMap({ cols: 110, rows: 46, discovered: game.discovered, player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, markers });
+    // quantas linhas cabem: 88% da altura menos título, legenda e rodapé (a 12 px × 1,05 por linha)
+    const mapRows = Math.max(24, Math.min(46, Math.floor((window.innerHeight * 0.88 - 170) / 12.6)));
+    const rows = renderMap({ cols: 110, rows: mapRows, discovered: game.discovered, player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, markers });
+    const me = cellOf(110, mapRows, p.pos.x, p.pos.z);
     const all = mapLegend(game.discovered);
     const known = all.filter((l) => !l.startsWith("?"));
     const hidden = all.length - known.length;
     const legend = known.join("   ") + (hidden > 0 ? `   ?  ${hidden} lugares por descobrir` : "");
-    drawPanel("mapa", "TERRAS DE BRUMAFRIA", `${rows.join("\n")}\n\n${legend}\n@ você   ! objetivo   x achado   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`, [], "M fechar");
+    drawPanel(
+      "mapa",
+      "TERRAS DE BRUMAFRIA",
+      `${rows.join("\n")}\n\n${legend}\no quadro em cor é você (a seta mostra pra onde olha)   ! objetivo   * pista   x achado   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`,
+      [],
+      "M fechar",
+      // posição do jogador no texto: linha × (colunas + a quebra de linha) + coluna
+      me.r * 111 + me.c,
+    );
     return;
   }
   clearPanel();
 }
+
+const COMPASS_SPAN = Math.PI * 0.75;
 
 function drawHud(): void {
   const p = game.player;
@@ -513,20 +618,21 @@ function drawHud(): void {
     // no duelo o `!` segue a cabeça do dragão (ele voa em volta: sem isso some do quadro e ninguém acha)
     const head = game.duel?.dragon.spine[0];
     const t = head ? { x: summit().x + head.x, z: summit().z + head.z } : activeTarget();
-    if (t && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) > 6) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!" });
+    if (t && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) > 6) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!", pin: true });
   }
-  setText(compassEl, `<${compass(p.yaw, 61, Math.PI * 0.75, markers)}>`);
+  // duas linhas: os rumos em cima, os sinais embaixo (colados nas letras, "?E" parecia dúvida do jogo)
+  setText(compassEl, `<${compass(p.yaw, 61, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, 61, COMPASS_SPAN, markers)} `);
   const where = game.zone === "cripta" ? "Túmulo de Ossofundo" : game.zone === "duelo" ? "Pico da Cinza" : game.at ? place(game.at).name : "Brumafria";
   setText(whereEl, game.zone === "cripta" ? where : `${where}\n${clockText(game.hours)} · ${dayPart(game.hours)}`);
 
-  const first = journal(st).find((e) => !e.done);
-  setText(questEl, first ? `${first.title}\n${first.objective}` : "");
+  setText(questEl, questText());
 
-  setText(vitalsEl, `VIDA   ${bar(p.hp / p.maxHp, 22, "=", " ")}\nFÔLEGO ${bar(p.stamina / p.maxStamina, 22, "-", " ")}`);
+  // as duas barras com o mesmo enchimento: `-` cheio se lia como barra vazia
+  setText(vitalsEl, `VIDA   ${bar(p.hp / p.maxHp, 22, "=", " ")}\nFÔLEGO ${bar(p.stamina / p.maxStamina, 22, "=", " ")}`);
   const bow = game.duel ? game.duel.bow : game.combat.bow;
   const state = p.focus > 0 ? "FOCO" : bow.loaded ? "armada" : "recarregando";
-  const ammo = game.zone === "duelo" ? "virotes em brasa" : `virotes ${st.items.virote}/${st.maxBolts}`;
-  setText(bowEl, `${state}\n${ammo}\npoções ${st.items.pocao} [Q]   ouro ${st.gold}`);
+  const ammo = game.zone === "duelo" ? "virotes sem fim (em brasa)" : `virotes ${st.items.virote}/${st.maxBolts}`;
+  setText(bowEl, `${state}\n${ammo}\npoções ${st.items.pocao}/${st.maxFlasks} [Q]   ouro ${st.gold}`);
   bowEl.classList.toggle("focus", p.focus > 0);
   crossEl.classList.toggle("focus", p.focus > 0);
 
@@ -549,22 +655,30 @@ function drawHud(): void {
   setText(promptEl, pr && !modal() ? `[E] ${pr.label}` : "");
 
   drawPanels();
+  snapHud();
 
   let msg = "";
   if (!demo) {
     if (!started) {
+      // a abertura só ensina o que se usa no primeiro minuto; o resto das teclas mora na pausa
       msg =
         "B E S T E I R O\n\nas terras de brumafria\n\n" +
-        "os dragões voltaram ao pico da cinza.\nvocê chega pela estrada do sul com uma besta (arco de gatilho) e nada mais.\n" +
+        "os dragões voltaram ao pico da cinza.\nvocê chega pela estrada do sul com uma besta (um arco de gatilho) e nada mais.\n" +
         "siga a estrada até a vila de Vau do Corvo e procure a anciã.\n\n" +
+        "W A S D  andar      MOUSE  olhar      CLIQUE  atirar      E  falar e pegar\n" +
+        "o sinal  !  na faixa do topo aponta pra onde ir\n\n" +
+        (loaded ? "[ clique para continuar ]      DELETE  apaga o jogo salvo e recomeça" : "[ clique para começar ]") +
+        "\n\nas outras teclas aparecem ao pausar (ESC)";
+    } else if (!locked())
+      msg =
+        "PAUSADO\n\no jogo foi salvo.\n\n" +
         "W A S D  andar            MOUSE  olhar            ESPAÇO  pular\n" +
         "CLIQUE  atirar            BOTÃO DIREITO  mirar    SHIFT  esquivar\n" +
         "E  falar, abrir, pegar    Q  beber poção          T  esperar uma hora\n" +
-        "J  diário    I  bolsa     M  mapa\n\n" +
-        "na faixa do topo (a bússola):  ?  lugar novo por perto   o  lugar já visitado   !  seu objetivo\n" +
-        "P  trocar as cores    O  ligar/desligar o traço de contorno    - e =  letra menor/maior    U  som\n\n" +
-        (loaded ? "[ clique para continuar ]      DELETE  apaga o jogo salvo e recomeça" : "[ clique para começar ]");
-    } else if (!locked()) msg = "PAUSADO\n\no jogo foi salvo.\n\n?  lugar novo   o  lugar visitado   !  objetivo\n\n[ clique para voltar ]";
+        "J  diário    I  bolsa     M  mapa\n" +
+        "P  trocar as cores    - e =  letra menor ou maior    U  som\n\n" +
+        "na faixa do topo:  !  seu objetivo   ?  lugar novo por perto   o  lugar já visitado\n\n" +
+        "[ clique para voltar ]";
   }
   setText(msgEl, msg);
 }
@@ -688,6 +802,11 @@ function frame(now: number): void {
   // `?talk=`: abre a conversa sozinho assim que o personagem estiver ao alcance (print)
   if (talkNpc && !autoTalked && game.prompt?.kind === "npc") {
     autoTalked = true;
+    doInteract();
+  }
+  // `?duel`: acorda o dragão assim que o braseiro do cume estiver ao alcance (print)
+  if (autoDuel && game.prompt?.kind === "brazier") {
+    autoDuel = false;
     doInteract();
   }
   if (running() && !modal()) {

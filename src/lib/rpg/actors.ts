@@ -49,6 +49,7 @@ export type ActorDef = {
   radius: number;
   height: number;
   sight: number;
+  /** Experiência do abate (a única fonte: `story.ts` lê daqui). */
   xp: number;
   windup: number; // preparo do golpe (mira, no arqueiro)
   recover: number;
@@ -56,12 +57,12 @@ export type ActorDef = {
 };
 
 export const ACTOR: Record<ActorKind, ActorDef> = {
-  lobo: { name: "Lobo", hp: 30, speed: 8.5, damage: 9, reach: 2.6, radius: 0.45, height: 0.9, sight: 30, xp: 8, windup: 0.35, recover: 0.8, ranged: false },
+  lobo: { name: "Lobo", hp: 30, speed: 8.5, damage: 9, reach: 2.6, radius: 0.45, height: 0.9, sight: 30, xp: 12, windup: 0.35, recover: 0.8, ranged: false },
   bandido: { name: "Bandido", hp: 60, speed: 5, damage: 14, reach: 1.9, radius: 0.5, height: 1.8, sight: 30, xp: 20, windup: 0.55, recover: 1.0, ranged: false },
   arqueiro: { name: "Arqueiro", hp: 45, speed: 4.8, damage: 11, reach: 26, radius: 0.5, height: 1.8, sight: 45, xp: 22, windup: 1.1, recover: 1.2, ranged: true },
-  chefe: { name: "Chefe dos bandidos", hp: 220, speed: 4.6, damage: 24, reach: 2.6, radius: 0.7, height: 2.0, sight: 35, xp: 120, windup: 0.8, recover: 1.3, ranged: false },
-  morto: { name: "Morto", hp: 110, speed: 3.2, damage: 18, reach: 2.0, radius: 0.5, height: 1.8, sight: 22, xp: 30, windup: 0.9, recover: 1.2, ranged: false },
-  guardiao: { name: "Guardião de Ossofundo", hp: 420, speed: 3.6, damage: 30, reach: 3.2, radius: 1.0, height: 3.0, sight: 40, xp: 250, windup: 1.0, recover: 1.5, ranged: false },
+  chefe: { name: "Chefe dos bandidos", hp: 220, speed: 4.6, damage: 24, reach: 2.6, radius: 0.7, height: 2.0, sight: 35, xp: 80, windup: 0.8, recover: 1.3, ranged: false },
+  morto: { name: "Morto", hp: 110, speed: 3.2, damage: 18, reach: 2.0, radius: 0.5, height: 1.8, sight: 22, xp: 28, windup: 0.9, recover: 1.2, ranged: false },
+  guardiao: { name: "Guardião de Ossofundo", hp: 420, speed: 3.6, damage: 30, reach: 3.2, radius: 1.0, height: 3.0, sight: 40, xp: 120, windup: 1.0, recover: 1.5, ranged: false },
 };
 
 /** Os virotes do besteiro. */

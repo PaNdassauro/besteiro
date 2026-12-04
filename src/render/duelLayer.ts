@@ -15,6 +15,12 @@ const MAX_WAVES = 4;
 
 type Spark = { pos: THREE.Vector3; vel: THREE.Vector3; ttl: number; color: THREE.Color };
 
+/** Cor por instância já na criação: o primeiro `setColorAt` mudaria o programa do shader no meio do duelo. */
+function withInstanceColor(m: THREE.InstancedMesh, max: number): void {
+  m.instanceColor = new THREE.InstancedBufferAttribute(new Float32Array(max * 3).fill(1), 3);
+  m.instanceColor.setUsage(THREE.DynamicDrawUsage);
+}
+
 const set = (v: THREE.Vector3, a: V3): THREE.Vector3 => v.set(a.x, a.y, a.z);
 
 /**
@@ -31,9 +37,17 @@ export class DuelLayer {
   private fire: THREE.InstancedMesh;
   private sparkMesh: THREE.InstancedMesh;
   private burnMesh: THREE.InstancedMesh;
-  private sparks: Spark[] = [];
+  /** Faíscas pré-alocadas: as `sparkN` primeiras estão vivas (sem alocar nem filtrar por quadro). */
+  private sparks: Spark[] = Array.from({ length: MAX_SPARKS }, () => ({
+    pos: new THREE.Vector3(),
+    vel: new THREE.Vector3(),
+    ttl: 0,
+    color: new THREE.Color(),
+  }));
+  private sparkN = 0;
   private waves: THREE.Mesh[] = [];
   private dummy = new THREE.Object3D();
+  private dir = new THREE.Vector3();
 
   constructor() {
     this.group.add(this.dragon.group);
@@ -67,6 +81,8 @@ export class DuelLayer {
       new THREE.MeshBasicMaterial({ vertexColors: true, fog: false }),
       MAX_BURNS,
     );
+    withInstanceColor(this.bolts, MAX_BOLTS);
+    withInstanceColor(this.sparkMesh, MAX_SPARKS);
     for (const m of [this.bolts, this.fire, this.sparkMesh, this.burnMesh]) {
       m.frustumCulled = false;
       m.count = 0;
@@ -85,15 +101,14 @@ export class DuelLayer {
   }
 
   private burst(pos: V3, n: number, color: number, speed: number): void {
-    for (let i = 0; i < n && this.sparks.length < MAX_SPARKS; i++) {
-      const dir = new THREE.Vector3().randomDirection();
-      dir.y = Math.abs(dir.y);
-      this.sparks.push({
-        pos: new THREE.Vector3(pos.x, pos.y, pos.z),
-        vel: dir.multiplyScalar(speed * (0.4 + Math.random() * 0.6)),
-        ttl: 0.35 + Math.random() * 0.35,
-        color: new THREE.Color(color),
-      });
+    for (let i = 0; i < n && this.sparkN < MAX_SPARKS; i++) {
+      const k = this.sparks[this.sparkN++];
+      this.dir.randomDirection();
+      this.dir.y = Math.abs(this.dir.y);
+      k.pos.set(pos.x, pos.y, pos.z);
+      k.vel.copy(this.dir).multiplyScalar(speed * (0.4 + Math.random() * 0.6));
+      k.ttl = 0.35 + Math.random() * 0.35;
+      k.color.setHex(color);
     }
   }
 
@@ -133,7 +148,8 @@ export class DuelLayer {
     // chão em chamas: três línguas de fogo por foco
     n = 0;
     this.dummy.rotation.set(0, 0, 0);
-    s.burns.forEach((b, i) => {
+    for (let i = 0; i < s.burns.length; i++) {
+      const b = s.burns[i];
       for (let k = 0; k < 3 && n < MAX_BURNS; k++) {
         const a = i * 2.4 + k * 2.1;
         const fade = Math.min(1, b.ttl * 2);
@@ -143,7 +159,7 @@ export class DuelLayer {
         this.dummy.updateMatrix();
         this.burnMesh.setMatrixAt(n++, this.dummy.matrix);
       }
-    });
+    }
     this.burnMesh.count = n;
     this.burnMesh.instanceMatrix.needsUpdate = true;
 
@@ -162,8 +178,18 @@ export class DuelLayer {
 
     // faíscas (só visuais, vivem aqui)
     n = 0;
-    this.sparks = this.sparks.filter((k) => (k.ttl -= dt) > 0);
-    for (const k of this.sparks) {
+    // as que acabaram saem trocando de lugar com a última viva (a ordem não importa)
+    for (let i = 0; i < this.sparkN; ) {
+      if ((this.sparks[i].ttl -= dt) > 0) {
+        i++;
+        continue;
+      }
+      const dead = this.sparks[i];
+      this.sparks[i] = this.sparks[--this.sparkN];
+      this.sparks[this.sparkN] = dead;
+    }
+    for (let i = 0; i < this.sparkN; i++) {
+      const k = this.sparks[i];
       k.vel.y -= 18 * dt;
       k.pos.addScaledVector(k.vel, dt);
       this.dummy.position.copy(k.pos);
@@ -177,14 +203,15 @@ export class DuelLayer {
     if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
 
     // ondas de choque
-    this.waves.forEach((w, i) => {
+    for (let i = 0; i < this.waves.length; i++) {
+      const w = this.waves[i];
       const sw = s.waves[i];
       w.visible = !!sw;
       if (sw) {
         w.position.set(sw.x, 0, sw.z);
         w.scale.set(Math.max(0.01, sw.r), 1, Math.max(0.01, sw.r));
       }
-    });
+    }
   }
 
   /** Esconde tudo (sem duelo). */
@@ -192,7 +219,7 @@ export class DuelLayer {
     this.dragon.group.visible = false;
     for (const m of [this.bolts, this.fire, this.sparkMesh, this.burnMesh]) m.count = 0;
     for (const w of this.waves) w.visible = false;
-    this.sparks.length = 0;
+    this.sparkN = 0;
     this.shake = 0;
   }
 }

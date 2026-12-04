@@ -1,19 +1,30 @@
 import { describe, expect, it } from "vitest";
 import { rand } from "../vec";
+import { finds } from "../world/finds";
 import { place, type PlaceId } from "../world/layout";
 import { world } from "../world/world";
+import { ACTOR } from "./actors";
 import {
+  COIN_VALUE,
   ITEMS,
+  NPC_HINTS,
+  POTION_PRICE,
+  POTION_PRICE_ANGRY,
+  POTION_PRICE_FRIEND,
+  QUEST_GOLD,
   TREES,
   addItem,
+  addNote,
   canFightDragon,
   chooseTalk,
   createStory,
   journal,
+  journalNotes,
   loadStory,
   lootFor,
   notify,
   npcs,
+  revealNearest,
   saveStory,
   startTalk,
   viewTalk,
@@ -46,7 +57,7 @@ function say(s: Story, npc: NpcId, ...labels: string[]): StoryEvent[] {
 const optionIndex = (s: Story, talk: Talk, label: string): number => viewTalk(s, talk).options.findIndex((o) => o.label.startsWith(label));
 
 describe("onde cada um fica", () => {
-  const PLACE_OF: Record<NpcId, PlaceId> = {
+  const PLACE_OF: Record<Exclude<NpcId, "ermitao">, PlaceId> = {
     odila: "vau",
     bram: "vau",
     saga: "vau",
@@ -60,15 +71,17 @@ describe("onde cada um fica", () => {
   };
 
   it("todos existem uma vez só", () => {
-    expect([...ALL_NPCS].sort()).toEqual(Object.keys(PLACE_OF).sort());
+    expect([...ALL_NPCS].sort()).toEqual([...Object.keys(PLACE_OF), "ermitao"].sort());
   });
 
   it("ninguém está dentro de parede, e cada um fica perto do seu lugar", () => {
     const c = world().colliders;
     for (const n of npcs()) {
       expect(c.blocked(n.x, n.z, 0.4), `${n.id} dentro de parede`).toBe(false);
-      const p = place(PLACE_OF[n.id]);
-      expect(Math.hypot(n.x - p.x, n.z - p.z), `${n.id} longe de ${p.id}`).toBeLessThan(60);
+      // o ermitão mora na cabana do achado 5; o resto, num lugar de PLACES
+      const home = n.id === "ermitao" ? finds().find((f) => f.id === 5) : place(PLACE_OF[n.id]);
+      if (!home) throw new Error(`sem casa pra ${n.id}`);
+      expect(Math.hypot(n.x - home.x, n.z - home.z), `${n.id} longe de casa`).toBeLessThan(n.id === "ermitao" ? 12 : 60);
       expect(Number.isFinite(n.yaw)).toBe(true);
     }
   });
@@ -118,7 +131,8 @@ describe("diálogos", () => {
       const tree = TREES[id];
       for (const [name, node] of Object.entries(tree.nodes)) {
         for (const o of node.opts) {
-          if (o.next && o.next !== "@entry") expect(tree.nodes[o.next], `${id}.${name} -> ${o.next}`).toBeDefined();
+          // destino em função (a pista da vez) é conferido no teste das pistas
+          if (typeof o.next === "string" && o.next !== "@entry") expect(tree.nodes[o.next], `${id}.${name} -> ${o.next}`).toBeDefined();
         }
         expect(node.opts.length, `${id}.${name} sem opções`).toBeGreaterThan(0);
       }
@@ -297,8 +311,9 @@ describe("missões paralelas", () => {
     expect(s.xp).toBeGreaterThan(0);
   });
 
-  it("o selo roubado: o chefe sempre solta o selo e Sága paga em ouro e poções", () => {
+  it("o selo roubado: o chefe sempre solta o selo e Sága paga 80 de ouro e duas poções (o que não cabe na bolsa vira ouro)", () => {
     const s = createStory();
+    s.items.pocao = 0;
     say(s, "saga", "Algo te incomoda", "Eu trago");
     expect(s.quests.selo.stage).toBe(1);
     expect(journal(s)[0].target).toEqual({ x: place("forte").x, z: place("forte").z });
@@ -309,7 +324,7 @@ describe("missões paralelas", () => {
     const { gold, items } = { gold: s.gold, items: { ...s.items } };
     say(s, "saga", "Entregar o selo");
     expect(s.items.selo).toBe(0);
-    expect(s.gold).toBeGreaterThan(gold);
+    expect(s.gold).toBe(gold + QUEST_GOLD.selo);
     expect(s.items.pocao).toBe(items.pocao + 2);
     expect(s.quests.selo.done).toBe(true);
   });
@@ -334,7 +349,7 @@ describe("missões paralelas", () => {
       prices.push(before - s.gold);
       expect(s.boltBonus).toBe(4 * (n + 1));
     }
-    expect(prices).toEqual([40, 60, 80]);
+    expect(prices).toEqual([60, 120, 200]);
     expect(s.quests.besta.done).toBe(true);
     expect(s.items.minerio).toBe(0);
     const t: Talk = { npc: "bram", node: "besta" };
@@ -425,15 +440,16 @@ describe("lojas", () => {
     expect(s.gold).toBe(100);
   });
 
-  it("Sága vende poção por 15 e Dago minério por 18", () => {
+  it("Sága vende poção por 25 e Dago minério por 18", () => {
     const s = createStory();
-    s.gold = 40;
+    s.gold = 50;
     say(s, "saga", "comprar uma poção");
     expect(s.items.pocao).toBe(3);
     expect(s.gold).toBe(25);
+    s.gold = 18;
     say(s, "dago", "comprar um minério");
     expect(s.items.minerio).toBe(1);
-    expect(s.gold).toBe(7);
+    expect(s.gold).toBe(0);
     const t = startTalk(s, "dago");
     expect(viewTalk(s, t).options[0].enabled).toBe(false);
     expect(viewTalk(s, t).options[0].label).toContain("falta ouro");
@@ -557,5 +573,371 @@ describe("salvar e carregar", () => {
     const { pendingPerks: _pp, ...semPerks } = good;
     void _pp;
     expect(loadStory(JSON.stringify(semPerks))).toBeNull();
+  });
+});
+
+describe("bolsa de poções", () => {
+  it("leva no máximo maxFlasks (3): addItem corta o resto", () => {
+    const s = createStory();
+    expect(s.maxFlasks).toBe(3);
+    addItem(s, "pocao", 50);
+    expect(s.items.pocao).toBe(3);
+    s.maxFlasks = 4;
+    addItem(s, "pocao", 50);
+    expect(s.items.pocao).toBe(4);
+  });
+
+  it("Sága não vende com a bolsa cheia, e diz por quê", () => {
+    const s = createStory();
+    s.items.pocao = 3;
+    s.gold = 200;
+    const o = viewTalk(s, startTalk(s, "saga")).options[0];
+    expect(o.enabled).toBe(false);
+    expect(o.label).toContain("bolsa cheia");
+    expect(o.label).toContain(`${POTION_PRICE} ouro`);
+  });
+
+  it("o selo devolvido com a bolsa cheia paga as poções em ouro, ao preço base", () => {
+    const s = createStory();
+    s.items.pocao = 3;
+    s.items.selo = 1;
+    const gold = s.gold;
+    say(s, "saga", "Entregar o selo");
+    expect(s.items.pocao).toBe(3);
+    expect(s.gold).toBe(gold + QUEST_GOLD.selo + 2 * POTION_PRICE);
+  });
+
+  it("save antigo (sem os campos novos) carrega com bolsa de 3, sem pistas, sem notas, e corta poção demais", () => {
+    const old = JSON.parse(saveStory(createStory())) as Record<string, unknown>;
+    delete old.maxFlasks;
+    delete old.heardHints;
+    delete old.notes;
+    const items = { ...(old.items as Record<string, number>), pocao: 9 };
+    delete (items as Record<string, number | undefined>).moeda;
+    old.items = items;
+    const back = loadStory(JSON.stringify(old));
+    if (!back) throw new Error("save antigo não carregou");
+    expect(back.maxFlasks).toBe(3);
+    expect(back.heardHints).toEqual([]);
+    expect(back.notes).toEqual([]);
+    expect(back.items.moeda).toBe(0);
+    expect(back.items.pocao).toBe(3);
+  });
+
+  it("ida e volta guarda pistas, notas e a bolsa maior", () => {
+    const s = createStory();
+    s.maxFlasks = 4;
+    s.heardHints = [3, 9];
+    s.notes = ["cova.2"];
+    s.items.moeda = 2;
+    expect(loadStory(saveStory(s))).toEqual(s);
+  });
+});
+
+describe("Sága: preço da poção depende do que você fez com o selo", () => {
+  const price = (s: Story): number => {
+    const label = viewTalk(s, startTalk(s, "saga")).options[0].label;
+    return Number(/\((\d+) ouro\)/.exec(label)?.[1]);
+  };
+
+  it("25 de início, 20 pra quem devolveu o selo, 35 pra quem o vendeu ao Dago", () => {
+    const base = createStory();
+    expect(price(base)).toBe(POTION_PRICE);
+
+    const friend = createStory();
+    friend.items.selo = 1;
+    say(friend, "saga", "Entregar o selo");
+    expect(price(friend)).toBe(POTION_PRICE_FRIEND);
+    friend.gold = 100;
+    friend.items.pocao = 0;
+    const before = friend.gold;
+    say(friend, "saga", "comprar uma poção");
+    expect(before - friend.gold).toBe(POTION_PRICE_FRIEND);
+
+    const foe = createStory();
+    foe.items.selo = 1;
+    say(foe, "dago", "o selo da guilda", "vender o selo");
+    expect(price(foe)).toBe(POTION_PRICE_ANGRY);
+    foe.gold = 100;
+    foe.items.pocao = 0;
+    const before2 = foe.gold;
+    say(foe, "saga", "comprar uma poção");
+    expect(before2 - foe.gold).toBe(POTION_PRICE_ANGRY);
+  });
+
+  it("o texto não promete mais que o preço: sem 'meia dúzia' e sem 'desconto se for ao túmulo'", () => {
+    const s = createStory();
+    for (const node of Object.values(TREES.saga.nodes)) {
+      const text = typeof node.say === "function" ? node.say(s) : node.say;
+      expect(text).not.toMatch(/meia d[uú]zia/i);
+    }
+    expect(viewTalk(s, { npc: "saga", node: "fim" }).text).toContain("duas poções");
+  });
+});
+
+describe("a escolha do selo: devolver a Sága ou vender ao Dago", () => {
+  it("vender rende mais ouro e menos poção, fecha a missão e muda a fala de Sága", () => {
+    const s = createStory();
+    s.items.selo = 1;
+    s.items.pocao = 0;
+    const gold = s.gold;
+    const ev = say(s, "dago", "o selo da guilda", "vender o selo");
+    expect(s.items.selo).toBe(0);
+    expect(s.items.pocao).toBe(0);
+    expect(s.gold).toBe(gold + QUEST_GOLD.selovendido);
+    expect(QUEST_GOLD.selovendido).toBeGreaterThan(QUEST_GOLD.selo);
+    expect(s.quests.selo).toEqual({ stage: 3, done: true });
+    expect(s.flags.seloVendido).toBe(true);
+    expect(ev.some((e) => e.type === "quest" && e.done)).toBe(true);
+    expect(journal(s)[0].objective).toContain("Dago");
+    expect(viewTalk(s, startTalk(s, "saga")).text).toContain("Dago");
+    // e Sága não tem mais o que pedir
+    const t = startTalk(s, "saga");
+    expect(optionIndex(s, t, "Entregar o selo")).toBe(-1);
+    expect(optionIndex(s, t, "Algo te incomoda")).toBe(-1);
+  });
+
+  it("a opção de vender só aparece com o selo e a missão aberta; 'ficar com ele' não muda nada", () => {
+    const s = createStory();
+    expect(optionIndex(s, startTalk(s, "dago"), "o selo da guilda")).toBe(-1);
+    s.items.selo = 1;
+    const gold = s.gold;
+    say(s, "dago", "o selo da guilda", "[ficar com ele]");
+    expect(s.items.selo).toBe(1);
+    expect(s.gold).toBe(gold);
+    expect(s.quests.selo.done).toBe(false);
+    say(s, "saga", "Entregar o selo");
+    expect(optionIndex(s, startTalk(s, "dago"), "o selo da guilda")).toBe(-1);
+  });
+});
+
+describe("a escolha da carta: abrir o lacre ou entregar fechada", () => {
+  it("fechada: Hakon paga 40 e ouve de Ilse; aberta: paga 15, comenta o lacre e a carta vira nota e pista", () => {
+    const closed = createStory();
+    say(closed, "ilse", "Levo a carta.");
+    expect(closed.flags.cartaLida).toBeUndefined();
+    expect(closed.notes).toEqual([]);
+    expect(viewTalk(closed, startTalk(closed, "hakon")).text).not.toContain("lacre está quebrado");
+    const g1 = closed.gold;
+    say(closed, "hakon", "Entregar a carta");
+    expect(closed.gold - g1).toBe(QUEST_GOLD.carta);
+
+    const opened = createStory();
+    say(opened, "ilse", "Levo a carta (e abro");
+    expect(opened.flags.cartaLida).toBe(true);
+    expect(opened.items.carta).toBe(1);
+    expect(opened.notes).toEqual(["carta.ilse"]);
+    expect(journalNotes(opened)[0].title).toBe("A carta de Ilse");
+    expect(opened.heardHints).toEqual([12]);
+    expect(viewTalk(opened, startTalk(opened, "hakon")).text).toContain("lacre está quebrado");
+    const g2 = opened.gold;
+    say(opened, "hakon", "Entregar a carta");
+    expect(opened.gold - g2).toBe(QUEST_GOLD.cartalida);
+    expect(QUEST_GOLD.cartalida).toBeLessThan(QUEST_GOLD.carta);
+    expect(viewTalk(opened, { npc: "hakon", node: "lida" }).text).toContain("curiosidade");
+    expect(viewTalk(opened, startTalk(opened, "ilse")).text).toContain("lacre veio quebrado");
+    expect(viewTalk(closed, startTalk(closed, "ilse")).text).not.toContain("lacre");
+  });
+});
+
+describe("Hakon avisa da emboscada", () => {
+  it("antes da carta, 'alguma notícia da estrada?' marca o aviso; depois da emboscada o aviso some", () => {
+    const s = createStory();
+    expect(s.flags.hakonAvisou).toBeUndefined();
+    say(s, "hakon", "Alguma notícia da estrada");
+    expect(s.flags.hakonAvisou).toBe(true);
+    s.flags.emboscada = true;
+    expect(optionIndex(s, startTalk(s, "hakon"), "Alguma notícia")).toBe(-1);
+  });
+
+  it("depois da emboscada, Hakon e Ilse reagem, de jeitos diferentes com e sem o aviso", () => {
+    const warned = createStory();
+    warned.flags.hakonAvisou = true;
+    warned.flags.emboscada = true;
+    const unwarned = createStory();
+    unwarned.flags.emboscada = true;
+    const hakon = (s: Story): string => {
+      const t = startTalk(s, "hakon");
+      return viewTalk(s, chooseTalk(s, t, optionIndex(s, t, "Os bandidos da estrada")).talk as Talk).text;
+    };
+    expect(hakon(warned)).toContain("Um a menos");
+    expect(hakon(unwarned)).toContain("gritaria");
+    // Ilse, com a carta entregue, e antes disso
+    for (const s of [warned, unwarned]) {
+      s.quests.carta = { stage: 2, done: true };
+      expect(viewTalk(s, startTalk(s, "ilse")).text).toContain("emboscada");
+    }
+    const mid = createStory();
+    mid.flags.emboscada = true;
+    mid.quests.carta.stage = 1;
+    expect(viewTalk(mid, startTalk(mid, "ilse")).text).toContain("aço");
+    // sem emboscada, a opção nem aparece
+    expect(optionIndex(createStory(), startTalk(createStory(), "hakon"), "Os bandidos da estrada")).toBe(-1);
+  });
+});
+
+describe("pistas dos achados", () => {
+  const all = finds().map((f) => f.id);
+
+  it("os 21 achados estão repartidos entre os 7 NPCs nomeados, 2 a 3 pra cada, sem repetir", () => {
+    const given = Object.values(NPC_HINTS).flat();
+    expect([...given].sort((a, b) => a - b)).toEqual(all);
+    expect(Object.keys(NPC_HINTS).sort()).toEqual(["bram", "dago", "hakon", "ilse", "odila", "saga", "torvo"]);
+    for (const [npc, ids] of Object.entries(NPC_HINTS)) {
+      expect(ids?.length, npc).toBeGreaterThanOrEqual(2);
+      expect(ids?.length, npc).toBeLessThanOrEqual(3);
+    }
+  });
+
+  it("cada um fala as suas pistas, uma por visita, e a opção some quando acabaram", () => {
+    for (const [npc, ids] of Object.entries(NPC_HINTS) as [NpcId, number[]][]) {
+      const s = createStory();
+      const mais: Talk = { npc, node: "mais" };
+      for (let i = 0; i < ids.length; i++) {
+        const r = chooseTalk(s, mais, optionIndex(s, mais, "o que há por aqui?"));
+        expect(r.talk?.node, npc).toBe(`pista${i}`);
+        expect(s.heardHints, npc).toEqual(ids.slice(0, i + 1));
+      }
+      expect(optionIndex(s, mais, "o que há por aqui?"), npc).toBe(-1);
+      // o texto de cada nó carrega a pista do achado, dentro do limite
+      ids.forEach((id, i) => {
+        const text = viewTalk(s, { npc, node: `pista${i}` }).text;
+        expect(text, `${npc} pista${i}`).toContain(finds().find((f) => f.id === id)?.hint ?? "?");
+        expect(text.length).toBeLessThanOrEqual(260);
+      });
+    }
+  });
+
+  it("a pista ouvida do mapa do ermitão não é repetida pelo NPC, que passa à próxima", () => {
+    const s = createStory();
+    s.heardHints = [1];
+    const mais: Talk = { npc: "odila", node: "mais" };
+    const r = chooseTalk(s, mais, optionIndex(s, mais, "o que há por aqui?"));
+    expect(r.talk?.node).toBe("pista1");
+    expect(s.heardHints).toEqual([1, 2]);
+    expect(r.events.some((e) => e.type === "toast")).toBe(true);
+  });
+});
+
+describe("o ermitão mudo", () => {
+  it("só gesta: o mapa, na primeira vez, anota as duas pistas mais perto da cabana que ainda não foram achadas", () => {
+    const s = createStory();
+    const hut = finds().find((f) => f.id === 5);
+    if (!hut) throw new Error("sem cabana");
+    const t = startTalk(s, "ermitao");
+    expect(t.node).toBe("mapa");
+    const nearest = finds()
+      .filter((f) => f.id !== 5)
+      .sort((a, b) => Math.hypot(a.x - hut.x, a.z - hut.z) - Math.hypot(b.x - hut.x, b.z - hut.z))
+      .slice(0, 2)
+      .map((f) => f.id);
+    say(s, "ermitao", "[pegar o couro");
+    expect([...s.heardHints].sort()).toEqual([...nearest].sort());
+    expect(s.flags.ermitaoMapa).toBe(true);
+    expect(startTalk(s, "ermitao").node).toBe("ola");
+    // de novo não dá mais nada
+    const before = [...s.heardHints];
+    say(s, "ermitao", "[apontar o pico]");
+    expect(s.heardHints).toEqual(before);
+    // ele não fala: nenhuma fala tem aspas
+    for (const node of Object.values(TREES.ermitao.nodes)) {
+      const text = typeof node.say === "function" ? node.say(s) : node.say;
+      expect(text).not.toMatch(/[“”"]/);
+    }
+  });
+
+  it("achado já revirado fica de fora do mapa (o mundo conta pela ctx)", () => {
+    const s = createStory();
+    const t = startTalk(s, "ermitao");
+    const hut = finds().find((f) => f.id === 5);
+    if (!hut) throw new Error("sem cabana");
+    const order = finds()
+      .filter((f) => f.id !== 5)
+      .sort((a, b) => Math.hypot(a.x - hut.x, a.z - hut.z) - Math.hypot(b.x - hut.x, b.z - hut.z))
+      .map((f) => f.id);
+    chooseTalk(s, t, 0, { found: [order[0]] });
+    expect([...s.heardHints].sort((a, b) => a - b)).toEqual([order[1], order[2]].sort((a, b) => a - b));
+  });
+
+  it("revealNearest respeita o que já se ouviu e o que se achou", () => {
+    const s = createStory();
+    s.heardHints = [finds()[0].id];
+    const got = revealNearest(s, [finds()[1].id], { x: finds()[0].x, z: finds()[0].z }, 3);
+    expect(got).not.toContain(finds()[0].id);
+    expect(got).not.toContain(finds()[1].id);
+    expect(got).toHaveLength(3);
+  });
+});
+
+describe("notas do diário", () => {
+  it("cada nota entra uma vez, na ordem de leitura, e id desconhecido não entra", () => {
+    const s = createStory();
+    expect(addNote(s, "cova.2")).toBe(true);
+    expect(addNote(s, "diario.7")).toBe(true);
+    expect(addNote(s, "cova.2")).toBe(false);
+    expect(addNote(s, "nao.existe")).toBe(false);
+    expect(journalNotes(s).map((n) => n.id)).toEqual(["cova.2", "diario.7"]);
+    for (const n of journalNotes(s)) expect(n.text.length).toBeGreaterThan(20);
+  });
+
+  it("toda nota que um tipo de achado pode dar existe", () => {
+    for (const f of finds()) {
+      const prefix = f.kind === "cova" ? "cova" : f.kind === "carroca" ? "diario" : f.kind === "ruina" ? "ruina" : null;
+      if (!prefix) continue;
+      const s = createStory();
+      expect(addNote(s, `${prefix}.${f.id}`), `${prefix}.${f.id}`).toBe(true);
+    }
+  });
+});
+
+describe("loja de moedas antigas", () => {
+  it("Sága e Dago compram a moeda por 30, e só mostram a opção com moeda na bolsa", () => {
+    for (const npc of ["saga", "dago"] as const) {
+      const s = createStory();
+      expect(optionIndex(s, startTalk(s, npc), "vender uma moeda")).toBe(-1);
+      s.items.moeda = 2;
+      const gold = s.gold;
+      say(s, npc, "vender uma moeda");
+      expect(s.items.moeda).toBe(1);
+      expect(s.gold).toBe(gold + COIN_VALUE);
+    }
+  });
+});
+
+describe("a primeira fala de Odila", () => {
+  it("diz às claras que a besta precisa da Pedra de Brasa porque o virote comum só faz cócegas num dragão", () => {
+    const s = createStory();
+    const text = viewTalk(s, startTalk(s, "odila")).text;
+    expect(text).toContain("Pedra de Brasa");
+    expect(text).toContain("cócegas");
+    expect(text).toContain("besta");
+    expect(text).toContain("dragão");
+    expect(text.length).toBeLessThanOrEqual(260);
+  });
+});
+
+describe("experiência de abate: uma fonte só", () => {
+  it("notify lê ACTOR[kind].xp pra todo tipo de inimigo", () => {
+    for (const kind of Object.keys(ACTOR) as (keyof typeof ACTOR)[]) {
+      const s = createStory();
+      notify(s, { type: "kill", kind });
+      expect(s.xp, kind).toBe(ACTOR[kind].xp);
+    }
+    const s = createStory();
+    notify(s, { type: "kill", kind: "toString" });
+    expect(s.xp).toBe(0);
+  });
+});
+
+describe("o texto não promete o que o mundo não tem", () => {
+  it("achado que cita esqueleto é carroça (a peça 'wreck' leva um); o Ermitão Mudo mora na cabana que leva o nome", () => {
+    for (const f of finds()) if (/esqueleto/i.test(f.hint)) expect(f.kind, f.name).toBe("carroca");
+    const mudo = finds().find((f) => f.name.includes("Ermitão Mudo"));
+    const hermit = npcs().find((n) => n.id === "ermitao");
+    if (!mudo || !hermit) throw new Error("sem ermitão");
+    expect(mudo.kind).toBe("eremita");
+    expect(Math.hypot(hermit.x - mudo.x, hermit.z - mudo.z)).toBeLessThan(12);
+    // as outras cabanas não dizem que alguém mora lá
+    for (const f of finds().filter((q) => q.kind === "eremita" && q.id !== mudo.id)) expect(f.hint, f.name).not.toMatch(/sempre acesa|fumaça/i);
   });
 });

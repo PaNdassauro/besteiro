@@ -1,58 +1,71 @@
-# besteiro — action RPG em ASCII 3D
+# besteiro — RPG de mundo aberto em ASCII de 1 bit
 
-Primeira pessoa: um besteiro, uma besta, uma linhagem de dragões-chefe. O mundo é 3D de verdade (three.js);
-um filtro de pós-processamento troca cada célula da tela por um dos 95 ASCII imprimíveis, escolhido pela tinta
-real do glifo na fonte, com traços (`| / - \`) nas silhuetas e quinas.
-Referências de estilo: o vídeo do ouroboros e o gato-moeda. Referência técnica: o shader ASCII do Acerola
-(o nosso vai além em glifos e cor, e tira o contorno de profundidade e normais em vez do brilho).
+Primeira pessoa: um besteiro nas **Terras de Brumafria**, um vale nórdico de ~640 × 640 m com dez lugares,
+onze personagens, cinco missões, 21 achados fora da estrada, uma cripta e uma linhagem de dragões no cume.
+O mundo é 3D de verdade (three.js). Um filtro de pós-processamento desenha tudo em duas cores (tinta e papel)
+mais um acento, com um glifo ASCII por célula: traço no contorno, pontilhado no meio-tom.
+
+Tudo aqui é original: nomes, lugares, personagens e história. Gênero e mecânicas de RPG nórdico de mundo
+aberto, sim; nada de jogo existente.
 
 ## Rodar
 ```
 npm install
-npm run dev        # http://localhost:5190   (?demo: o bot joga sozinho · ?seed=N fixa a luta · ?aim: pose de mira ·
-                   #  ?demo&zoo: câmera orbitando o dragão de perto, pra conferir o modelo)
-npm run typecheck  # o build do Vite não checa tipos
-npm test           # vitest
+npm run dev        # http://localhost:5190
+npm run typecheck  # tsc -p tsconfig.json (o build do Vite não checa tipos)
+npm test           # vitest (com a máquina carregada: npx vitest run --testTimeout=60000)
 npm run build
 ```
+`?arena` abre a luta de chefe antiga, sozinha (`src/arenaMain.ts`, com `?demo`, `?seed=N`, `?zoo`).
 
-Controles: WASD andar · mouse olhar · clique atirar · botão direito mirar · espaço pular · shift esquivar ·
-Q frasco · 1/2/3 escolhe melhoria · `-`/`=` tamanho do glifo · E contorno · M som · R recomeça (morto).
+Atalhos de URL do mundo (pra print e depuração): `?go` pula a abertura · `?new` ignora o jogo salvo ·
+`?at=x,z&yaw=&pitch=` põe o besteiro num ponto (sem passar pela colisão) · `?hour=` · `?pal=0..4` · `?cell=` ·
+`?tune=chave:valor,…` (parâmetros do filtro) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
+`?panel=diario|bolsa|mapa` · `?tour`. Em desenvolvimento a página expõe `window.__game`, `__view` e `__fps`.
 
-## O jogo
-- Luta de chefe soulslike: o dragão avisa antes de cada ataque (sopro de fogo, rasante; enfurecido na metade da
-  vida, pouso com onda de choque). Bola de fogo que cai deixa o chão em chamas por alguns segundos.
-- Esquiva perfeita: um golpe que cai na janela da esquiva não fere, desacelera o tempo, arma a besta e dá foco
-  (o próximo virote sai dobrado). Frasco de cura: o gole te deixa lento e sem atirar; a cura só vem no fim.
-- Rodadas: cada vitória oferece 1 de 3 melhorias e traz um dragão de outra linhagem, com mais vida, dano e pressa.
+Teclas: WASD andar · mouse olhar · clique atirar · botão direito mirar · espaço pular · shift esquivar ·
+E falar/abrir/pegar · Q poção · T esperar uma hora · J diário (N vira pra anotações) · I bolsa · M mapa ·
+P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertura) apaga o jogo salvo.
 
 ## Como funciona
-- `src/lib/` — a simulação inteira, pura (sem DOM, sem three), com passo fixo de 1/120 s e semente:
-  - `game.ts` — estado, `step(state, input, dt)`, besta, virotes, fogo, chão em chamas, ondas, eventos,
-    `chooseUpgrade` (próxima rodada).
-  - `player.ts` — movimento, pulo, esquiva, fôlego, frasco, foco.
-  - `dragon.ts` — o chefe: corrente de vértebras que segue a cabeça + máquina de estados; escala por rodada.
-  - `upgrades.ts` — atributos do besteiro e as melhorias. `kinds.ts` — linhagens (nome e cores por rodada).
-  - `bot.ts` — besteiro automático: prova nos testes que a luta é vencível e alimenta o `?demo`.
-  - `glyphs.ts` — conjunto de glifos, tabela brilho → glifo (`buildLut`) e regra do traço de contorno.
-  - `tuning.ts` — todo número de balanceamento.
-- `src/render/ascii.ts` — o filtro. Dois passes num alvo de 2×2 texels por célula (cor; normais + profundidade)
-  e um shader: glifo pelo brilho (com tremor fixo por célula, pra dar grão), traço onde a segunda derivada de
-  1/profundidade dispara (silhueta, zero em planos) ou a normal vira mais de 90° (quina; limiar alto de
-  propósito: mais baixo, um modelo detalhado vira só traço e perde o sombreado), cor da célula saturada, moldura
-  (vinheta, perigo, foco). Quem brilha sem volume (estrelas, fogo, faíscas) fica na camada `NO_OUTLINE_LAYER`.
-- `src/render/view.ts` — só desenha o estado (cenário, efeitos, câmera, paleta).
-  `src/render/dragonModel.ts` — o dragão: 40 anéis sobre a curva da espinha (`spineAt`), cabeça articulada,
-  asas de morcego posadas por `wingPose(batida, recolhimento)`, pernas que recolhem no voo.
-  `src/render/textures.ts` — texturas procedurais em canvas.
-  `src/render/crossbow.ts` — a arbalesta: `pose(recarga, foco)` curva o arco, puxa a corda, gira o molinete.
-- `src/main.ts` — entrada (pointer lock), laço (câmera lenta e travada de impacto), HUD em DOM, recorde em
-  localStorage. `src/sfx.ts` — sons sintetizados (WebAudio).
+- **Regras em `src/lib`, puras** (sem DOM, sem three), passo fixo de 1/120 s, sorte por semente
+  (`rand(seed) → [valor, próximaSemente]`). Metros e segundos, y pra cima, **yaw 0 olha pra −z e cresce virando
+  à esquerda**.
+  - `overworld.ts` — o núcleo que junta tudo: zonas (`mundo`, `cripta`, `duelo`), passo do mundo, interação
+    (`interact` → personagem, porta, baú, achado, santuário, pedra rúnica, braseiro do cume), morte e saco de
+    ouro, emboscada, renascimento (`respawnsAt`), pistas (`hintedFinds`), salvar/carregar (`SaveSchema`, zod).
+  - `rpg/story.ts` — itens, loja, XP e níveis, missões (diário), diálogo em árvore (`startTalk`, `viewTalk`,
+    `chooseTalk`), pistas por personagem, notas. `rpg/rewards.ts` prêmio por tipo de achado, `rpg/lore.ts` textos
+    das notas, `rpg/actors.ts` inimigos e combate (IA, virotes, flechas), `rpg/map.ts` o mapa em ASCII.
+  - `world/` — o vale: `terrain.ts` + `field.ts` (relevo, água, mata, estrada em grade de 2 m), `layout.ts`
+    (lugares e estradas), `scatter.ts` (~54 mil props), `sites.ts` + `types.ts` (construções), `finds.ts`
+    (achados à mão), `crypt.ts` (a masmorra), `collide.ts`.
+  - `game.ts`, `dragon.ts`, `player.ts`, `upgrades.ts`, `tuning.ts` — o duelo do dragão e o besteiro (herdados
+    da arena; `upgrades.ts` e `tuning.ts` valem pros dois modos). `hud.ts` barras, bússola, grade do HUD.
+- **Desenho em `src/render`**: só lê o estado.
+  - `obra.ts` — o filtro. Passe de cor; passe de geometria (normal + profundidade) em que cada malha troca de
+    material (`userData.geoMaterial`, ou o chapado pra quem está na `SILHOUETTE_LAYER`, ou o de normais); depois
+    PREP (tom + contorno por amostra, 4×6 amostras por célula), MATCH (escolhe o glifo: pela forma do traço onde
+    há contorno, pela rampa ` .':-=+` onde não há; polaridade por célula, alternada em xadrez no meio-tom) e FINAL
+    (atlas de glifos, paleta, moldura de dano/perigo/foco). O alfa do passe de geometria marca quem é figura
+    (0,5: gente e bicho, ganham aro de papel de dia) e quem só tem silhueta (0,75: a besta).
+  - `worldView.ts` — a cena: relevo em ladrilhos, `world/propField.ts` (props instanciadas por pedaço, com
+    modelo distante), `world/siteMeshes.ts`, `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
+    `actorModels.ts` (gente e bicho articulados), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`.
+- `src/worldMain.ts` — entrada do mundo: teclas, laço, HUD e painéis em DOM (presos à grade de células por
+  `snapHud`), avisos, salvamento automático (`besteiro.save.v2` no localStorage). `src/sfx.ts` — sons sintetizados.
 
 ## Convenções
 - TypeScript estrito, sem `any`. Regra de jogo mora em `src/lib` com teste; `render/` só desenha.
-- Mudou balanceamento? `npm test` precisa continuar provando: parado morre, o bot vence em várias sementes e
-  chega ao terceiro dragão.
-- `npm run typecheck` e `npm test` antes de dar algo por pronto; conferir no navegador com screenshot (`?demo`).
-- Teste longo: uma asserção sobre o agregado, não uma por passo (130 mil `expect` estouram o tempo limite).
-- Lições em `tasks/lessons.md`.
+- Entrada de fora (jogo salvo) passa por esquema zod, com valor padrão em todo campo novo: save antigo tem que
+  carregar. Há teste de save sem os campos novos.
+- Mudou regra? O teste muda junto, dizendo a regra nova no nome. `economy.test.ts` falha se a renda passar de
+  1,4× os gastos; os testes da arena provam que parado se morre e que o bot vence em várias sementes.
+- Nada de alocação por quadro em `render/` (vetores e conjuntos de rascunho ficam no objeto).
+- Antes de dar algo por pronto: `npm run typecheck`, `npm test` e print no navegador.
+- **Print**: sem GPU aqui, o Chromium roda em SwiftShader (~1 quadro por segundo de verdade). Galeria sai de uma
+  cópia congelada (`git worktree add --detach` + link do `node_modules`, outra porta), um navegador por print.
+  Tempo de GPU se mede com `readPixels` depois de cada passe; `gl.finish()` não espera.
+- **Personas**: a cada grande entrega, cinco críticos (subagentes, ver `tasks/personas.md`) olham a galeria e o
+  código. Crítica e o que foi feito com cada ponto ficam em `tasks/criticas.md`.
+- Plano em `tasks/todo.md`, lições em `tasks/lessons.md`.

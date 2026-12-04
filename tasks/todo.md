@@ -31,7 +31,9 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 - [x] NPCs (10), diálogo em árvore com escolhas, 5 missões (diário), bolsa, ouro, lojas.
 - [x] Achados fora da estrada (baús à mão), baús da cripta, saque de corpos.
 - [x] Mapa em ASCII (tela M), salvar/carregar com validação (zod), salvamento automático.
-- [ ] **Personas** (rodada 2) e correções.
+- [x] **Personas** (rodada 2): Ragnar 6, Lúcia 5, Dário 6, Kenji 6, Marina 6. Correções em `tasks/criticas.md`:
+      pistas faladas e no mapa, prêmio por tipo de achado, três missões com escolha, furos de save e de economia
+      fechados, filtro com meio-tom de 50%, aro nas figuras, HUD preso à grade.
 
 ### E3: combate no mundo e o dragão
 - [x] Inimigos com IA: lobos (matilha), bandidos (espada e arco), chefe, mortos e o Guardião.
@@ -42,7 +44,9 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 
 ### E4: acabamento
 - [x] Desempenho: props em pedaços com recorte por frustum, terreno em ladrilhos, colisão sem alocação.
-- [ ] README, CLAUDE.md, conferência final no navegador.
+- [x] Nível de detalhe distante das árvores; lições de medição no swiftshader (`readPixels`, cópia congelada).
+- [x] README e CLAUDE.md do mundo aberto.
+- [ ] Conferência final no navegador e revisão abaixo.
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

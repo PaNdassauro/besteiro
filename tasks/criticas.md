@@ -58,3 +58,70 @@ Notas: Ragnar 5 · Lúcia 5 · Dário 5 · Kenji 5 · Marina 5. Cinco em cinco: 
 | `?` e `o` da bússola sem explicação | **feito**: legenda na abertura e na pausa |
 | Tela de abertura com jargão e sem objetivo | **feito**: teclas em língua de gente e a primeira frase de objetivo |
 | O lago não parece água | **feito**: era o defeito da fita do rio; a água agora tem risco próprio |
+
+## Rodada 2 — entrega E2 (gente, missões e coisas), com E3 já integrada
+
+Galeria de 20 prints do commit `fde655d`, tirada de uma cópia congelada. Notas: Ragnar 6 · Lúcia 5 · Dário 6 ·
+Kenji 6 · Marina 6 (na rodada 1 foram cinco notas 5). Todos conferiram o que a rodada 1 dizia ter feito; o que
+não estava de fato feito está marcado abaixo como **corrigido agora**.
+
+### Lúcia (direção de arte) — 5
+| Ponto | O que foi feito |
+|---|---|
+| A tela se divide em bloco preto e ruído: não existe tom entre 20% e 80% | **feito**: a polaridade da célula alterna em xadrez (Bayer por célula) entre 0,35 e 0,65 de tom, o que cria o cinza de 50%; a curva da rampa passou de 1,6 pra 1,0 |
+| O dano pinta a tela inteira de acento (print da mina) | **feito**: o dano acende a borda (`hurt × rim`), não o papel todo |
+| De perto, o que é escuro vira breu (farol, lago) | **feito**: piso de tom de 0,15 de perto e de dia (parede na sombra mostra grão); de noite e na cripta o breu continua |
+| Gente não se destaca do fundo | **feito**: gente e bicho levam uma marca no passe de geometria e ganham um aro de papel de uma célula por fora (só de dia); a besta também; o manto da anciã ficou claro |
+| Sopa de `{}[]<>` no meio do quadro | **feito**: o conjunto inteiro de glifos só vale até 8 m (era 16) |
+| HUD: missão invade a bússola, mapa corta a legenda, FÔLEGO cheio parece vazio, ponto decimal | **feito**: caixas presas à grade de células (`snapHud`), missão mais estreita, mapa com linhas pela altura da tela, as duas barras em `=`, vírgula decimal |
+| O crepúsculo não aparece | **feito**: o céu tem curva própria (clareia antes e escurece depois da luz do chão) e o zênite cai pro meio-tom no pôr do sol |
+| Rodada 1: "HUD na grade" não estava feito | **corrigido agora** (item do HUD acima) |
+| A besta ainda ocupa um terço da metade de baixo | **adiado** pra rodada 3: mexer na pose da arma junto com o combate |
+
+### Ragnar (mundo aberto) — 6
+| Ponto | O que foi feito |
+|---|---|
+| As 21 pistas dos achados existiam e ninguém dizia | **feito**: sete personagens dão três pistas cada ("o que há por aqui?"); pista ouvida vira um `*` aproximado no mapa (grade de 40 m) e conta no diário |
+| Todo achado dá o mesmo prêmio | **feito**: prêmio por tipo (faca do contrabandista, página de diário, mapa do ermitão que revela dois achados, fôlego no mirante, moeda antiga e lápide na cova, poções no altar) |
+| Promessas sem entrega (desconto de Sága, "meia dúzia", ermitão que não existe) | **feito**: o desconto vale, o texto diz duas poções, o Ermitão Mudo existe e entrega o mapa |
+| Missões são entrega | **feito**: três escolhas com consequência: abrir a carta de Ilse (Hakon nota o lacre e paga menos), ouvir o aviso de Hakon (a emboscada vem com um a menos), entregar o selo a Sága ou vender a Dago (o preço da poção muda) |
+| Ninguém comenta a emboscada | **feito**: Hakon e Ilse reagem |
+| O brilho da pedra rúnica não muda de dia pra noite | **feito**: os sulcos só acendem à noite e apagam depois do toque |
+| Lago, farol e carroça não se leem nos prints; legenda do mapa cortada e com `@` errado | **em parte**: mapa consertado (o jogador é um quadro em cor de acento); os três lugares voltam na galeria da rodada 3 com o filtro novo e ponto de vista escolhido |
+
+### Dário (sistemas) — 6
+| Ponto | O que foi feito |
+|---|---|
+| Salvar morto ou no duelo anulava a morte | **feito**: `saveGame` grava o estado de depois da derrota (taxa de 25%, saco no chão) nos dois casos; teste compara com quem passou pelo `respawn` |
+| A emboscada sumia em qualquer carregamento | **feito**: o save guarda quem da emboscada ainda está vivo |
+| Sobrava ouro (≈1270 contra ≈200 de gasto) | **feito**: baú de achado 6–18, reforço da besta 60/120/200, poção 25; `economy.test.ts` falha se a renda passar de 1,4× os gastos (hoje 1146 contra 852) |
+| Poção sem teto; "frasco extra" era armadilha | **feito**: no máximo 3 poções, santuário reabastece, a vantagem sobe o teto em 1 |
+| Morrer duas vezes não custava nada | **feito**: o saco novo substitui o antigo |
+| "Virote pesado" dominava | **feito**: +4 fixo, soma com o reforço de Bram |
+| Baú desperdiçava o sorteio com a aljava cheia | **feito**: só sorteia o que cabe |
+| Rodada 1: guarnição do forte e da mina também renasciam | **corrigido agora**: só matilha e bandido de estrada voltam (`respawnsAt`) |
+| O primeiro duelo começava sozinho | **feito**: o braseiro do cume acorda o dragão com E |
+| XP por abate em dois lugares | **feito**: uma fonte só (`ACTOR.xp`) |
+
+### Kenji (engenharia gráfica) — 6
+| Ponto | O que foi feito |
+|---|---|
+| Mapa de sombra refeito todo quadro sem motivo (a sombra nem balança) | ver rodada de desempenho abaixo |
+| LOD por pedaço de 128 m deixa 3×3 pedaços cheios | ver abaixo |
+| Terreno sem LOD (346 mil triângulos) | ver abaixo |
+| Céu desenhado primeiro, 4 tochas em todo shader, malha de virotes vazia desenhada | ver abaixo |
+| Estado do renderer não restaurado; alocação por quadro que sobrou | ver abaixo |
+| 13 ms de JavaScript por quadro (três travessias, ~13 malhas por ator) | **adiado**: juntar o ator numa malha só é redesenho do modelo; fica anotado |
+| Rodada 1: "alocação por quadro: feito" não estava | **corrigido agora** (ver abaixo) |
+
+### Marina (joga pouco) — 6
+| Ponto | O que foi feito |
+|---|---|
+| No mapa não achei onde estou; legenda cortada | **feito**: o jogador é um quadro em cor de acento com a seta; legenda inteira |
+| "Antes da besta, preciso de uma Pedra de Brasa" (li besta como bicho) | **feito**: a primeira fala de Odila diz que o virote comum só faz cócegas num dragão e que a arma precisa da pedra |
+| FÔLEGO `[-----]` parece vazio | **feito** |
+| Sinais colados nas letras da bússola; sem `!` no começo | **feito**: bússola em duas linhas (rumos em cima, sinais embaixo); o `!` nunca some (gruda na ponta com seta) e já aponta a vila antes da primeira missão |
+| Bolsa com número de jogo ("crítico ×2.50") | **feito**: "tiro na cabeça ×2,5", "tempo pra rearmar 0,75 s" |
+| Tela de abertura com seis linhas de teclas | **em parte**: saiu a linha do traço de contorno; continuam cinco linhas |
+| "E a primeira" no rodapé da conversa | **feito**: "E escolhe a primeira" |
+| Mina toda laranja; lago sem água; dragão parece raiz | **em parte**: a mina laranja era o dano na tela inteira (consertado); lago e dragão voltam na rodada 3 |

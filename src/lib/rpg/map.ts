@@ -34,7 +34,7 @@ const SPAN = 2 * HALF;
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, v));
 
 /** Célula (coluna, linha) de um ponto do mundo, presa dentro do mapa. */
-function cellOf(cols: number, rows: number, x: number, z: number): { c: number; r: number } {
+export function cellOf(cols: number, rows: number, x: number, z: number): { c: number; r: number } {
   return {
     c: clamp(Math.floor(((x + HALF) / SPAN) * cols), 0, cols - 1),
     r: clamp(Math.floor(((z + HALF) / SPAN) * rows), 0, rows - 1),

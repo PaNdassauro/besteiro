@@ -32,6 +32,19 @@ export const RAMP_GLYPHS = " .':-=+";
 export const NO_OUTLINE_LAYER = 1;
 /** Camada de quem só ganha silhueta, sem quina interna (a besta na mão, coisa cheia de pecinha). */
 export const SILHOUETTE_LAYER = 2;
+/** Alfa que marca, no passe de geometria, quem é figura (gente e bicho) e quem só tem silhueta (a besta). */
+const FIGURE_ALPHA = 0.5;
+const HELD_ALPHA = 0.75;
+/**
+ * Material de geometria de gente e bicho (`userData.geoMaterial`): a normal de sempre, com a marca
+ * de figura no alfa. "Transparente" sem mistura, só pra o alfa chegar ao alvo.
+ */
+export const FIGURE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
+  side: THREE.DoubleSide,
+  transparent: true,
+  opacity: FIGURE_ALPHA,
+  blending: THREE.NoBlending,
+});
 
 const RAMP_N = 24;
 const GW = 48;
@@ -133,6 +146,8 @@ uniform float black; // abaixo disto é tinta lisa; acima de 1 - black, papel li
 uniform float calmNear; // o pontilhado some entre calmNear e calmFar (ao longe, tom chapado)
 uniform float calmFar;
 uniform float simpleFar; // além disto o contorno só usa traço simples
+uniform float nearFloor; // de perto, o escuro não cai abaixo disto: parede na sombra mostra grão, não breu
+uniform float halo; // 1: quem é "figura" (gente, bicho, a besta) ganha um aro de papel por fora
 uniform float time;
 
 float invDepth(ivec2 p) {
@@ -148,6 +163,23 @@ float bayer4(ivec2 p) {
   int i = (p.x & 3) + ((p.y & 3) << 2);
   int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   return (float(b[i]) + 0.5) / 16.0;
+}
+// marca no alfa do passe de geometria: ${FIGURE_ALPHA} gente e bicho, ${HELD_ALPHA} o que só tem silhueta (a besta)
+float mark(ivec2 q) {
+  float a = texelFetch(tNormal, q, 0).a;
+  return a > 0.4 && a < 0.85 ? 1.0 : 0.0;
+}
+// há uma figura a até ~1 célula daqui, e na frente deste ponto? (o aro que a destaca do fundo)
+bool haloAt(ivec2 q, float w) {
+  for (int i = 0; i < 8; i++) {
+    float a = float(i) * 0.7853982;
+    vec2 d = vec2(cos(a), sin(a));
+    for (int k = 1; k <= 2; k++) {
+      ivec2 o = q + ivec2(d * vec2(${SUB_X}.0, ${SUB_Y}.0) * float(k));
+      if (mark(o) > 0.5 && invDepth(o) > w * 1.04) return true;
+    }
+  }
+  return false;
 }
 // contorno num texel do alvo grande: silhueta (profundidade) ou quina (normal)
 bool edgeAt(ivec2 q) {
@@ -194,10 +226,18 @@ void main() {
   v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm, 0.0, 1.0);
   if (v < black) v = 0.0;
   if (v > 1.0 - black) v = 1.0;
+  float held = step(0.65, texelFetch(tNormal, q, 0).a) * step(texelFetch(tNormal, q, 0).a, 0.85);
+  // de perto e de dia, o escuro guarda um grão (a besta, silhueta chapada, fica de fora)
+  v = max(v, nearFloor * (1.0 - smoothstep(calmNear * 0.5, calmNear * 1.4, dist)) * (1.0 - held));
 
   float line = 0.0;
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
     line = 1.0;
+  }
+  if (halo > 0.5 && mark(q) < 0.5 && haloAt(q, invDepth(q))) {
+    v = 1.0;
+    line = 0.0;
+    accent = 0.0;
   }
   gl_FragColor = vec4(v, accent, line, dist < simpleFar ? 1.0 : 0.0);
 }`;
@@ -210,6 +250,8 @@ uniform int nSimple;
 uniform int ramp[${RAMP_N}];
 uniform float flatness; // fração da célula em contorno acima da qual é borrão (vai pela rampa)
 uniform float cellDither; // pontilhado ordenado entre glifos vizinhos da rampa, por célula
+uniform float polDither; // faixa de tom em que a polaridade alterna entre células vizinhas (o cinza de 50%)
+uniform float rampGamma; // curva da densidade de marca (1 = linear)
 
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
@@ -240,15 +282,17 @@ void main() {
   acc /= ${SUB_X * SUB_Y}.0;
   // polaridade: célula clara é papel com tinta por cima (vídeo inverso); escura, tinta com papel.
   // o que brilha em cor de acento fica sempre sobre tinta
-  float inv = mean >= 0.5 && acc < 0.12 ? 1.0 : 0.0;
+  // no meio da escala as duas se alternam em xadrez (Bayer por célula): é o único jeito de ter 50%
+  // de tinta, já que a marca mais pesada da rampa cobre uns 20% da célula
+  int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+  float th = (float(bm[(cell.x & 3) + ((cell.y & 3) << 2)]) + 0.5) / 16.0 - 0.5;
+  float inv = mean + th * polDither >= 0.5 && acc < 0.12 ? 1.0 : 0.0;
   // sem contorno na célula (ou contorno demais, um borrão de detalhe): tom pela rampa
   if (lines < 1.5 || lines > ${SUB_X * SUB_Y}.0 * flatness) {
     // densidade de marca: 0 no tom liso (preto ou branco), 1 no meio-tom
     // (curva: a maior parte do cinza fica nas marcas mais leves)
-    float d = pow((inv > 0.5 ? 1.0 - mean : mean) * 2.0, 1.6);
+    float d = pow(clamp((inv > 0.5 ? 1.0 - mean : mean) * 2.0, 0.0, 1.0), rampGamma);
     // o pontilhado por amostra some na média da célula; este, por célula, quebra as faixas de tom
-    int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
-    float th = (float(bm[(cell.x & 3) + ((cell.y & 3) << 2)]) + 0.5) / 16.0 - 0.5;
     float mv = d > 0.05 ? d + th * cellDither : 0.0;
     int t = int(clamp(mv, 0.0, 0.999) * ${RAMP_N}.0);
     gl_FragColor = vec4(float(ramp[t]) / 255.0, acc, mean, inv);
@@ -306,18 +350,28 @@ void main() {
   float idx = floor(cs.r * 255.0 + 0.5);
   float m = glyph(idx, cu);
   vec3 fg = mix(paper, accentColor, smoothstep(0.15, 0.45, cs.g));
-  // moldura: perigo e foco pulsam no acento; dano tinge tudo
+  // moldura: perigo e foco pulsam no acento; o dano acende a borda (tela inteira em acento apaga o desenho)
   vec2 q = vUv - 0.5;
   float rim = smoothstep(0.3, 0.78, length(q * vec2(1.0, 1.25)));
   fg = mix(fg, accentColor, rim * danger * (0.55 + 0.45 * sin(time * 7.0)));
   fg = mix(fg, accentColor, rim * focus * 0.7);
-  fg = mix(fg, accentColor, hurt * 0.8);
+  fg = mix(fg, accentColor, hurt * (0.1 + 0.75 * rim));
   // duas cores e mais nada: tinta com marca de papel, ou (célula clara) papel com marca de tinta
   vec3 col = cs.a > 0.5 ? mix(fg, ink, m) : mix(ink, fg, m);
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);
 }`;
 
-export type Frame = { hurt: number; danger: number; focus: number; time: number; fade: number };
+/** `day`: 0 de noite ou debaixo da terra, 1 com sol. Liga o grão de perto e o aro das figuras. */
+export type Frame = {
+  hurt: number;
+  danger: number;
+  focus: number;
+  time: number;
+  fade: number;
+  day: number;
+  /** Redesenha o mapa de sombra neste quadro (omitido = sim). Quem decide é o `ShadowGate`. */
+  shadow?: boolean;
+};
 
 type TuneKey =
   | "exposure"
@@ -333,16 +387,29 @@ type TuneKey =
   | "black"
   | "calmNear"
   | "calmFar"
-  | "simpleFar";
+  | "simpleFar"
+  | "nearFloor"
+  | "polDither"
+  | "rampGamma";
 
 export class ObraPass {
   private scene: THREE.WebGLRenderTarget;
   private geo: THREE.WebGLRenderTarget;
   private prep: THREE.WebGLRenderTarget;
   private cells: THREE.WebGLRenderTarget;
+  /** Piso de tom de perto com sol a pino (0 = desligado). */
+  private nearFloorDay = 0.15;
   private normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
   /** Normal constante (virada pra câmera): nenhuma quina dispara, só a profundidade desenha. */
-  private flatMat = new THREE.MeshBasicMaterial({ color: 0x8080ff, side: THREE.DoubleSide, fog: false });
+  private flatMat = new THREE.MeshBasicMaterial({
+    color: 0x8080ff,
+    side: THREE.DoubleSide,
+    fog: false,
+    // "transparente" sem mistura: é só pra o alfa (a marca de quem só tem silhueta) chegar ao alvo
+    transparent: true,
+    opacity: HELD_ALPHA,
+    blending: THREE.NoBlending,
+  });
   private prepMat: THREE.ShaderMaterial;
   private matchMat: THREE.ShaderMaterial;
   private finalMat: THREE.ShaderMaterial;
@@ -352,6 +419,12 @@ export class ObraPass {
   private meshes: THREE.Mesh[] = [];
   private stash: (THREE.Material | THREE.Material[])[] = [];
   private hidden: THREE.Object3D[] = [];
+  private clearColor = new THREE.Color();
+  /**
+   * Raiz de quem só tem silhueta (a besta na mão). Com ela, o passe de silhueta desenha só essa árvore
+   * em vez de percorrer a cena inteira atrás da camada; sem ela, cai no caminho da camada.
+   */
+  silhouetteRoot: THREE.Object3D | null = null;
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   cols = 1;
   rows = 1;
@@ -387,7 +460,9 @@ export class ObraPass {
         black: { value: 0.06 },
         calmNear: { value: 25 },
         calmFar: { value: 110 },
-        simpleFar: { value: 16 },
+        simpleFar: { value: 8 },
+        nearFloor: { value: 0 },
+        halo: { value: 0 },
         time: { value: 0 },
       },
     });
@@ -403,6 +478,8 @@ export class ObraPass {
         ramp: { value: ramp },
         flatness: { value: 0.55 },
         cellDither: { value: 0.06 },
+        polDither: { value: 0.3 },
+        rampGamma: { value: 1.0 },
       },
     });
     this.finalMat = new THREE.ShaderMaterial({
@@ -443,6 +520,10 @@ export class ObraPass {
   tune(k: Partial<Record<TuneKey, number>>): void {
     for (const [name, v] of Object.entries(k)) {
       if (v === undefined) continue;
+      if (name === "nearFloor") {
+        this.nearFloorDay = v; // o uniforme é este valor × o quanto é dia
+        continue;
+      }
       const u = this.prepMat.uniforms[name] ?? this.matchMat.uniforms[name];
       if (u) u.value = v;
     }
@@ -477,10 +558,38 @@ export class ObraPass {
     renderer.render(this.quadScene, this.quadCam);
   }
 
+  /** Passe de geometria: troca o material de cada malha e esconde o que não tem normal (sem closure por quadro). */
+  private collect = (o: THREE.Object3D): void => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh) {
+      this.meshes.push(m);
+      this.stash.push(m.material);
+      const geo = m.userData.geoMaterial as THREE.Material | undefined;
+      m.material = geo ?? (m.layers.isEnabled(SILHOUETTE_LAYER) ? this.flatMat : this.normalMat);
+    } else if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) {
+      this.hidden.push(o); // faísca e risco não têm normal: ficam fora
+    }
+  };
+
+  /**
+   * Compila de antemão o que só aparece depois (a cripta, com as tochas acesas), com o alvo de cor ligado:
+   * o espaço de cor do alvo entra na chave do programa. `root` é o que se quer compilar; `scene`, de onde vêm as luzes
+   * (a raiz tem de estar visível enquanto isto roda, pra suas luzes contarem).
+   */
+  precompile(renderer: THREE.WebGLRenderer, root: THREE.Object3D, camera: THREE.PerspectiveCamera, scene: THREE.Scene): Promise<unknown> {
+    const prev = renderer.getRenderTarget();
+    renderer.setRenderTarget(this.scene);
+    const done = renderer.compileAsync(root, camera, scene);
+    renderer.setRenderTarget(prev);
+    return done;
+  }
+
   render(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, frame: Frame): void {
     const pu = this.prepMat.uniforms;
     (pu.clip.value as THREE.Vector2).set(camera.near, camera.far);
     pu.time.value = frame.time;
+    pu.nearFloor.value = this.nearFloorDay * frame.day;
+    pu.halo.value = frame.day > 0.45 ? 1 : 0;
     const fu = this.finalMat.uniforms;
     fu.hurt.value = frame.hurt;
     fu.danger.value = frame.danger;
@@ -488,14 +597,18 @@ export class ObraPass {
     fu.fade.value = frame.fade;
     fu.time.value = frame.time;
 
-    // sombra só no passe de cor: o de normais não precisa dela
-    renderer.shadowMap.needsUpdate = true;
+    // sombra só no passe de cor (o de normais não precisa dela) e só quando pode ter mudado
+    if (frame.shadow !== false) renderer.shadowMap.needsUpdate = true;
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera);
 
     {
       const background = scene.background;
       const fog = scene.fog;
+      const layers = camera.layers.mask;
+      const autoClear = renderer.autoClear;
+      const clearAlpha = renderer.getClearAlpha();
+      renderer.getClearColor(this.clearColor);
       scene.background = null;
       scene.fog = null;
       // cada malha troca de material neste passe: o de normais, o chapado (só silhueta) ou o
@@ -503,17 +616,7 @@ export class ObraPass {
       this.meshes.length = 0;
       this.stash.length = 0;
       this.hidden.length = 0;
-      scene.traverseVisible((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) {
-          this.meshes.push(m);
-          this.stash.push(m.material);
-          const geo = m.userData.geoMaterial as THREE.Material | undefined;
-          m.material = geo ?? (m.layers.isEnabled(SILHOUETTE_LAYER) ? this.flatMat : this.normalMat);
-        } else if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) {
-          this.hidden.push(o); // faísca e risco não têm normal: ficam fora
-        }
-      });
+      scene.traverseVisible(this.collect);
       for (const o of this.hidden) o.visible = false;
       camera.layers.set(0);
       renderer.setRenderTarget(this.geo);
@@ -521,13 +624,11 @@ export class ObraPass {
       renderer.render(scene, camera);
       // por cima, quem só tem silhueta: mesma profundidade, normal chapada
       camera.layers.set(SILHOUETTE_LAYER);
-      const auto = renderer.autoClear;
       renderer.autoClear = false;
-      renderer.render(scene, camera);
-      renderer.autoClear = auto;
-      camera.layers.set(0);
-      camera.layers.enable(NO_OUTLINE_LAYER);
-      camera.layers.enable(SILHOUETTE_LAYER);
+      renderer.render(this.silhouetteRoot ?? scene, camera);
+      renderer.autoClear = autoClear;
+      camera.layers.mask = layers;
+      renderer.setClearColor(this.clearColor, clearAlpha);
       for (let i = 0; i < this.meshes.length; i++) this.meshes[i].material = this.stash[i];
       for (const o of this.hidden) o.visible = true;
       scene.background = background;

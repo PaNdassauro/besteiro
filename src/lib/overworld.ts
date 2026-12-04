@@ -15,6 +15,7 @@ import {
   type Combat,
   type CombatEvent,
 } from "./rpg/actors";
+import { findReward } from "./rpg/rewards";
 import {
   addItem,
   canFightDragon,
@@ -22,6 +23,7 @@ import {
   createStory,
   loadStory,
   lootFor,
+  needsOre,
   notify,
   npcs,
   saveStory,
@@ -39,6 +41,7 @@ import { barrowDoor, crypt, CRYPT_ENV, CRYPT_Y } from "./world/crypt";
 import { groundAt, waterLevel } from "./world/field";
 import { finds, type Find } from "./world/finds";
 import { HALF, PLACES, place, type PlaceId } from "./world/layout";
+import { allSites } from "./world/sites";
 import { world } from "./world/world";
 
 /** Onde o besteiro está: o vale, dentro do Túmulo de Ossofundo, ou no duelo com o dragão no cume. */
@@ -59,12 +62,14 @@ export type WorldEvent =
 /** O que a tecla de interagir faria agora. */
 export type Prompt =
   | { kind: "npc"; label: string; npc: NpcDef }
-  | { kind: "door" | "exit" | "altar" | "sack" | "brazier" | "rune"; label: string }
+  | { kind: "door" | "exit" | "altar" | "sack" | "brazier" | "rune" | "shrine"; label: string }
   | { kind: "chest"; label: string; id: number }
   | { kind: "find"; label: string; find: Find };
 
-/** Quem caiu: volta (lobo e bandido de estrada) dias depois, longe dos olhos do besteiro. */
+/** Quem caiu: lobo e bandido de estrada (ver `respawnsAt`) voltam dias depois, longe dos olhos do besteiro. */
 export type Fallen = { origin: number; kind: ActorKind; x: number; z: number; t: number };
+
+export type Sack = { x: number; z: number; gold: number };
 
 export type Overworld = {
   time: number; // segundos de jogo desde o começo
@@ -93,8 +98,8 @@ export type Overworld = {
   /** Ator → índice de nascença (quem renasce guarda o de quem substitui; -1 não renasce). */
   origin: Record<number, number>;
   fallen: Fallen[];
-  /** O ouro que ficou onde o besteiro caiu. */
-  sack: { x: number; z: number; gold: number } | null;
+  /** O ouro que ficou onde o besteiro caiu (só o da última morte: morrer de novo perde o saco velho). */
+  sack: Sack | null;
   dead: boolean;
   wet: boolean;
   rng: number;
@@ -135,13 +140,36 @@ const CRYPT_ARENA: Arena = {
 };
 
 export const START_HOURS = 7.2;
-/** Raio em volta do centro do cume em que o dragão desce. */
+/** Raio em volta do centro do cume: o saco de quem perde o duelo fica logo além dele. */
 export const DUEL_TRIGGER = 30;
+/** Distância do centro do cume em que a tecla de interagir acorda o dragão. */
+export const SUMMIT_REACH = 8;
 /** Dias de jogo até um lobo ou bandido de estrada voltar. */
 export const RESPAWN_DAYS = 2;
 const TALK_REACH = 3.2;
-const RESPAWNS: readonly ActorKind[] = ["lobo", "bandido", "arqueiro"];
+const RESPAWN_KINDS: readonly ActorKind[] = ["lobo", "bandido", "arqueiro"];
+/** Quem nasceu a menos disso do centro de um destes lugares é guarnição: fica abatido pra sempre. */
+const GARRISON: readonly PlaceId[] = ["forte", "mina", "tumulo"];
+const GARRISON_R = 60;
 const DEATH_TAX = 0.25;
+/** Alcance (m) do santuário e da mão de quem interage com ele. */
+const SHRINE_REACH = 2.8;
+/** Lado (m) da grade em que a pista de um achado é arredondada no mapa ("por aqui", não o ponto exato). */
+export const HINT_GRID = 40;
+
+/**
+ * Esse bicho volta depois de abatido? Só matilha de mata e bandido de estrada: lobo, bandido e
+ * arqueiro cujo lar (`x`, `z`, onde nasceram) fica longe do forte, da mina e do túmulo. A guarnição
+ * do forte, os bandidos da mina e os mortos do túmulo (e os da cripta, que nem entram na lista) ficam
+ * limpos. A emboscada da carta nasce com origem -1 e nunca entra na lista de quem cai.
+ */
+export function respawnsAt(kind: ActorKind, x: number, z: number): boolean {
+  if (!RESPAWN_KINDS.includes(kind)) return false;
+  return GARRISON.every((id) => {
+    const p = place(id);
+    return Math.hypot(p.x - x, p.z - z) >= GARRISON_R;
+  });
+}
 
 /** Centro da arena do cume, no mundo. */
 export function summit(): V3 {
@@ -257,26 +285,35 @@ function freeSpot(x: number, z: number): { x: number; z: number } {
   return pos;
 }
 
+/** O que morrer custa e onde se acorda: o mesmo cálculo serve ao `respawn` e ao `saveGame` de quem está morto ou no duelo. */
+type Death = { lost: number; sack: Sack | null; home: { x: number; z: number }; atShrine: boolean };
+
+function deathOutcome(s: Overworld): Death {
+  const lost = Math.floor(s.story.gold * DEATH_TAX);
+  // na cripta e no duelo o saco fica do lado de fora, onde dá pra buscar sem brigar
+  const door = barrowDoor();
+  const c = summit();
+  const where =
+    s.zone === "mundo" ? { x: s.player.pos.x, z: s.player.pos.z } : s.zone === "cripta" ? door : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
+  // o saco novo substitui o velho: quem morre de novo antes de buscá-lo perde o que ficou nele
+  const sack = lost > 0 ? { ...freeSpot(where.x, where.z), gold: lost } : null;
+  const odila = s.discovered.includes("vau") ? npcs().find((n) => n.id === "odila") : undefined;
+  const base = odila ? { x: odila.x + 1.5, z: odila.z + 1.5 } : place("estrada");
+  const home = freeSpot(base.x, base.z);
+  return { lost, sack, home, atShrine: odila !== undefined };
+}
+
 /**
  * Depois de morrer: acorda no santuário da vila (ou na estrada, se nunca chegou lá). Um quarto do
- * ouro fica num saco onde caiu, e quem ainda estava de pé se recupera: não dá pra vencer no cansaço.
+ * ouro fica num saco onde caiu (o de uma morte anterior, se ainda estava lá, se perde), e quem ainda
+ * estava de pé se recupera: não dá pra vencer no cansaço.
  */
 export function respawn(s: Overworld): void {
   if (!s.dead) return;
-  const lost = Math.floor(s.story.gold * DEATH_TAX);
-  if (lost > 0) {
-    // na cripta e no duelo o saco fica do lado de fora, onde dá pra buscar sem brigar
-    const door = barrowDoor();
-    const c = summit();
-    const where =
-      s.zone === "mundo" ? { x: s.player.pos.x, z: s.player.pos.z } : s.zone === "cripta" ? door : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
-    const spot = freeSpot(where.x, where.z);
-    s.sack = { x: spot.x, z: spot.z, gold: lost + (s.sack?.gold ?? 0) };
-    s.story.gold -= lost;
-  }
-  const odila = s.discovered.includes("vau") ? npcs().find((n) => n.id === "odila") : undefined;
-  const home = odila ? { x: odila.x + 1.5, z: odila.z + 1.5 } : place("estrada");
-  const at = freeSpot(home.x, home.z);
+  const d = deathOutcome(s);
+  s.story.gold -= d.lost;
+  s.sack = d.sack;
+  const at = d.home;
   s.player.pos = v3(at.x, groundAt(at.x, at.z), at.z);
   s.player.vel = v3();
   s.player.hp = s.player.maxHp;
@@ -294,21 +331,38 @@ export function respawn(s: Overworld): void {
     a.t = 0;
   }
   s.stuck = {};
-  const where = odila ? "no santuário" : "na estrada";
+  const where = d.atShrine ? "no santuário" : "na estrada";
   s.events.push({ type: "respawn" });
-  s.events.push({ type: "toast", text: lost > 0 ? `você acorda ${where}. ${lost} de ouro ficaram onde você caiu.` : `você acorda ${where}.` });
+  s.events.push({ type: "toast", text: d.lost > 0 ? `você acorda ${where}. ${d.lost} de ouro ficaram onde você caiu.` : `você acorda ${where}.` });
 }
 
-function nearestNpc(s: Overworld): NpcDef | null {
+function nearestNpc(s: Overworld): { npc: NpcDef; dist: number } | null {
   const p = s.player.pos;
-  let best: NpcDef | null = null;
-  let bd = TALK_REACH;
+  let best: { npc: NpcDef; dist: number } | null = null;
   for (const n of npcs()) {
     const d = Math.hypot(n.x - p.x, n.z - p.z);
-    if (d < bd) {
-      bd = d;
-      best = n;
-    }
+    if (d < (best?.dist ?? TALK_REACH)) best = { npc: n, dist: d };
+  }
+  return best;
+}
+
+let shrineCache: { x: number; z: number }[] | null = null;
+
+/** Os santuários do vale (vila, encruzilhada, Pedras de Pé): onde os frascos se enchem. */
+export function shrines(): { x: number; z: number }[] {
+  shrineCache ??= allSites()
+    .filter((k) => k.kind === "shrine")
+    .map((k) => ({ x: k.x, z: k.z }));
+  return shrineCache;
+}
+
+/** Distância ao santuário mais perto que alcança a mão, ou null. */
+function nearestShrine(s: Overworld): number | null {
+  const p = s.player.pos;
+  let best: number | null = null;
+  for (const k of shrines()) {
+    const d = Math.hypot(k.x - p.x, k.z - p.z);
+    if (d < (best ?? SHRINE_REACH)) best = d;
   }
   return best;
 }
@@ -331,8 +385,13 @@ function findPrompt(s: Overworld): Prompt | null {
     return null;
   }
   if (s.sack && near(s.sack.x, s.sack.z, 2.5)) return { kind: "sack", label: `pegar o saco de ouro (${s.sack.gold})` };
+  // com os frascos pela metade, o santuário vale um prompt; perto de um NPC, quem estiver mais perto leva a tecla
   const n = nearestNpc(s);
-  if (n) return { kind: "npc", label: `falar com ${n.name}`, npc: n };
+  const sh = s.story.items.pocao < s.story.maxFlasks ? nearestShrine(s) : null;
+  if (sh !== null && (!n || sh < n.dist)) {
+    return { kind: "shrine", label: `beber da água do santuário: encher os frascos (${s.story.items.pocao}/${s.story.maxFlasks})` };
+  }
+  if (n) return { kind: "npc", label: `falar com ${n.npc.name}`, npc: n.npc };
   const door = barrowDoor();
   if (near(door.x, door.z, door.r)) return { kind: "door", label: "descer ao Túmulo de Ossofundo" };
   for (const f of finds()) {
@@ -342,9 +401,10 @@ function findPrompt(s: Overworld): Prompt | null {
   if (!s.story.flags.runa && near(st.x, st.z, 3.6)) {
     return { kind: "rune", label: isNight(s.hours) ? "tocar a pedra rúnica (ela brilha)" : "examinar a pedra rúnica" };
   }
+  // com a pedra acordada, o cume chama o dragão pela tecla: o primeiro é o Rubro, os outros são da linhagem
   const c = summit();
-  if (s.dragons > 0 && canFightDragon(s.story) && near(c.x, c.z, 4)) {
-    return { kind: "brazier", label: "acender a cinza: chamar o próximo da linhagem" };
+  if (canFightDragon(s.story) && near(c.x, c.z, SUMMIT_REACH)) {
+    return { kind: "brazier", label: s.dragons === 0 ? "acordar o Dragão Rubro" : "acender a cinza: chamar o próximo da linhagem" };
   }
   return null;
 }
@@ -357,15 +417,42 @@ function teleport(s: Overworld, zone: Zone, x: number, y: number, z: number, yaw
   s.events.push({ type: "zone", zone });
 }
 
-/** Sorteia o que um baú ou achado rende. */
-function stash(s: Overworld, rich: number): void {
+/** Ouro de um baú, de achado ou de cripta: 6 a 18 moedas (`r` é o sorteio em [0, 1)). */
+export const chestGold = (r: number): number => Math.round(6 + r * 12);
+
+/** Virotes de um baú (só sai se a aljava comporta tudo). */
+export const CHEST_BOLTS = 10;
+
+/**
+ * O baú da cripta: ouro, mais um item sorteado ENTRE OS QUE CABEM (poção se a bolsa tem lugar, dez
+ * virotes se a aljava comporta, minério enquanto Bram ainda quer). Se nada cabe, é mais ouro.
+ */
+function stash(s: Overworld): void {
   let r: number;
   [r, s.rng] = rand(s.rng);
-  giveGold(s, Math.round((12 + r * 24) * rich));
+  giveGold(s, chestGold(r));
+  const story = s.story;
+  const options: { w: number; item: ItemId; n: number }[] = [];
+  if (story.items.pocao < story.maxFlasks) options.push({ w: 0.4, item: "pocao", n: 1 });
+  if (story.maxBolts - story.items.virote >= CHEST_BOLTS) options.push({ w: 0.4, item: "virote", n: CHEST_BOLTS });
+  if (needsOre(story)) options.push({ w: 0.2, item: "minerio", n: 1 });
   [r, s.rng] = rand(s.rng);
-  if (r < 0.4) give(s, "pocao", 1);
-  else if (r < 0.8) give(s, "virote", 10);
-  else give(s, "minerio", 1);
+  if (options.length === 0) {
+    giveGold(s, chestGold(r));
+    return;
+  }
+  let pick = r * options.reduce((sum, o) => sum + o.w, 0);
+  const chosen = options.find((o) => (pick -= o.w) < 0) ?? options[options.length - 1];
+  give(s, chosen.item, chosen.n);
+}
+
+/** O achado: o ouro do baú (menor que o da cripta) e o prêmio do tipo de achado. */
+function rewardFind(s: Overworld, find: Find): void {
+  let r: number;
+  [r, s.rng] = rand(s.rng);
+  giveGold(s, chestGold(r));
+  pushStory(s, findReward(s.story, s.stats, find, s.found));
+  s.player.maxStamina = s.stats.maxStamina;
 }
 
 /**
@@ -397,13 +484,19 @@ export function interact(s: Overworld): number | null {
     }
     case "chest":
       s.opened.push(pr.id);
-      stash(s, 1.2);
+      stash(s);
       return null;
     case "find":
       s.found.push(pr.find.id);
-      stash(s, 1);
+      rewardFind(s, pr.find);
       s.events.push({ type: "found", find: pr.find });
       return null;
+    case "shrine": {
+      const missing = s.story.maxFlasks - s.story.items.pocao;
+      if (missing > 0) give(s, "pocao", missing);
+      s.events.push({ type: "toast", text: "a água do santuário é fria e amarga. Os frascos se enchem." });
+      return null;
+    }
     case "sack":
       if (s.sack) giveGold(s, s.sack.gold);
       s.sack = null;
@@ -432,25 +525,49 @@ export function interact(s: Overworld): number | null {
   }
 }
 
-/** A carta de Ilse sai do lago; no caminho da torre, alguém espera. */
+/** Quem espera na tocaia: tipo e ponto (o terceiro do trio é o arqueiro). */
+export type Ambusher = { kind: "bandido" | "arqueiro"; x: number; z: number };
+
+/** Põe um bandido de emboscada no mundo: origem -1 (não renasce, e `saveGame` o guarda à parte). */
+function spawnAmbusher(s: Overworld, a: Ambusher): void {
+  const actor = spawn(s.combat, a.kind, "mundo", a.x, a.z, groundAt(a.x, a.z));
+  s.origin[actor.id] = -1;
+}
+
+/** Quem da emboscada ainda está de pé. */
+function ambushers(s: Overworld): Ambusher[] {
+  return s.combat.actors.flatMap((a): Ambusher[] =>
+    s.origin[a.id] === -1 && a.zone === "mundo" && a.state !== "dead" && (a.kind === "bandido" || a.kind === "arqueiro")
+      ? [{ kind: a.kind, x: a.home.x, z: a.home.z }]
+      : [],
+  );
+}
+
+/**
+ * A carta de Ilse sai do lago; no caminho da torre, alguém espera: dois bandidos e um arqueiro.
+ * Se Hakon avisou antes (flag `hakonAvisou`), um dos bandidos saiu pra ver a fumaça e sobram dois.
+ */
 function ambush(s: Overworld): void {
   if (s.story.flags.emboscada) return;
   s.story.flags.emboscada = true;
   const a = place("lago");
   const b = place("torre");
   const mid = { x: a.x + (b.x - a.x) * 0.62, z: a.z + (b.z - a.z) * 0.62 };
-  const kinds: ActorKind[] = ["bandido", "bandido", "arqueiro"];
-  kinds.forEach((kind, i) => {
-    const spot = freeSpot(mid.x + (i - 1) * 5, mid.z + (i % 2) * 6);
-    const actor = spawn(s.combat, kind, "mundo", spot.x, spot.z, groundAt(spot.x, spot.z));
-    s.origin[actor.id] = -1; // de emboscada: não renasce
-  });
+  const plan: { kind: Ambusher["kind"]; slot: number }[] = [
+    { kind: "bandido", slot: 0 },
+    ...(s.story.flags.hakonAvisou ? [] : [{ kind: "bandido" as const, slot: 1 }]),
+    { kind: "arqueiro", slot: 2 },
+  ];
+  for (const { kind, slot } of plan) {
+    const spot = freeSpot(mid.x + (slot - 1) * 5, mid.z + (slot % 2) * 6);
+    spawnAmbusher(s, { kind, x: spot.x, z: spot.z });
+  }
 }
 
 /** Escolhe a opção `i` da conversa aberta. */
 export function chooseDialogue(s: Overworld, i: number): void {
   if (!s.talk) return;
-  const r = chooseTalk(s.story, s.talk, i);
+  const r = chooseTalk(s.story, s.talk, i, { found: s.found });
   s.talk = r.talk;
   pushStory(s, r.events);
   if (s.story.items.carta > 0) ambush(s);
@@ -465,8 +582,9 @@ export function choosePerk(s: Overworld, i: number): boolean {
   p.maxHp = s.stats.maxHp;
   p.maxStamina = s.stats.maxStamina;
   p.hp = p.maxHp;
-  // no mundo aberto o frasco é a poção da bolsa: a vantagem rende duas poções na hora
-  if (up.id === "flask") give(s, "pocao", 2);
+  // no mundo aberto o frasco é a poção da bolsa: a vantagem sobe o teto da bolsa de vez (e o frasco novo já vem cheio)
+  s.story.maxFlasks = s.stats.maxFlasks;
+  if (up.id === "flask") give(s, "pocao", 1);
   s.story.pendingPerks -= 1;
   s.perkOffers = [];
   s.events.push({ type: "toast", text: `vantagem: ${up.name.toLowerCase()}` });
@@ -548,7 +666,7 @@ function onCombat(s: Overworld, e: CombatEvent): void {
   if (a && origin >= 0) s.fallen.push({ origin, kind: a.kind, x: a.home.x, z: a.home.z, t: s.time });
 }
 
-/** Lobo e bandido de estrada voltam dias depois, se o besteiro não está por perto. */
+/** Lobo e bandido de estrada (`respawnsAt`) voltam dias depois, se o besteiro não está por perto. */
 function repopulate(s: Overworld): void {
   if (s.fallen.length === 0) return;
   const due = s.time - RESPAWN_DAYS * DAY_SECONDS;
@@ -556,7 +674,7 @@ function repopulate(s: Overworld): void {
   let changed = false;
   const keep: Fallen[] = [];
   for (const f of s.fallen) {
-    if (f.t > due || !RESPAWNS.includes(f.kind) || Math.hypot(f.x - p.x, f.z - p.z) < 140) {
+    if (f.t > due || !respawnsAt(f.kind, f.x, f.z) || Math.hypot(f.x - p.x, f.z - p.z) < 140) {
       keep.push(f);
       continue;
     }
@@ -628,12 +746,20 @@ export function stepOverworld(s: Overworld, input: Input, dt: number): void {
     }
     s.at = at;
 
-    // no cume, com a pedra acordada, o Dragão Rubro desce (os seguintes só vêm chamados)
-    const c = summit();
-    if (s.dragons === 0 && canFightDragon(s.story) && !s.dead && Math.hypot(p.pos.x - c.x, p.pos.z - c.z) < DUEL_TRIGGER) beginDuel(s);
     repopulate(s);
   }
   s.prompt = findPrompt(s);
+}
+
+/**
+ * Os `?` do mapa: achados de que o besteiro ouviu falar e ainda não revirou, com a posição
+ * arredondada pra uma grade de `HINT_GRID` m (centro da célula): "por aqui", nunca o ponto exato.
+ */
+export function hintedFinds(s: Pick<Overworld, "story" | "found">): { id: number; x: number; z: number }[] {
+  const snap = (v: number): number => (Math.floor(v / HINT_GRID) + 0.5) * HINT_GRID;
+  return finds()
+    .filter((f) => s.story.heardHints.includes(f.id) && !s.found.includes(f.id))
+    .map((f) => ({ id: f.id, x: snap(f.x), z: snap(f.z) }));
 }
 
 /** Tem inimigo acordado por perto? (a escolha de vantagem espera a briga acabar) */
@@ -660,6 +786,8 @@ const SaveSchema = z.object({
   found: z.array(z.number().int()),
   fallen: z.array(z.object({ origin: z.number().int(), t: z.number() })),
   sack: z.object({ x: z.number().finite(), z: z.number().finite(), gold: z.number().int().min(0) }).nullable(),
+  // campo novo (saves antigos não têm): quem da emboscada ainda está de pé
+  ambush: z.array(z.object({ kind: z.enum(["bandido", "arqueiro"]), x: z.number().finite(), z: z.number().finite() })).default([]),
   stats: z.object({
     boltDamage: z.number().positive(),
     reload: z.number().positive(),
@@ -673,31 +801,41 @@ const SaveSchema = z.object({
 
 /**
  * O que vale guardar. Dentro da cripta ou no duelo, guarda a porta: carregar nunca te solta no meio
- * da briga. Guarda também quem já caiu, pra carregar não repovoar o vale.
+ * da briga. Guarda também quem já caiu, pra carregar não repovoar o vale, e quem da emboscada
+ * ainda está de pé, pra carregar não desarmar a tocaia.
+ *
+ * Salvar não escapa da morte: quem está morto (tela de morte) ou no meio de um duelo ainda não
+ * vencido é salvo como quem perdeu: ouro com a taxa da morte, saco onde cairia, acordando no
+ * santuário com a vida cheia. Recarregar dá exatamente o que `respawn` daria, nem mais nem menos.
  */
 export function saveGame(s: Overworld): string {
   const door = barrowDoor();
   const c = summit();
-  const pos =
-    s.zone === "mundo"
+  const lost = s.dead || (s.zone === "duelo" && s.duelOverT < 0);
+  const d = lost ? deathOutcome(s) : null;
+  const pos = d
+    ? d.home
+    : s.zone === "mundo"
       ? { x: s.player.pos.x, z: s.player.pos.z }
       : s.zone === "cripta"
         ? { x: door.x, z: door.z }
         : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
+  const story = d ? { ...s.story, gold: s.story.gold - d.lost } : s.story;
   return JSON.stringify({
     v: 2,
-    story: saveStory(s.story),
+    story: saveStory(story),
     pos,
     yaw: s.player.yaw,
     time: s.time,
     hours: s.hours,
-    hp: Math.max(1, s.player.hp),
+    hp: d ? s.player.maxHp : Math.max(1, s.player.hp),
     dragons: s.dragons,
     discovered: s.discovered,
     opened: s.opened,
     found: s.found,
     fallen: s.fallen.map((f) => ({ origin: f.origin, t: f.t })),
-    sack: s.sack,
+    sack: d ? d.sack : s.sack,
+    ambush: ambushers(s),
     stats: s.stats,
   });
 }
@@ -719,6 +857,8 @@ export function loadGame(json: string): Overworld | null {
   const s = createOverworld();
   s.story = story;
   s.stats = r.data.stats;
+  // a bolsa de poções acompanha os frascos das vantagens (save de antes da bolsa não a guardava)
+  story.maxFlasks = Math.max(story.maxFlasks, s.stats.maxFlasks);
   s.time = r.data.time;
   s.hours = r.data.hours % 24;
   s.dragons = r.data.dragons;
@@ -744,5 +884,7 @@ export function loadGame(json: string): Overworld | null {
     if (t !== undefined) s.fallen.push({ origin: a.id, kind: a.kind, x: a.home.x, z: a.home.z, t });
   }
   s.combat.actors = s.combat.actors.filter((a) => !gone.has(a.id));
+  // a tocaia da carta: quem ainda estava de pé volta pro mesmo lugar
+  for (const a of r.data.ambush) spawnAmbusher(s, a);
   return s;
 }

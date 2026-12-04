@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FIGURE_GEO_MATERIAL } from "./obra";
 
 /**
  * Gente e bichos do mundo aberto. Cada figura é uma hierarquia pequena de juntas (grupos) com uma malha por peça
@@ -418,7 +419,8 @@ const HUMANS: Record<Exclude<ActorLook, "lobo">, HumanSpec> = {
   ancia: {
     height: 1.55,
     scale: [0.95, 0.9, 0.95],
-    body: B({ shirt: WOOL, arm: WOOL, fore: WOOL, pants: WOOL, w: 0.46, waist: 0.36 }),
+    // manto claro: a anciã precisa se destacar das casas escuras atrás dela
+    body: B({ shirt: 0.66, arm: 0.66, fore: 0.6, pants: WOOL, w: 0.46, waist: 0.36 }),
     rig: {
       ...RIG,
       lean: 0.34,
@@ -434,9 +436,9 @@ const HUMANS: Record<Exclude<ActorLook, "lobo">, HumanSpec> = {
     },
     extra: {
       torso: (s) => {
-        s.box([0, 0.46, 0.1], [0.34, 0.2, 0.2], WOOL); // corcunda
-        s.box([0, 0.57, 0], [0.3, 0.1, 0.28], 0.85); // cachecol
-        s.box([-0.12, 0.38, -0.14], [0.07, 0.3, 0.03], 0.85);
+        s.box([0, 0.46, 0.1], [0.34, 0.2, 0.2], 0.66); // corcunda
+        s.box([0, 0.57, 0], [0.3, 0.1, 0.28], 0.2); // cachecol escuro sobre o manto claro
+        s.box([-0.12, 0.38, -0.14], [0.07, 0.3, 0.03], 0.2);
       },
       pelvis: (s) => {
         s.cyl([0, -0.36, 0], 0.74, 0.62, 0.44, 0.34, 0.92, 0.28);
@@ -1468,6 +1470,8 @@ export class ActorModel {
       m.castShadow = !md.glow;
       m.receiveShadow = !md.glow;
       m.userData.held = md.held;
+      // marca de figura no passe de geometria: o filtro abre um aro de papel em volta dela
+      m.userData.geoMaterial = FIGURE_GEO_MATERIAL;
       all[md.joint].add(m);
     }
     this.joints = all;

@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { place } from "../../lib/world/layout";
 import { world } from "../../lib/world/world";
 import { PROP_FAR_KINDS } from "../props";
-import { FAR_ENTER, FAR_EXIT, groupProps, PROP_CHUNK, PropField, PROP_RANGE, wantsFar } from "./propField";
+import { FAR_ENTER, FAR_EXIT, groupProps, PROP_CHUNK, PROP_FAR_CELL, PropField, PROP_RANGE, wantsFar } from "./propField";
 
 describe("groupProps", () => {
   const w = world();
@@ -25,6 +25,23 @@ describe("groupProps", () => {
     expect(total).toBe(w.props.length);
     expect(seen.size).toBe(w.props.length);
   }, 30_000); // o mundo tem centenas de milhares de props: com a máquina carregada passa dos 5 s padrão
+
+  it("os tipos com versão distante se dividem em células de 32 m; os outros ficam no pedaço", () => {
+    let far = 0;
+    for (const g of groups) {
+      const side = PROP_FAR_KINDS.has(g.kind) ? PROP_FAR_CELL : PROP_CHUNK;
+      expect(g.maxX - g.minX).toBeLessThan(side);
+      expect(g.maxZ - g.minZ).toBeLessThan(side);
+      if (PROP_FAR_KINDS.has(g.kind)) {
+        far++;
+        // a célula cabe inteira dentro do pedaço que a indexa
+        expect(Math.floor(g.minX / PROP_CHUNK)).toBe(g.cx);
+        expect(Math.floor(g.maxX / PROP_CHUNK)).toBe(g.cx);
+      }
+    }
+    expect(far).toBeGreaterThan(0);
+    expect(PROP_CHUNK % PROP_FAR_CELL).toBe(0);
+  }, 30_000);
 });
 
 describe("PropField", () => {
@@ -178,6 +195,23 @@ describe("PropField: nível distante", () => {
     });
     f.update(vau.x + 3000, vau.z, 2);
     for (const { near, far } of ps) expect(near.visible || far.visible).toBe(false);
+  });
+
+  it("uma floresta larga troca de modelo por célula: o canto perto fica cheio e o longe fica simples, no mesmo pedaço", () => {
+    const props = [];
+    for (let x = 4; x < 120; x += 16) props.push({ kind: "pine", x, y: 0, z: 0, rot: 0, s: 1 } as const);
+    const f = new PropField({ props });
+    f.update(-100, 0, 0); // o jogador 100 m antes do pedaço: a ponta dele está perto, o resto passa de FAR_ENTER
+    const meshes = f.group.children as THREE.InstancedMesh[];
+    const tris = (m: THREE.InstancedMesh): number => m.geometry.getAttribute("position").count / 3;
+    const shown = meshes.filter((m) => m.visible);
+    const nearX = (m: THREE.InstancedMesh): number => (m.boundingSphere?.center.x ?? 0);
+    const full = shown.filter((m) => tris(m) > 40);
+    const simple = shown.filter((m) => tris(m) <= 40);
+    expect(full.length).toBeGreaterThan(0);
+    expect(simple.length).toBeGreaterThan(0);
+    // todo o cheio está mais perto que todo o simples
+    expect(Math.max(...full.map(nearX))).toBeLessThan(Math.min(...simple.map(nearX)));
   });
 
   it("um pinheiro isolado: cheio perto, simples longe, com histerese ao andar", () => {

@@ -40,6 +40,16 @@ function run(s: Overworld, n: number, input: Partial<Input> = {}): WorldEvent[] 
   return out;
 }
 
+/** Leva o besteiro ao centro do cume e acorda o dragão pela tecla. */
+function startFirstDuel(s: Overworld): void {
+  const c = summit();
+  put(s, c.x + 1, c.z + 1);
+  run(s, 2);
+  if (s.prompt?.kind !== "brazier") throw new Error("sem prompt do cume");
+  interact(s);
+  run(s, 2);
+}
+
 function put(s: Overworld, x: number, z: number): void {
   s.player.pos = { x, y: groundAt(x, z), z };
   s.player.vel = { x: 0, y: 0, z: 0 };
@@ -322,16 +332,27 @@ describe("mundo aberto: a cripta e o dragão", () => {
     expect(s.zone).toBe("mundo");
   });
 
-  it("com a pedra acordada o dragão desce no cume; vencê-lo fecha a etapa e abre o próximo da linhagem", () => {
+  it("com a pedra acordada o Dragão Rubro só desce quando o besteiro o acorda no cume (E); vencê-lo fecha a etapa e abre o próximo", () => {
     const s = createOverworld();
     calm(s);
     const c = summit();
-    put(s, c.x + DUEL_TRIGGER - 4, c.z);
+    put(s, c.x + 1, c.z + 1);
     run(s, 2);
-    expect(s.zone).toBe("mundo"); // sem a pedra acordada, nada acontece
+    expect(s.zone).toBe("mundo");
+    expect(s.prompt).toBeNull(); // sem a pedra acordada, nem prompt
     s.story.quests.linhagem.stage = 4;
-    const ev = run(s, 2);
-    expect(ev.some((e) => e.type === "duelStart")).toBe(true);
+    // a 4 m da borda do raio antigo (30 m do centro) o dragão não vem sozinho
+    put(s, c.x + DUEL_TRIGGER - 4, c.z);
+    run(s, 240);
+    expect(s.zone).toBe("mundo");
+    expect(s.duel).toBeNull();
+    // no centro, o prompt chama o Rubro; só com a tecla ele desce
+    put(s, c.x + 1, c.z + 1);
+    run(s, 2);
+    expect(s.prompt?.kind).toBe("brazier");
+    expect(s.prompt?.label).toContain("Dragão Rubro");
+    expect(s.zone).toBe("mundo");
+    interact(s);
     expect(s.zone).toBe("duelo");
     if (!s.duel) throw new Error("sem duelo");
     expect(s.duel.round).toBe(1);
@@ -345,11 +366,12 @@ describe("mundo aberto: a cripta e o dragão", () => {
     expect(s.zone).toBe("mundo");
     expect(s.duel).toBeNull();
 
-    // o próximo só vem chamado, no centro do cume
+    // o próximo vem chamado do mesmo jeito, com outro rótulo
     put(s, c.x + 1, c.z + 1);
     run(s, 2);
     expect(s.zone).toBe("mundo");
     expect(s.prompt?.kind).toBe("brazier");
+    expect(s.prompt?.label).toContain("próximo");
     interact(s);
     expect(s.duel?.round).toBe(2);
   });
@@ -360,8 +382,7 @@ describe("mundo aberto: a cripta e o dragão", () => {
     s.story.gold = 40;
     s.story.quests.linhagem.stage = 4;
     const c = summit();
-    put(s, c.x + DUEL_TRIGGER - 4, c.z);
-    run(s, 2);
+    startFirstDuel(s);
     if (!s.duel) throw new Error("sem duelo");
     hurtPlayer(s.duel, 1e9);
     run(s, 2);

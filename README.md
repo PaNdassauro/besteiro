@@ -22,10 +22,16 @@
                     /_/\_\ /_/\_\      /_/\_\        >>--->
 ```
 
-Action RPG em **ASCII 3D**, em primeira pessoa: um besteiro, uma besta e uma linhagem de dragões.
+RPG de **mundo aberto em ASCII de 1 bit**, em primeira pessoa: um besteiro, uma besta e uma linhagem de dragões.
 
-O mundo é 3D de verdade (three.js). Um filtro de pós-processamento troca cada célula da tela por um dos
-95 caracteres ASCII imprimíveis, escolhido pela tinta real do glifo, com traços (`| / - \`) nas silhuetas.
+Você chega pela Estrada do Sul às **Terras de Brumafria**, um vale nórdico de 640 × 640 m: uma vila, um forte
+tomado por bandidos, um túmulo com mortos de pé, uma mina, uma torre de vigia, um círculo de pedras, um lago e,
+no alto, o Pico da Cinza. Onze personagens com fala própria, cinco missões (três com escolha e consequência), 21 achados fora da
+estrada, dia e noite, e um dragão no cume.
+
+O mundo é 3D de verdade (three.js). Um filtro de pós-processamento desenha tudo em duas cores (tinta e papel)
+mais uma cor de acento, com um glifo ASCII por célula: traço onde há contorno, pontilhado onde há meio-tom.
+De dia o céu é papel; de noite, tinta.
 
 ## Jogar
 
@@ -39,15 +45,20 @@ npm run dev     # http://localhost:5190
 | WASD / mouse | andar / olhar |
 | clique / botão direito | atirar / mirar |
 | espaço / shift | pular / esquivar |
-| Q | frasco de cura |
-| 1 2 3 | escolher melhoria depois da vitória |
-| `-` `=` / E / M | tamanho do glifo / contorno / som |
+| E | falar, abrir, pegar |
+| Q | beber poção |
+| T | esperar uma hora |
+| J / I / M | diário (N: anotações) / bolsa / mapa |
+| P / `-` `=` / U | paleta / tamanho da letra / som |
 
-- A cabeça leva dano crítico. Pule a onda de choque e o chão em chamas.
-- Esquive **na hora** do golpe: o tempo desacelera e o próximo virote sai dobrado.
-- Cada dragão abatido rende uma melhoria e traz um dragão mais forte, de outra linhagem.
+- Na bússola do topo: `!` é o seu objetivo, `?` um lugar novo por perto, `o` um lugar já visitado.
+- Virote que acerta volta ao saquear o corpo; o que erra fica no chão por alguns segundos.
+- Esquive **na hora** do golpe (os primeiros 0,12 s da esquiva): o tempo desacelera e o próximo virote sai dobrado.
+- Morrer deixa um quarto do ouro num saco onde você caiu. Morrer de novo antes de buscar perde o saco.
+- Pergunte às pessoas o que há por ali: cada pista vira um `*` no mapa.
+- O jogo salva sozinho (localStorage). `Delete` na tela de abertura apaga e recomeça.
 
-`?demo` deixa um bot jogar sozinho; `?demo&zoo` orbita o dragão de perto.
+`?arena` abre a luta de chefe original, sozinha (`?arena&demo` deixa um bot jogar).
 
 ## Desenvolver
 
@@ -57,5 +68,6 @@ npm test
 npm run build
 ```
 
-A simulação inteira mora em `src/lib` (pura, com passo fixo e semente, coberta por testes); `src/render`
-só desenha. Detalhes em [CLAUDE.md](CLAUDE.md).
+As regras moram em `src/lib` (puras, com passo fixo e semente, cobertas por testes); `src/render` só desenha.
+A cada grande entrega, cinco personas criticam o jogo (`tasks/personas.md`); as críticas e o que foi feito com
+cada uma estão em `tasks/criticas.md`. Detalhes em [CLAUDE.md](CLAUDE.md).

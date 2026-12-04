@@ -7,15 +7,19 @@
  * as missões que dependem de item olham o inventário, não o evento.
  */
 import { z } from "zod";
+import { T } from "../tuning";
 import { rand } from "../vec";
+import { finds } from "../world/finds";
 import { place, type PlaceId } from "../world/layout";
 import { allSites, type Site } from "../world/sites";
 import { world } from "../world/world";
+import { ACTOR, type ActorKind } from "./actors";
+import { NOTES } from "./lore";
 
 // ---------------------------------------------------------------------------------------------
 // itens
 
-export type ItemId = "virote" | "pocao" | "pele" | "minerio" | "selo" | "carta" | "pedraBrasa";
+export type ItemId = "virote" | "pocao" | "pele" | "minerio" | "selo" | "carta" | "pedraBrasa" | "moeda";
 
 export const ITEMS: Record<ItemId, { name: string; desc: string }> = {
   virote: { name: "Virote", desc: "Munição da besta. A aljava só leva o que cabe." },
@@ -25,6 +29,7 @@ export const ITEMS: Record<ItemId, { name: string; desc: string }> = {
   selo: { name: "Selo da guilda", desc: "Prova de que a conta da taverna está em dia. Com os bandidos, não estava." },
   carta: { name: "Carta de Ilse", desc: "Dobrada três vezes, lacrada com cera de peixe. Para Hakon, na torre." },
   pedraBrasa: { name: "Pedra de Brasa", desc: "Morna ao toque, mesmo no frio. Odila diz que ela escolhe a mão." },
+  moeda: { name: "Moeda antiga", desc: "Cunhada antes da guarnição. Sága e Dago pagam por ela." },
 };
 
 const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
@@ -49,12 +54,18 @@ export type Story = {
   level: number;
   /** Níveis ganhos que ainda não viraram vantagem. */
   pendingPerks: number;
+  /** Quantas poções cabem na bolsa (começa em 3; o frasco extra sobe). */
+  maxFlasks: number;
+  /** Achados (ids de `finds()`) de que o besteiro ouviu falar: o mapa desenha um `?` aproximado. */
+  heardHints: number[];
+  /** Notas lidas (ids de `lore.ts`), na ordem em que foram lidas. */
+  notes: string[];
 };
 
 export function createStory(): Story {
   return {
     gold: 10,
-    items: { virote: 30, pocao: 2, pele: 0, minerio: 0, selo: 0, carta: 0, pedraBrasa: 0 },
+    items: { virote: 30, pocao: 2, pele: 0, minerio: 0, selo: 0, carta: 0, pedraBrasa: 0, moeda: 0 },
     maxBolts: 40,
     boltBonus: 0,
     quests: {
@@ -68,6 +79,9 @@ export function createStory(): Story {
     xp: 0,
     level: 1,
     pendingPerks: 0,
+    maxFlasks: T.flasks,
+    heardHints: [],
+    notes: [],
   };
 }
 
@@ -79,10 +93,17 @@ export type StoryEvent =
   | { type: "level"; level: number }
   | { type: "toast"; text: string };
 
-/** Põe ou tira item, sem passar da aljava nem ficar abaixo de zero. */
+/** Quanto cabe de cada item: virote na aljava, poção na bolsa; o resto não tem teto. */
+export function capOf(story: Story, item: ItemId): number {
+  if (item === "virote") return story.maxBolts;
+  if (item === "pocao") return story.maxFlasks;
+  return Infinity;
+}
+
+/** Põe ou tira item, sem passar do teto (aljava, bolsa de poções) nem ficar abaixo de zero. */
 export function addItem(story: Story, item: ItemId, n: number): void {
   const next = Math.max(0, story.items[item] + Math.trunc(n));
-  story.items[item] = item === "virote" ? Math.min(next, story.maxBolts) : next;
+  story.items[item] = Math.min(next, capOf(story, item));
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -101,7 +122,8 @@ export function xpForLevel(level: number): number {
   return total;
 }
 
-const KILL_XP: Record<string, number> = { lobo: 12, bandido: 20, arqueiro: 22, chefe: 80, morto: 28, guardiao: 120 };
+/** Experiência de um abate: uma fonte só, `ACTOR[kind].xp`. Tipo desconhecido não rende nada. */
+const killXp = (kind: string): number => (Object.prototype.hasOwnProperty.call(ACTOR, kind) ? ACTOR[kind as ActorKind].xp : 0);
 const QUEST_XP: Record<QuestId, number> = { linhagem: 250, peles: 100, selo: 150, besta: 100, carta: 80 };
 
 function gainXp(s: Story, ev: StoryEvent[], n: number): void {
@@ -115,14 +137,14 @@ function gainXp(s: Story, ev: StoryEvent[], n: number): void {
   }
 }
 
-function grantGold(s: Story, ev: StoryEvent[], n: number): void {
+export function grantGold(s: Story, ev: StoryEvent[], n: number): void {
   const real = Math.max(n, -s.gold);
   if (real === 0) return;
   s.gold += real;
   ev.push({ type: "gold", n: real });
 }
 
-function grantItem(s: Story, ev: StoryEvent[], item: ItemId, n: number): void {
+export function grantItem(s: Story, ev: StoryEvent[], item: ItemId, n: number): void {
   const before = s.items[item];
   addItem(s, item, n);
   const delta = s.items[item] - before;
@@ -132,7 +154,7 @@ function grantItem(s: Story, ev: StoryEvent[], item: ItemId, n: number): void {
 // ---------------------------------------------------------------------------------------------
 // gente: onde cada um mora
 
-export type NpcId = "odila" | "bram" | "saga" | "torvo" | "ilse" | "hakon" | "dago" | "aldea" | "aldeao" | "guarda";
+export type NpcId = "odila" | "bram" | "saga" | "torvo" | "ilse" | "hakon" | "dago" | "ermitao" | "aldea" | "aldeao" | "guarda";
 export type NpcLook = "ancia" | "ferreiro" | "taverneira" | "cacador" | "pescadora" | "vigia" | "mineiro" | "aldea" | "aldeao" | "guarda";
 export type NpcDef = { id: NpcId; name: string; title: string; look: NpcLook; x: number; z: number; yaw: number };
 
@@ -144,12 +166,13 @@ const NPC_INFO: Record<NpcId, { name: string; title: string; look: NpcLook }> = 
   ilse: { name: "Ilse", title: "a pescadora", look: "pescadora" },
   hakon: { name: "Hakon", title: "o vigia", look: "vigia" },
   dago: { name: "Dago", title: "o mineiro", look: "mineiro" },
+  ermitao: { name: "Ermitão", title: "o mudo", look: "cacador" },
   aldea: { name: "Aldeã", title: "moradora", look: "aldea" },
   aldeao: { name: "Aldeão", title: "morador", look: "aldeao" },
   guarda: { name: "Guarda", title: "do portão", look: "guarda" },
 };
 
-const NPC_ORDER: readonly NpcId[] = ["odila", "bram", "saga", "torvo", "ilse", "hakon", "dago", "aldea", "aldeao", "guarda"];
+const NPC_ORDER: readonly NpcId[] = ["odila", "bram", "saga", "torvo", "ilse", "hakon", "dago", "ermitao", "aldea", "aldeao", "guarda"];
 
 /** Giro que olha na direção (dx, dz): yaw 0 olha pra -z e cresce virando à esquerda. */
 const yawToward = (dx: number, dz: number): number => Math.atan2(-dx, -dz);
@@ -158,6 +181,13 @@ function siteOf(kind: Site["kind"], at: PlaceId, pick?: (a: Site, b: Site) => nu
   const list = allSites().filter((s) => s.kind === kind && s.place === at);
   if (list.length === 0) throw new Error(`sem ${kind} em ${at}`);
   return pick ? [...list].sort(pick)[0] : list[0];
+}
+
+/** A cabana de um achado de ermitão. */
+function findHut(findId: number): Site {
+  const hut = allSites().find((s) => s.kind === "hut" && s.find === findId);
+  if (!hut) throw new Error(`sem cabana no achado ${findId}`);
+  return hut;
 }
 
 /** Ponto na frente da construção (a frente local +z), a meia profundidade mais 1,6 m. */
@@ -212,6 +242,8 @@ export function npcs(): NpcDef[] {
     ilse: out(siteOf("house", "lago"), 3),
     hakon: out(siteOf("tower", "torre")),
     dago: out(siteOf("mineEntrance", "mina")),
+    // a cabana do Ermitão Mudo (achado 5) é uma construção de achado: sem `place`
+    ermitao: out(findHut(5)),
     aldea: beside(siteOf("well", "vau")),
     aldeao: beside(
       allSites()
@@ -256,8 +288,25 @@ const PELES_QUIVER_BONUS = 20;
 const BOLT_BONUS_STEP = 4;
 const BESTA_MAX = 3;
 const BESTA_ORE = 3;
+/** Preço em ouro de cada rodada de reforço da besta (o minério vem à parte). */
+export const BESTA_PRICES: readonly number[] = [60, 120, 200];
 const bestaDone = (s: Story): number => Math.min(BESTA_MAX, Math.round(s.boltBonus / BOLT_BONUS_STEP));
-const bestaPrice = (s: Story): number => 40 + 20 * bestaDone(s);
+const bestaPrice = (s: Story): number => BESTA_PRICES[Math.min(BESTA_PRICES.length - 1, bestaDone(s))];
+/** Precisa de mais minério? (baú e loja só dão enquanto a besta ainda aceita reforço) */
+export const needsOre = (s: Story): boolean => bestaDone(s) < BESTA_MAX && s.items.minerio < BESTA_MAX * BESTA_ORE;
+
+/** Ouro que cada missão paga (a soma sai daqui, pro teste de economia). */
+export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 150, peles: 45, carta: 40, cartalida: 15 } as const;
+/** Poção na loja de Sága: o preço base, o de quem devolveu o selo a ela e o de quem o vendeu pra outro. */
+export const POTION_PRICE = 25;
+export const POTION_PRICE_FRIEND = 20;
+export const POTION_PRICE_ANGRY = 35;
+/** Quanto a loja paga por uma moeda antiga. */
+export const COIN_VALUE = 20;
+
+/** Sága faz preço de amiga a quem devolveu o selo; encarece pra quem o vendeu ao Dago. */
+export const potionPrice = (s: Story): number =>
+  s.flags.seloVendido ? POTION_PRICE_ANGRY : s.quests.selo.done ? POTION_PRICE_FRIEND : POTION_PRICE;
 
 type Goal = { text: string; target: { x: number; z: number } | null };
 
@@ -287,7 +336,7 @@ function goalOf(s: Story, id: QuestId): Goal {
         : { text: `Cace lobos nas matas: ${n}/${PELES_NEEDED} peles.`, target: null };
     }
     case "selo":
-      if (q.done) return { text: "O selo voltou pra Sága.", target: null };
+      if (q.done) return { text: q.stage >= 3 ? "O selo foi vendido ao Dago. Sága não perdoa e cobra mais caro." : "O selo voltou pra Sága.", target: null };
       return s.items.selo > 0
         ? { text: "Devolva o selo da guilda a Sága, na taverna.", target: npcAt("saga") }
         : { text: "Tome o selo do chefe dos bandidos, no Forte Quebrado.", target: placeAt("forte") };
@@ -393,7 +442,7 @@ export function notify(story: Story, h: Happening): StoryEvent[] {
   const main = story.quests.linhagem;
   switch (h.type) {
     case "kill":
-      gainXp(story, ev, KILL_XP[h.kind] ?? 0);
+      gainXp(story, ev, killXp(h.kind));
       break;
     case "pickup":
       if (h.item === "pedraBrasa" && !main.done && main.stage <= 2) setStage(story, ev, "linhagem", 3);
@@ -422,7 +471,11 @@ export function notify(story: Story, h: Happening): StoryEvent[] {
 // ---------------------------------------------------------------------------------------------
 // diálogo: uma tabela de nós, não um monte de if
 
-type Fx = (s: Story, ev: StoryEvent[]) => void;
+/** O que o mundo conta à conversa e a história sozinha não sabe. */
+export type TalkCtx = { /** achados (ids) já revirados */ found: readonly number[] };
+const NO_CTX: TalkCtx = { found: [] };
+
+type Fx = (s: Story, ev: StoryEvent[], ctx: TalkCtx) => void;
 type Cond = (s: Story) => boolean;
 
 export type TalkOption = {
@@ -432,8 +485,8 @@ export type TalkOption = {
   /** Se falso, aparece apagada e não faz nada. */
   can?: Cond;
   run?: Fx;
-  /** Id do nó seguinte, "@entry" (a abertura de agora) ou nada (fim da conversa). */
-  next?: string;
+  /** Id do nó seguinte, "@entry" (a abertura de agora) ou nada (fim da conversa). Em função: lida ANTES de `run`. */
+  next?: string | ((s: Story) => string);
 };
 export type TalkNode = { say: string | ((s: Story) => string); opts: TalkOption[] };
 export type TalkTree = { entry: (s: Story) => string; nodes: Record<string, TalkNode> };
@@ -443,22 +496,49 @@ const MAIS: TalkOption = { label: "conversar", next: "mais" };
 const voltar = (next = "mais"): TalkOption => ({ label: "[voltar]", next });
 const ENTRY = "@entry";
 
-/** Opção de loja: tira o ouro, põe o item, e diz por que está apagada. */
-function shop(o: { noun: string; item: ItemId; qty: number; price: number; next: string; full?: (s: Story) => string | null }): TalkOption {
-  const block = (s: Story): string | null => o.full?.(s) ?? (s.gold < o.price ? "falta ouro" : null);
+/** Opção de loja: tira o ouro, põe o item, e diz por que está apagada. O preço pode depender de quem compra. */
+function shop(o: {
+  noun: string;
+  item: ItemId;
+  qty: number;
+  price: number | ((s: Story) => number);
+  next: string;
+  full?: (s: Story) => string | null;
+}): TalkOption {
+  const priceOf = (s: Story): number => (typeof o.price === "function" ? o.price(s) : o.price);
+  const block = (s: Story): string | null => o.full?.(s) ?? (s.gold < priceOf(s) ? "falta ouro" : null);
   return {
     label: (s) => {
-      const base = `comprar ${o.noun} (${o.price} ouro)`;
+      const base = `comprar ${o.noun} (${priceOf(s)} ouro)`;
       const why = block(s);
       return why ? `${base} — ${why}` : base;
     },
     can: (s) => block(s) === null,
     run: (s, ev) => {
-      grantGold(s, ev, -o.price);
+      grantGold(s, ev, -priceOf(s));
       grantItem(s, ev, o.item, o.qty);
     },
     next: o.next,
   };
+}
+
+/** Opção de venda de uma moeda antiga: só aparece com moeda na bolsa. */
+const sellCoin = (next: string): TalkOption => ({
+  label: `vender uma moeda antiga (${COIN_VALUE} ouro)`,
+  show: (s) => s.items.moeda > 0,
+  run: (s, ev) => {
+    grantItem(s, ev, "moeda", -1);
+    grantGold(s, ev, COIN_VALUE);
+  },
+  next,
+});
+
+/** Dá `n` poções até onde a bolsa deixa; o que não couber vem em ouro, pelo preço base. */
+function grantPotions(s: Story, ev: StoryEvent[], n: number): void {
+  const room = Math.max(0, s.maxFlasks - s.items.pocao);
+  const got = Math.min(n, room);
+  if (got > 0) grantItem(s, ev, "pocao", got);
+  if (n > got) grantGold(s, ev, (n - got) * POTION_PRICE);
 }
 
 const lacks = (s: Story, price: number, ore: number): string | null => {
@@ -468,6 +548,85 @@ const lacks = (s: Story, price: number, ore: number): string | null => {
   return falta.length ? `falta ${falta.join(" e ")}` : null;
 };
 
+
+// ---------------------------------------------------------------------------------------------
+// pistas e notas
+
+/** Quem conta o quê: os 21 achados repartidos pela geografia (o mais perto de cada um), 3 pistas por cabeça. */
+export const NPC_HINTS: Readonly<Partial<Record<NpcId, readonly number[]>>> = {
+  odila: [1, 2, 3],
+  bram: [6, 8, 9],
+  saga: [13, 14, 15],
+  torvo: [11, 12, 16],
+  ilse: [17, 20, 21],
+  hakon: [7, 18, 19],
+  dago: [4, 5, 10],
+};
+
+/** Anota que o besteiro ouviu falar do achado. Devolve se era novidade. */
+export function hearHint(s: Story, id: number): boolean {
+  if (s.heardHints.includes(id) || !finds().some((f) => f.id === id)) return false;
+  s.heardHints.push(id);
+  return true;
+}
+
+/**
+ * O mapa do ermitão: anota as `n` pistas mais perto de `from` entre os achados que o besteiro ainda
+ * não revirou nem ouviu. Devolve os ids anotados.
+ */
+export function revealNearest(s: Story, found: readonly number[], from: { x: number; z: number }, n: number, excludeId = -1): number[] {
+  const near = finds()
+    .filter((f) => f.id !== excludeId && !found.includes(f.id) && !s.heardHints.includes(f.id))
+    .sort((a, b) => Math.hypot(a.x - from.x, a.z - from.z) - Math.hypot(b.x - from.x, b.z - from.z))
+    .slice(0, n);
+  for (const f of near) hearHint(s, f.id);
+  return near.map((f) => f.id);
+}
+
+/** Lê uma nota (página de diário, lápide, carta). Devolve se era nova. */
+export function addNote(s: Story, id: string): boolean {
+  if (!Object.prototype.hasOwnProperty.call(NOTES, id) || s.notes.includes(id)) return false;
+  s.notes.push(id);
+  return true;
+}
+
+/** Título de uma nota (vazio se não existe). */
+export const NOTES_TITLE = (id: string): string => (Object.prototype.hasOwnProperty.call(NOTES, id) ? NOTES[id].title : "");
+
+export type NoteEntry = { id: string; title: string; text: string };
+
+/** Seção "notas" do diário: o que o besteiro leu, na ordem em que leu. */
+export function journalNotes(story: Story): NoteEntry[] {
+  return story.notes.flatMap((id) => (Object.prototype.hasOwnProperty.call(NOTES, id) ? [{ id, ...NOTES[id] }] : []));
+}
+
+/**
+ * O ramo "o que há por aqui?" de quem conhece achados: cada visita conta a próxima pista que o
+ * besteiro ainda não ouviu (de qualquer fonte), e some quando acabaram.
+ */
+function hintBranch(npc: NpcId, intro: string): { option: TalkOption; nodes: Record<string, TalkNode> } {
+  const ids = NPC_HINTS[npc] ?? [];
+  const unheard = (s: Story): number => ids.findIndex((id) => !s.heardHints.includes(id));
+  const nodes: Record<string, TalkNode> = {};
+  ids.forEach((id, i) => {
+    const hint = finds().find((f) => f.id === id)?.hint ?? "";
+    nodes[`pista${i}`] = { say: `${intro} ${hint}`, opts: [voltar()] };
+  });
+  return {
+    option: {
+      label: "o que há por aqui?",
+      show: (s) => unheard(s) >= 0,
+      run: (s, ev) => {
+        const i = unheard(s);
+        if (i >= 0 && hearHint(s, ids[i])) ev.push({ type: "toast", text: "pista anotada: o mapa marca o rumo com um ?" });
+      },
+      next: (s) => `pista${Math.max(0, unheard(s))}`,
+    },
+    nodes,
+  };
+}
+
+const H_ODILA = hintBranch("odila", "Ouça, que eu só repito uma vez.");
 const ODILA: TalkTree = {
   entry: (s) => {
     const q = s.quests.linhagem;
@@ -487,7 +646,7 @@ const ODILA: TalkTree = {
   },
   nodes: {
     chegada: {
-      say: "Então é você, o besteiro da Estrada do Sul. Os dragões voltaram ao Pico da Cinza e a vila só tem lenha e teimosia. Antes da besta, preciso de uma Pedra de Brasa. Ela dorme no Túmulo de Ossofundo.",
+      say: "Então é você, o besteiro da Estrada do Sul. Os dragões voltaram ao Pico da Cinza, e um virote comum só faz cócegas na escama deles. A sua besta precisa da Pedra de Brasa pra ferir dragão de verdade. Ela dorme no Túmulo de Ossofundo.",
       opts: [
         { label: "Eu busco a pedra.", run: (s, ev) => setStage(s, ev, "linhagem", 2), next: "caminho" },
         { label: "Por que eu?", next: "porque" },
@@ -537,7 +696,7 @@ const ODILA: TalkTree = {
           label: "O Dragão Rubro está morto.",
           run: (s, ev) => {
             finishQuest(s, ev, "linhagem", 5);
-            grantGold(s, ev, 100);
+            grantGold(s, ev, QUEST_GOLD.linhagem);
           },
           next: "fim",
         },
@@ -559,9 +718,16 @@ const ODILA: TalkTree = {
         { label: "os dragões", next: "dragoes" },
         { label: "o Túmulo de Ossofundo", next: "tumulo" },
         { label: "o pessoal da vila", next: "vila" },
+        { label: "o santuário", next: "santuario" },
+        H_ODILA.option,
         voltar(ENTRY),
       ],
     },
+    santuario: {
+      say: "A água do santuário vem da nascente do rio. Beba nela e os seus frascos se enchem, até onde a bolsa aguenta. Tem um aqui no Vau, um na encruzilhada e outro nas Pedras de Pé.",
+      opts: [voltar()],
+    },
+    ...H_ODILA.nodes,
     dragoes: {
       say: "Eram sete no tempo da minha avó. Voltaram dois, pelo que dizem. O Rubro desceu primeiro. Não é uma fera: é um castigo com asas e muito apetite.",
       opts: [voltar()],
@@ -577,6 +743,7 @@ const ODILA: TalkTree = {
   },
 };
 
+const H_BRAM = hintBranch("bram", "Cliente me contou, de passagem:");
 const BRAM: TalkTree = {
   entry: () => "ola",
   nodes: {
@@ -635,9 +802,11 @@ const BRAM: TalkTree = {
         { label: "o Forte Quebrado", next: "forte" },
         { label: "dragão e aço", next: "dragao" },
         { label: "o Dago", next: "dago" },
+        H_BRAM.option,
         voltar("ola"),
       ],
     },
+    ...H_BRAM.nodes,
     forte: {
       say: "O Forte Quebrado era de uma guarnição que ninguém lembra. Hoje é de bandidos que ninguém lembra também. Perdi um cliente lá: pagava mal, mas pagava.",
       opts: [voltar()],
@@ -653,16 +822,20 @@ const BRAM: TalkTree = {
   },
 };
 
+const H_SAGA = hintBranch("saga", "Cochicham aqui na taverna:");
 const SAGA: TalkTree = {
   entry: () => "ola",
   nodes: {
     ola: {
-      say: (s) =>
-        s.items.selo > 0 && !s.quests.selo.done
-          ? "Esse brilho no seu bolso. É o meu selo?"
-          : "Entra, fecha a porta: o frio é de graça, eu não. Tenho poção e tenho ouvido, nessa ordem de preço.",
+      say: (s) => {
+        if (s.items.selo > 0 && !s.quests.selo.done) return "Esse brilho no seu bolso. É o meu selo?";
+        if (s.flags.seloVendido) return "Entra. O Dago anda pelo vale gabando um selo que não é dele, e a poção ficou mais cara pra você. Não é pessoal: é conta.";
+        if (s.quests.selo.done) return "Entra, freguês de balcão. Poção pra quem me devolveu o selo sai por menos, como combinado.";
+        return "Entra, fecha a porta: o frio é de graça, eu não. Tenho poção e tenho ouvido, nessa ordem de preço.";
+      },
       opts: [
-        shop({ noun: "uma poção", item: "pocao", qty: 1, price: 15, next: "ola", full: (s) => (s.items.pocao >= 9 ? "bolsa cheia" : null) }),
+        shop({ noun: "uma poção", item: "pocao", qty: 1, price: potionPrice, next: "ola", full: (s) => (s.items.pocao >= s.maxFlasks ? "bolsa cheia" : null) }),
+        sellCoin("ola"),
         { label: "Algo te incomoda?", show: (s) => s.quests.selo.stage === 0 && !s.quests.selo.done && s.items.selo === 0, next: "pedido" },
         { label: "sobre o selo", show: (s) => s.quests.selo.stage === 1 && !s.quests.selo.done && s.items.selo === 0, next: "espera" },
         {
@@ -670,8 +843,8 @@ const SAGA: TalkTree = {
           show: (s) => s.items.selo > 0 && !s.quests.selo.done,
           run: (s, ev) => {
             grantItem(s, ev, "selo", -1);
-            grantGold(s, ev, 80);
-            grantItem(s, ev, "pocao", 2);
+            grantGold(s, ev, QUEST_GOLD.selo);
+            grantPotions(s, ev, 2);
             finishQuest(s, ev, "selo", 2);
           },
           next: "fim",
@@ -692,7 +865,7 @@ const SAGA: TalkTree = {
       opts: [voltar("ola"), SAIR],
     },
     fim: {
-      say: "É esse. Ainda cheira a bandido. Tome: a taverna tem memória, e meia dúzia de poções pra pagar dívida.",
+      say: "É esse. Ainda cheira a bandido. Tome: a taverna tem memória, e duas poções pra pagar dívida. Daqui pra frente, poção pra você sai mais barata.",
       opts: [voltar("ola"), SAIR],
     },
     mais: {
@@ -701,15 +874,17 @@ const SAGA: TalkTree = {
         { label: "o Forte Quebrado", next: "forte" },
         { label: "o Túmulo", next: "tumulo" },
         { label: "o resto da vila", next: "vila" },
+        H_SAGA.option,
         voltar("ola"),
       ],
     },
+    ...H_SAGA.nodes,
     forte: {
       say: "Bandidos jogando dados e brigando por causa dos dados. De longe dá pena. De perto dá flecha. Meu conselho: de longe, e com besta.",
       opts: [voltar()],
     },
     tumulo: {
-      say: "Quem entra no túmulo volta quieto ou não volta. Eu não pago funeral fiado. Faço um desconto na poção, se for pra lá.",
+      say: "Quem entra no túmulo volta quieto ou não volta. Eu não pago funeral fiado. Quem me traz o selo paga menos na poção.",
       opts: [voltar()],
     },
     vila: {
@@ -719,6 +894,7 @@ const SAGA: TalkTree = {
   },
 };
 
+const H_TORVO = hintBranch("torvo", "Caçador vê o que o viajante pisa:");
 const TORVO: TalkTree = {
   entry: () => "ola",
   nodes: {
@@ -735,7 +911,7 @@ const TORVO: TalkTree = {
           can: (s) => s.items.pele >= PELES_NEEDED,
           run: (s, ev) => {
             grantItem(s, ev, "pele", -PELES_NEEDED);
-            grantGold(s, ev, 45);
+            grantGold(s, ev, QUEST_GOLD.peles);
             s.maxBolts += PELES_QUIVER_BONUS;
             ev.push({ type: "toast", text: `Aljava maior: ${s.maxBolts} virotes.` });
             finishQuest(s, ev, "peles", 2);
@@ -763,9 +939,11 @@ const TORVO: TalkTree = {
         { label: "os lobos", next: "lobos" },
         { label: "os bandidos da estrada", next: "bandidos" },
         { label: "o dragão", next: "dragao" },
+        H_TORVO.option,
         voltar("ola"),
       ],
     },
+    ...H_TORVO.nodes,
     lobos: {
       say: "Matilha nas matas, ao anoitecer. Não corra: eles gostam de quem corre. Fique parado, mire e agradeça que são só lobos.",
       opts: [voltar()],
@@ -781,6 +959,7 @@ const TORVO: TalkTree = {
   },
 };
 
+const H_ILSE = hintBranch("ilse", "Pescador fala demais, então escuta:");
 const ILSE: TalkTree = {
   entry: (s) => {
     const q = s.quests.carta;
@@ -798,16 +977,37 @@ const ILSE: TalkTree = {
           },
           next: "ola1",
         },
+        {
+          // a escolha: abrir o lacre no caminho dá uma pista e uma nota, e custa a gorjeta e a cara de Hakon
+          label: "Levo a carta (e abro o lacre no caminho, sem ela ver).",
+          run: (s, ev) => {
+            grantItem(s, ev, "carta", 1);
+            setStage(s, ev, "carta", 1);
+            s.flags.cartaLida = true;
+            addNote(s, "carta.ilse");
+            hearHint(s, 12);
+            ev.push({ type: "toast", text: "você leu a carta. a nota entrou no diário, e uma pista no mapa." });
+          },
+          next: "ola1",
+        },
         MAIS,
         SAIR,
       ],
     },
     ola1: {
-      say: "A carta ainda está com você? O Hakon é o da torre, a leste, passando o lago. Cara fechada, mas é de família.",
+      say: (s) =>
+        s.flags.emboscada
+          ? "Ouvi aço rumo à torre. Se a carta ainda está com você, o pior já passou. O Hakon é o da torre, a leste do lago."
+          : "A carta ainda está com você? O Hakon é o da torre, a leste, passando o lago. Cara fechada, mas é de família.",
       opts: [MAIS, SAIR],
     },
     ola2: {
-      say: "Ele leu? Fez cara? Não responda. Faz sempre a mesma.",
+      say: (s) => {
+        if (s.flags.cartaLida && s.flags.emboscada) return "O Hakon me mandou recado: o lacre veio quebrado e havia bandido no caminho. Dos dois, não sei qual me ofende mais.";
+        if (s.flags.cartaLida) return "O Hakon me mandou recado: o lacre veio quebrado. Sei bem de quem foi a curiosidade. Pelo menos entregou.";
+        if (s.flags.emboscada) return "O Hakon contou da emboscada. Bandido na estrada por causa de uma carta minha! Fico te devendo, e não gosto de dever.";
+        return "Ele leu? Fez cara? Não responda. Faz sempre a mesma.";
+      },
       opts: [MAIS, SAIR],
     },
     mais: {
@@ -816,9 +1016,11 @@ const ILSE: TalkTree = {
         { label: "o lago", next: "lago" },
         { label: "o Hakon", next: "hakon" },
         { label: "o dragão", next: "dragao" },
+        H_ILSE.option,
         voltar(ENTRY),
       ],
     },
+    ...H_ILSE.nodes,
     lago: {
       say: "O Lago Espelho nunca congela inteiro. Dizem que tem algo no fundo. Eu digo que é peixe grande, e peixe grande já come bastante de mim.",
       opts: [voltar()],
@@ -834,22 +1036,44 @@ const ILSE: TalkTree = {
   },
 };
 
+const H_HAKON = hintBranch("hakon", "Da torre eu vejo longe:");
 const HAKON: TalkTree = {
   entry: (s) => (s.quests.carta.stage === 1 && !s.quests.carta.done ? "carta" : "ola"),
   nodes: {
     ola: {
       say: "Mantenho o olho na estrada. A estrada não retribui. O que quer, besteiro?",
-      opts: [{ label: "O que o senhor viu no pico?", show: (s) => s.quests.carta.done, next: "pico" }, MAIS, SAIR],
+      opts: [
+        { label: "O que o senhor viu no pico?", show: (s) => s.quests.carta.done, next: "pico" },
+        // antes da carta, o aviso: um dos três não estará lá quando a tocaia armar
+        { label: "Alguma notícia da estrada?", show: (s) => !s.flags.emboscada && !s.quests.carta.done, run: (s) => void (s.flags.hakonAvisou = true), next: "aviso" },
+        { label: "Os bandidos da estrada.", show: (s) => !!s.flags.emboscada, next: "emboscada" },
+        MAIS,
+        SAIR,
+      ],
+    },
+    aviso: {
+      say: "Tem tocaia armada entre o lago e aqui: dois de espada e um de arco. Acendo fumaça pro outro lado e um deles sai pra ver. Se a Ilse te der carta, vai ter um a menos esperando.",
+      opts: [voltar("ola"), SAIR],
+    },
+    emboscada: {
+      say: (s) =>
+        s.flags.hakonAvisou
+          ? "Vi o aço de cima da torre e a fumaça apagar. Um a menos, como eu disse. Não me agradeça: agradeça ao arco."
+          : "Ouvi gritaria no caminho do lago, e eu sem ver armarem nada. Você veio inteiro, então a estrada está um pouco mais limpa.",
+      opts: [voltar("ola"), SAIR],
     },
     carta: {
-      say: "Uma carta. Letra da Ilse. Se é pra pedir que eu desça pro jantar, a resposta é a mesma de sempre.",
+      say: (s) =>
+        s.flags.cartaLida
+          ? "Uma carta. Letra da Ilse. O lacre está quebrado e refeito com cera de vela. Alguém andou lendo o que não era dele."
+          : "Uma carta. Letra da Ilse. Se é pra pedir que eu desça pro jantar, a resposta é a mesma de sempre.",
       opts: [
         {
           label: (s) => (s.items.carta >= 1 ? "Entregar a carta" : "Entregar a carta — você não está com ela"),
           can: (s) => s.items.carta >= 1,
           run: (s, ev) => {
             grantItem(s, ev, "carta", -1);
-            grantGold(s, ev, 40);
+            grantGold(s, ev, s.flags.cartaLida ? QUEST_GOLD.cartalida : QUEST_GOLD.carta);
             finishQuest(s, ev, "carta", 2);
           },
           next: "lida",
@@ -858,7 +1082,10 @@ const HAKON: TalkTree = {
       ],
     },
     lida: {
-      say: "Três linhas de recomendação e uma de saudade. É a Ilse. Leva isso por ter vindo, e diga a ela que eu como. Ou não diga: ela não acredita.",
+      say: (s) =>
+        s.flags.cartaLida
+          ? "Três linhas de recomendação e uma de saudade, e você sabe todas. Leva isso pela viagem, não pela curiosidade. Diga a ela que eu como. Ou não diga."
+          : "Três linhas de recomendação e uma de saudade. É a Ilse. Leva isso por ter vindo, e diga a ela que eu como. Ou não diga: ela não acredita.",
       opts: [{ label: "[voltar]", next: "ola" }, SAIR],
     },
     pico: {
@@ -871,9 +1098,11 @@ const HAKON: TalkTree = {
         { label: "o Forte Quebrado", next: "forte" },
         { label: "a Ilse", next: "ilse" },
         { label: "a estrada", next: "estrada" },
+        H_HAKON.option,
         voltar(ENTRY),
       ],
     },
+    ...H_HAKON.nodes,
     forte: {
       say: "Fumaça no Forte Quebrado toda noite. Bandido jogando dados e brigando. O chefe fica na torre do meio. É fácil de ver. Difícil é ficar vivo perto.",
       opts: [voltar()],
@@ -889,12 +1118,36 @@ const HAKON: TalkTree = {
   },
 };
 
+const H_DAGO = hintBranch("dago", "Mineiro escuta a serra e os viajantes:");
 const DAGO: TalkTree = {
   entry: () => "ola",
   nodes: {
     ola: {
       say: "Mina Velha: sem teto firme e sem patrão. Tenho minério, dezoito de ouro o pedaço, e uma tosse que ninguém quer ouvir.",
-      opts: [shop({ noun: "um minério", item: "minerio", qty: 1, price: 18, next: "ola" }), MAIS, SAIR],
+      opts: [
+        shop({ noun: "um minério", item: "minerio", qty: 1, price: 18, next: "ola" }),
+        sellCoin("ola"),
+        { label: "o selo da guilda", show: (s) => s.items.selo > 0 && !s.quests.selo.done, next: "selo" },
+        MAIS,
+        SAIR,
+      ],
+    },
+    selo: {
+      say: `Selo de guilda? Pra quem não faz pergunta isso vale mais que pra taverna. Dou ${QUEST_GOLD.selovendido} de ouro e nunca vi você. Mas a Sága vai saber, e vai cobrar caro da sua poção.`,
+      opts: [
+        {
+          label: `vender o selo (${QUEST_GOLD.selovendido} ouro; Sága encarece a poção)`,
+          show: (s) => s.items.selo > 0 && !s.quests.selo.done,
+          run: (s, ev) => {
+            grantItem(s, ev, "selo", -1);
+            grantGold(s, ev, QUEST_GOLD.selovendido);
+            s.flags.seloVendido = true;
+            finishQuest(s, ev, "selo", 3);
+          },
+          next: "ola",
+        },
+        { label: "[ficar com ele]", next: "ola" },
+      ],
     },
     mais: {
       say: "Fala depressa. A galeria não espera.",
@@ -902,9 +1155,11 @@ const DAGO: TalkTree = {
         { label: "a mina", next: "mina" },
         { label: "o Bram", next: "bram" },
         { label: "o dragão", next: "dragao" },
+        H_DAGO.option,
         voltar("ola"),
       ],
     },
+    ...H_DAGO.nodes,
     mina: {
       say: "A galeria do fundo cedeu faz anos. O que ficou lá, ficou bem lá. Eu pego da boca da mina e saio. Ouro demais, só quem não tem juízo.",
       opts: [voltar()],
@@ -916,6 +1171,50 @@ const DAGO: TalkTree = {
     dragao: {
       say: "A gente sente o chão tremer toda manhã. Pode ser o dragão. Pode ser a mina. Pra quem está dentro, dá no mesmo.",
       opts: [voltar()],
+    },
+  },
+};
+
+/** O ermitão mudo: só gesto. O mapa dele, na primeira vez, marca as duas pistas mais perto de quem ainda não foi lá. */
+const ERMITAO_HUT = 5;
+const ERMITAO: TalkTree = {
+  entry: (s) => (s.flags.ermitaoMapa ? "ola" : "mapa"),
+  nodes: {
+    mapa: {
+      say: "O ermitão não diz nada. Olha você de cima a baixo, aponta a mata, aponta o próprio peito duas vezes. Do casaco tira um couro riscado e o estende, sem pressa.",
+      opts: [
+        {
+          label: "[pegar o couro riscado]",
+          run: (s, ev, ctx) => {
+            s.flags.ermitaoMapa = true;
+            const hut = finds().find((f) => f.id === ERMITAO_HUT);
+            const got = hut ? revealNearest(s, ctx.found, hut, 2, ERMITAO_HUT) : [];
+            ev.push({
+              type: "toast",
+              text: got.length > 0 ? `o couro marca ${got.length === 1 ? "um lugar" : "dois lugares"} no vale: pistas novas no mapa.` : "o couro só mostra lugares que você já conhece.",
+            });
+          },
+          next: "ola",
+        },
+        { label: "[recusar com um aceno]", next: "ola" },
+      ],
+    },
+    ola: {
+      say: "O ermitão balança a cabeça e volta a mexer o fogo. Não é descortesia: é só quem ele é. Se você ficar, ele não se importa.",
+      opts: [
+        { label: "[olhar o couro que ele guarda]", show: (s) => !s.flags.ermitaoMapa, next: "mapa" },
+        { label: "[apontar o pico]", next: "pico" },
+        { label: "[apontar a estrada]", next: "estrada" },
+        SAIR,
+      ],
+    },
+    pico: {
+      say: "Ele olha pro noroeste, abre os braços como asas, depois fecha a mão num punho e a joga no chão. Duas vezes. Depois bate no peito e faz que não.",
+      opts: [voltar("ola")],
+    },
+    estrada: {
+      say: "Ele ergue três dedos, passa o polegar no pescoço e aponta pra longe da cabana. Depois junta as mãos como quem reza, e lhe oferece um graveto de fogueira.",
+      opts: [voltar("ola")],
     },
   },
 };
@@ -959,6 +1258,7 @@ export const TREES: Record<NpcId, TalkTree> = {
   ilse: ILSE,
   hakon: HAKON,
   dago: DAGO,
+  ermitao: ERMITAO,
   aldea: villager("aldea", [
     { text: "Vim buscar água. O poço dá mais água do que notícia." },
     { text: "Se vai pro túmulo, leve algo que queime. O que já está queimado não conta." },
@@ -1007,17 +1307,22 @@ export function viewTalk(story: Story, talk: Talk): TalkView {
   };
 }
 
-/** Escolhe uma opção. `talk: null` = acabou a conversa. Opção apagada ou fora da lista não faz nada. */
-export function chooseTalk(story: Story, talk: Talk, option: number): { talk: Talk | null; events: StoryEvent[] } {
+/**
+ * Escolhe uma opção. `talk: null` = acabou a conversa. Opção apagada ou fora da lista não faz nada.
+ * `ctx` traz o que só o mundo sabe (achados já revirados); sem ele, nada foi revirado.
+ */
+export function chooseTalk(story: Story, talk: Talk, option: number, ctx: TalkCtx = NO_CTX): { talk: Talk | null; events: StoryEvent[] } {
   const tree = TREES[talk.npc];
   const node = tree.nodes[talk.node];
   if (!node) return { talk: null, events: [] };
   const opt = visibleOptions(story, node)[option];
   if (!opt || (opt.can && !opt.can(story))) return { talk, events: [] };
   const events: StoryEvent[] = [];
-  opt.run?.(story, events);
-  if (!opt.next) return { talk: null, events };
-  return { talk: { npc: talk.npc, node: opt.next === ENTRY ? tree.entry(story) : opt.next }, events };
+  // o destino em função enxerga o estado de antes do efeito (a pista ainda "não ouvida")
+  const dest = typeof opt.next === "function" ? opt.next(story) : opt.next;
+  opt.run?.(story, events, ctx);
+  if (!dest) return { talk: null, events };
+  return { talk: { npc: talk.npc, node: dest === ENTRY ? tree.entry(story) : dest }, events };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1027,7 +1332,7 @@ const count = z.number().int().min(0);
 const storySchema = z
   .object({
     gold: count,
-    items: z.object({ virote: count, pocao: count, pele: count, minerio: count, selo: count, carta: count, pedraBrasa: count }),
+    items: z.object({ virote: count, pocao: count, pele: count, minerio: count, selo: count, carta: count, pedraBrasa: count, moeda: count.default(0) }),
     maxBolts: z.number().int().min(1),
     boltBonus: count,
     quests: z.object({
@@ -1041,6 +1346,10 @@ const storySchema = z
     xp: count,
     level: z.number().int().min(1).max(MAX_LEVEL),
     pendingPerks: count,
+    // campos novos: os saves antigos não os têm
+    maxFlasks: z.number().int().min(1).default(T.flasks),
+    heardHints: z.array(z.number().int()).default([]),
+    notes: z.array(z.string()).default([]),
   })
   .refine((s) => s.items.virote <= s.maxBolts, { message: "mais virotes que a aljava" });
 
@@ -1060,5 +1369,7 @@ export function loadStory(json: string): Story | null {
   if (!r.success) return null;
   const items = { ...createStory().items };
   for (const id of ITEM_IDS) items[id] = r.data.items[id];
+  // save antigo pode ter mais poções do que a bolsa nova leva
+  items.pocao = Math.min(items.pocao, r.data.maxFlasks);
   return { ...r.data, items };
 }

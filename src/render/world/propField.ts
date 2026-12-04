@@ -45,6 +45,11 @@ const SWAYS: Record<PropKind, number> = {
 
 /** Lado do pedaço de desenho (m): uma malha instanciada por pedaço × tipo × variante. */
 export const PROP_CHUNK = 128;
+/**
+ * Lado (m) da célula dos tipos com versão distante: o modelo simples vale por célula, então um pedaço de
+ * 128 m não mantém tudo no modelo cheio só porque um canto dele está perto. Os outros tipos ficam no pedaço.
+ */
+export const PROP_FAR_CELL = 32;
 /** Quanto andar (m) antes de reavaliar quais pedaços estão no alcance. */
 const MOVE_STEP = 4;
 /** Malhas montadas por chamada de `update` depois da primeira (a primeira monta tudo que está no alcance). */
@@ -52,7 +57,7 @@ const BUILDS_PER_UPDATE = 12;
 /** Do alcance pra cima o tipo só some pelo pedaço; abaixo disso o shader também corta por instância. */
 const SHADER_CULL_BELOW = 200;
 
-/** Distância (m) do pedaço à câmera a partir da qual os tipos com versão distante trocam o modelo cheio pelo simples. */
+/** Distância (m) da célula (ou pedaço) à câmera a partir da qual os tipos com versão distante trocam o modelo cheio pelo simples. */
 export const FAR_ENTER = 125;
 /** Volta ao modelo cheio abaixo disso (histerese: entre FAR_EXIT e FAR_ENTER vale o que já estava). */
 export const FAR_EXIT = 110;
@@ -62,8 +67,9 @@ export function wantsFar(dist: number, wasFar: boolean): boolean {
   return wasFar ? dist > FAR_EXIT : dist > FAR_ENTER;
 }
 
-/** Props de um pedaço, de um tipo e uma variante, com a caixa (x, z) que eles ocupam. */
+/** Props de uma célula, de um tipo e uma variante, com a caixa (x, z) que eles ocupam. */
 export type PropGroup = {
+  /** Pedaço de PROP_CHUNK em que a célula está (onde ela é achada em `update`). */
   cx: number;
   cz: number;
   kind: PropKind;
@@ -75,14 +81,18 @@ export type PropGroup = {
   maxZ: number;
 };
 
-/** Agrupa as props por (pedaço de PROP_CHUNK, tipo, variante): cada prop cai em exatamente um grupo. */
+/**
+ * Agrupa as props por (célula, tipo, variante): cada prop cai em exatamente um grupo. A célula é o pedaço de
+ * PROP_CHUNK, ou, nos tipos com versão distante, uma de PROP_FAR_CELL dentro dele (o pedaço continua em cx, cz).
+ */
 export function groupProps(props: readonly Prop[]): PropGroup[] {
   const groups = new Map<string, PropGroup>();
   for (const p of props) {
     const cx = Math.floor(p.x / PROP_CHUNK);
     const cz = Math.floor(p.z / PROP_CHUNK);
     const variant = variantOf(p, PROP_VARIANTS[p.kind]);
-    const key = `${cx},${cz},${p.kind},${variant}`;
+    const sub = PROP_FAR_KINDS.has(p.kind) ? `${Math.floor(p.x / PROP_FAR_CELL)},${Math.floor(p.z / PROP_FAR_CELL)}` : `${cx},${cz}`;
+    const key = `${sub},${p.kind},${variant}`;
     let g = groups.get(key);
     if (!g) {
       g = { cx, cz, kind: p.kind, variant, props: [], minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
@@ -105,7 +115,7 @@ type Slot = { group: PropGroup; mesh: THREE.InstancedMesh | null; far: THREE.Ins
 const chunkIndex = (cx: number, cz: number): number => (cx + 512) * 1024 + (cz + 512);
 
 /**
- * O mato do mundo, em malhas instanciadas por pedaço de 64 m × tipo × variante. Cada malha é montada
+ * O mato do mundo, em malhas instanciadas por pedaço de 128 m (células de 32 m nos tipos com versão distante) × tipo × variante. Cada malha é montada
  * uma vez (quando o pedaço entra no alcance pela primeira vez) e depois só liga/desliga `visible` por
  * distância; o recorte por frustum fica com o three (esfera de cada malha). Nenhuma matriz é reescrita.
  */
@@ -121,6 +131,8 @@ export class PropField {
   /** Sobrou malha por montar (orçamento do quadro estourou): reavalia no próximo update. */
   private pending = false;
   private first = true;
+  /** Sobe a cada reavaliação do que aparece (quem projeta sombra pode ter entrado ou saído). */
+  revision = 0;
   private dummy = new THREE.Object3D();
   private color = new THREE.Color();
   private uniforms = { uTime: { value: 0 } };
@@ -279,6 +291,7 @@ export class PropField {
     this.lastX = x;
     this.lastZ = z;
     this.pending = false;
+    this.revision++;
     let budget = this.first ? Infinity : BUILDS_PER_UPDATE;
     this.first = false;
 

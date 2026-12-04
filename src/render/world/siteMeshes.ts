@@ -6,6 +6,8 @@ import { buildStructure } from "../structures";
 
 /** Cor das brasas, chamas e janelas acesas: saturada de propósito, o filtro lê como acento. */
 export const GLOW_COLOR = 0xff6a18;
+/** Nome das malhas de brilho das pedras rúnicas (`userData.at` diz onde cada uma está). */
+export const RUNE_GLOW = "sites:rune";
 
 /**
  * Todas as construções, já no lugar, fundidas numa malha por lugar (vila, forte...) pra pouca
@@ -15,6 +17,7 @@ export function buildSites(sites: readonly Site[]): THREE.Group {
   const group = new THREE.Group();
   const solid = new Map<string, THREE.BufferGeometry[]>();
   const glow: THREE.BufferGeometry[] = [];
+  const runes: { x: number; z: number; geo: THREE.BufferGeometry }[] = [];
   const m = new THREE.Matrix4();
   const q = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
@@ -27,7 +30,12 @@ export function buildSites(sites: readonly Site[]): THREE.Group {
     let list = solid.get(key);
     if (!list) solid.set(key, (list = []));
     list.push(g);
-    if (parts.glow) glow.push(onlyPosition(parts.glow.clone().applyMatrix4(m)));
+    if (parts.glow) {
+      const lit = onlyPosition(parts.glow.clone().applyMatrix4(m));
+      // os sulcos da pedra rúnica só acendem de noite (e apagam depois do toque): malha própria por pedra
+      if (s.kind === "runestone") runes.push({ x: s.x, z: s.z, geo: lit });
+      else glow.push(lit);
+    }
   }
   const mat = new THREE.MeshLambertMaterial({ vertexColors: true });
   for (const [key, list] of solid) {
@@ -47,6 +55,14 @@ export function buildSites(sites: readonly Site[]): THREE.Group {
       mesh.name = "sites:glow";
       group.add(mesh);
     }
+  }
+  for (const r of runes) {
+    const mesh = new THREE.Mesh(r.geo, new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }));
+    mesh.layers.set(NO_OUTLINE_LAYER);
+    mesh.name = RUNE_GLOW;
+    mesh.userData.at = { x: r.x, z: r.z };
+    mesh.visible = false;
+    group.add(mesh);
   }
   return group;
 }
