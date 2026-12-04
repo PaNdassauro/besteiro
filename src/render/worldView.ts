@@ -5,7 +5,7 @@ import { T } from "../lib/tuning";
 import type { V3 } from "../lib/vec";
 import { world } from "../lib/world/world";
 import { Crossbow } from "./crossbow";
-import { ObraPass, PALETTES, type Palette } from "./obra";
+import { NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
 import { PropField } from "./world/propField";
 import { buildSites } from "./world/siteMeshes";
 import { Sky } from "./world/sky";
@@ -36,6 +36,8 @@ export class WorldView {
     this.renderer.shadowMap.autoUpdate = false;
     this.scene.fog = new THREE.Fog(0x000000, 110, 520);
     this.camera.rotation.order = "YXZ";
+    this.camera.layers.enable(NO_OUTLINE_LAYER);
+    this.camera.layers.enable(SILHOUETTE_LAYER);
     this.scene.add(this.camera);
 
     const w = world();
@@ -50,6 +52,20 @@ export class WorldView {
     this.scene.add(ground, far, this.props.group, buildSites(w.sites), this.water.group, this.sky.group, ...this.sky.lights());
 
     this.bow.group.scale.setScalar(0.85);
+    // a besta tem luz própria: no 1 bit, só com o sol ela vira um borrão preto na mão
+    const lit = new Set<THREE.Material>();
+    this.bow.group.traverse((o) => {
+      o.layers.set(SILHOUETTE_LAYER);
+      const m = (o as THREE.Mesh).material;
+      if (m instanceof THREE.MeshLambertMaterial && !lit.has(m)) {
+        lit.add(m);
+        // em cinza (latão saturado viraria acento) e com luz própria
+        const hsl = { h: 0, s: 0, l: 0 };
+        m.color.getHSL(hsl);
+        m.color.setScalar(hsl.l);
+        m.emissive.setScalar(hsl.l * 0.3);
+      }
+    });
     this.camera.add(this.bow.group, this.lantern);
     this.lantern.position.set(0.3, 0.2, -0.2);
     this.resize();
@@ -106,7 +122,7 @@ export class WorldView {
       this.camera.fov += (fov - this.camera.fov) * (1 - Math.exp(-14 * dt));
       this.camera.updateProjectionMatrix();
     }
-    this.bow.group.position.set(0.32, -0.42 + Math.sin(this.bob * 2) * 0.012, -0.95 + Math.cos(this.bob) * 0.01);
+    this.bow.group.position.set(0.36, -0.5 + Math.sin(this.bob * 2) * 0.012, -0.98 + Math.cos(this.bob) * 0.01);
     this.bow.group.rotation.set(0.05, 0.09, 0);
     this.bow.pose(1, false);
 

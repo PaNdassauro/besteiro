@@ -13,8 +13,8 @@ export function groundTone(x: number, z: number, h: number, slope: number, fores
   let v = 0.5 + 0.08 * n - 0.14 * forest; // capim, mais escuro na mata
   v = THREE.MathUtils.lerp(v, 0.3 + 0.1 * n, smoothstep(0.55, 1.0, slope)); // rocha: escura com estrias
   if (slope > 0.55) v += 0.12 * Math.sign(Math.sin(h * 1.7 + n * 3)); // estratos
-  v = THREE.MathUtils.lerp(v, 0.74 + 0.06 * n, smoothstep(10, 2, place) * 0.7); // chão batido dos lugares
-  v = THREE.MathUtils.lerp(v, 0.82 + 0.05 * n, smoothstep(3.2, 1.6, road)); // estrada clara
+  v = THREE.MathUtils.lerp(v, 0.64 + 0.06 * n, smoothstep(10, 2, place) * 0.7); // chão batido dos lugares
+  v = THREE.MathUtils.lerp(v, 0.7 + 0.05 * n, smoothstep(3.2, 1.6, road)); // estrada clara
   v = THREE.MathUtils.lerp(v, 0.36, smoothstep(3, 0, water)); // lama da margem
   const snow = smoothstep(SNOW_LINE - 4 + 8 * n, SNOW_LINE + 10, h) * (1 - smoothstep(0.85, 1.3, slope));
   v = THREE.MathUtils.lerp(v, 0.97, snow);

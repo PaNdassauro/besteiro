@@ -25,6 +25,8 @@ export const RAMP_GLYPHS = " .`:-=+*%#@";
 
 /** Camada de quem não entra no contorno (céu, estrelas, fogo, faíscas, mato miúdo). */
 export const NO_OUTLINE_LAYER = 1;
+/** Camada de quem só ganha silhueta, sem quina interna (a besta na mão, coisa cheia de pecinha). */
+export const SILHOUETTE_LAYER = 2;
 
 const RAMP_N = 24;
 const GW = 48;
@@ -119,6 +121,7 @@ uniform float gamma;
 uniform float dither;
 uniform float lineFar;
 uniform float crease;
+uniform float creaseFar;
 uniform float lo;
 uniform float hi;
 uniform float time;
@@ -151,6 +154,8 @@ bool edgeAt(ivec2 q) {
   // silhueta: os vizinhos estão mais longe do que um plano explicaria (só o lado de perto desenha)
   float sil = (4.0 * wc - wl - wr - wu - wd) / max(wc, 1e-6);
   if (sil > 0.25) return true;
+  // quina só de perto: ao longe, cada faceta de árvore viraria risco
+  if (1.0 / max(wc, 1e-6) > creaseFar) return false;
   vec3 nc = nrm(q);
   if (dot(nc, nc) < 0.5) return false;
   vec3 nr = nrm(q + ivec2(1, 0));
@@ -189,6 +194,7 @@ uniform sampler2D tMasks;
 uniform int nGlyphs;
 uniform int ramp[${RAMP_N}];
 uniform float flatness; // fração da célula em contorno acima da qual é borrão (vai pela rampa)
+uniform float cellDither; // pontilhado ordenado entre glifos vizinhos da rampa, por célula
 
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
@@ -216,7 +222,11 @@ void main() {
   mean /= ${SUB_Y}.0;
   // sem contorno na célula (ou contorno demais, um borrão de detalhe): tom pela rampa
   if (lines < 1.5 || lines > ${SUB_X * SUB_Y}.0 * flatness) {
-    int t = int(clamp(mean, 0.0, 0.999) * ${RAMP_N}.0);
+    // o pontilhado por amostra some na média da célula; este, por célula, quebra as faixas de tom
+    int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
+    float th = (float(bm[(cell.x & 3) + ((cell.y & 3) << 2)]) + 0.5) / 16.0 - 0.5;
+    float mv = mean > 0.02 ? mean + th * cellDither : mean;
+    int t = int(clamp(mv, 0.0, 0.999) * ${RAMP_N}.0);
     gl_FragColor = vec4(float(ramp[t]) / 255.0, acc / ${SUB_X * SUB_Y}.0, mean, 1.0);
     return;
   }
@@ -287,7 +297,7 @@ void main() {
 
 export type Frame = { hurt: number; danger: number; focus: number; time: number; fade: number };
 
-type TuneKey = "exposure" | "gamma" | "dither" | "lineFar" | "crease" | "flatness" | "lo" | "hi";
+type TuneKey = "exposure" | "gamma" | "dither" | "lineFar" | "crease" | "creaseFar" | "flatness" | "cellDither" | "lo" | "hi";
 
 export class ObraPass {
   private scene: THREE.WebGLRenderTarget;
@@ -295,6 +305,8 @@ export class ObraPass {
   private prep: THREE.WebGLRenderTarget;
   private cells: THREE.WebGLRenderTarget;
   private normalMat = new THREE.MeshNormalMaterial({ side: THREE.DoubleSide });
+  /** Normal constante (virada pra câmera): nenhuma quina dispara, só a profundidade desenha. */
+  private flatMat = new THREE.MeshBasicMaterial({ color: 0x8080ff, side: THREE.DoubleSide, fog: false });
   private prepMat: THREE.ShaderMaterial;
   private matchMat: THREE.ShaderMaterial;
   private finalMat: THREE.ShaderMaterial;
@@ -328,8 +340,9 @@ export class ObraPass {
         dither: { value: 0.22 },
         lineFar: { value: 80 },
         crease: { value: 0.55 },
+        creaseFar: { value: 38 },
         lo: { value: 0.04 },
-        hi: { value: 0.62 },
+        hi: { value: 0.85 },
         time: { value: 0 },
       },
     });
@@ -343,6 +356,7 @@ export class ObraPass {
         nGlyphs: { value: SHAPE_N },
         ramp: { value: ramp },
         flatness: { value: 0.55 },
+        cellDither: { value: 0.1 },
       },
     });
     this.finalMat = new THREE.ShaderMaterial({
@@ -440,12 +454,21 @@ export class ObraPass {
       scene.background = null;
       scene.fog = null;
       scene.overrideMaterial = this.normalMat;
-      camera.layers.disable(NO_OUTLINE_LAYER);
+      camera.layers.set(0);
       renderer.setRenderTarget(this.geo);
       renderer.setClearColor(0x000000, 1);
       renderer.clear();
       renderer.render(scene, camera);
+      // por cima, quem só tem silhueta: mesma profundidade, normal chapada
+      camera.layers.set(SILHOUETTE_LAYER);
+      scene.overrideMaterial = this.flatMat;
+      const auto = renderer.autoClear;
+      renderer.autoClear = false;
+      renderer.render(scene, camera);
+      renderer.autoClear = auto;
+      camera.layers.set(0);
       camera.layers.enable(NO_OUTLINE_LAYER);
+      camera.layers.enable(SILHOUETTE_LAYER);
       scene.overrideMaterial = null;
       scene.background = background;
       scene.fog = fog;
