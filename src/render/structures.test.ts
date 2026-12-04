@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
+import { SIZE } from "../lib/world/sites";
 import type { Structure, StructureKind } from "../lib/world/types";
 import { Builder, buildStructure, STRUCTURE_SIZE } from "./structures";
 
@@ -30,10 +31,43 @@ const BUDGET: Record<StructureKind, number> = {
   pillar: 600,
   brazier: 300,
   crates: 500,
+  grave: 400,
+  cairn: 600,
+  hut: 1800,
+  wreck: 1500,
+  gallows: 600,
+  runestone: 300,
+  boat: 1000,
+  slag: 800,
+  rails: 900,
+  hides: 1000,
+  beacon: 1500,
+  chest: 300,
+  banner: 300,
+  statue: 600,
 };
 
+/** Os tipos de achados e marcos (peças que só existem fora das construções clássicas). */
+const NEW_KINDS: readonly StructureKind[] = [
+  "grave",
+  "cairn",
+  "hut",
+  "wreck",
+  "gallows",
+  "runestone",
+  "boat",
+  "slag",
+  "rails",
+  "hides",
+  "beacon",
+  "chest",
+  "banner",
+  "statue",
+];
+
 const KINDS = Object.keys(STRUCTURE_SIZE) as StructureKind[];
-const NO_DEEP_FOUNDATION: readonly StructureKind[] = ["campfire", "signpost", "crates", "cart"];
+// peças baixas e leves, que só se enterram um pouco (o resto leva alicerce fundo)
+const NO_DEEP_FOUNDATION: readonly StructureKind[] = ["campfire", "signpost", "crates", "cart", "grave", "wreck", "boat", "rails", "chest"];
 
 function make(kind: StructureKind, seed = 1): Structure {
   const { w, d, h } = STRUCTURE_SIZE[kind];
@@ -61,7 +95,7 @@ function valid(geo: THREE.BufferGeometry): void {
 
 describe("buildStructure", () => {
   it("cobre todos os tipos com tamanho padrão", () => {
-    expect(KINDS.length).toBe(25);
+    expect(KINDS.length).toBe(25 + NEW_KINDS.length);
     expect(Object.keys(BUDGET).sort()).toEqual([...KINDS].sort());
   });
 
@@ -157,6 +191,69 @@ describe("buildStructure", () => {
     const bridge = buildStructure({ ...make("bridge"), d: 24 }).solid;
     bridge.computeBoundingBox();
     expect((bridge.boundingBox as THREE.Box3).max.z).toBeGreaterThan(11);
+  });
+});
+
+describe("peças novas (achados e marcos)", () => {
+  const bbox = (g: THREE.BufferGeometry): THREE.Box3 => {
+    g.computeBoundingBox();
+    return g.boundingBox as THREE.Box3;
+  };
+
+  it("o tamanho padrão do desenho é o mesmo do mapa (SIZE de sites.ts)", () => {
+    for (const k of KINDS) expect(STRUCTURE_SIZE[k], k).toEqual(SIZE[k]);
+  });
+
+  for (const kind of NEW_KINDS) {
+    it(`${kind}: geometria válida, normais unitárias e tamanho declarado ±20%`, () => {
+      const s = make(kind);
+      const { solid, glow } = buildStructure(s);
+      valid(solid);
+      const nor = solid.getAttribute("normal");
+      for (let i = 0; i < nor.count; i++) expect(Math.hypot(nor.getX(i), nor.getY(i), nor.getZ(i))).toBeCloseTo(1, 4);
+      const b = bbox(solid);
+      // altura acima do chão e planta (sem o que está enterrado) dentro de ±20% do declarado
+      expect(b.max.y, "altura").toBeGreaterThanOrEqual(s.h * 0.8);
+      expect(b.max.y, "altura").toBeLessThanOrEqual(s.h * 1.2);
+      expect(b.max.x - b.min.x, "largura").toBeLessThanOrEqual(s.w * 1.2);
+      expect(b.max.z - b.min.z, "profundidade").toBeLessThanOrEqual(s.d * 1.2);
+      if (glow) {
+        valid(glow);
+        expect(bbox(glow).max.y).toBeLessThanOrEqual(s.h + 1.5);
+      }
+    });
+  }
+
+  it("só hut, runestone e beacon têm o que brilha", () => {
+    for (const kind of NEW_KINDS) {
+      const glow = buildStructure(make(kind)).glow;
+      if (kind === "hut" || kind === "runestone" || kind === "beacon") expect(glow, kind).not.toBeNull();
+      else expect(glow, kind).toBeNull();
+    }
+  });
+
+  it("o farol cresce com a altura pedida (24 m na torre)", () => {
+    const tall = bbox(buildStructure({ ...make("beacon"), h: 24 }).solid);
+    expect(tall.max.y).toBeGreaterThan(22);
+    expect(tall.max.y).toBeLessThanOrEqual(24 + 1.5);
+  });
+
+  it("o bote par vira emborcado (quilha pra cima) e o ímpar fica de pé, sem a mesma silhueta", () => {
+    const up = bbox(buildStructure(make("boat", 1)).solid);
+    const down = bbox(buildStructure(make("boat", 2)).solid);
+    expect(up.max.y).toBeGreaterThan(1.1);
+    expect(down.max.y).toBeGreaterThan(0.9);
+    const a = Array.from(buildStructure(make("boat", 1)).solid.getAttribute("position").array);
+    const b = Array.from(buildStructure(make("boat", 2)).solid.getAttribute("position").array);
+    expect(a).not.toEqual(b);
+  });
+
+  it("a estátua de seed múltipla de 5 vem quebrada (sem a cabeça no alto)", () => {
+    const whole = bbox(buildStructure(make("statue", 1)).solid).max.y;
+    const broken = bbox(buildStructure(make("statue", 5)).solid).max.y;
+    expect(whole).toBeGreaterThan(3.8);
+    expect(broken).toBeLessThan(3.4);
+    expect(broken).toBeGreaterThan(STRUCTURE_SIZE.statue.h * 0.6);
   });
 });
 

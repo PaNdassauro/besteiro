@@ -1,14 +1,37 @@
 import { clockText, dayPart } from "./lib/daylight";
+import type { GameEvent } from "./lib/game";
 import { bar, compass, yawTo, type Marker } from "./lib/hud";
-import { createOverworld, stepOverworld, type Overworld, type WorldEvent } from "./lib/overworld";
+import {
+  chooseDialogue,
+  choosePerk,
+  createOverworld,
+  interact,
+  loadGame,
+  nearThreat,
+  respawn,
+  saveGame,
+  stepOverworld,
+  summit,
+  type Overworld,
+  type WorldEvent,
+} from "./lib/overworld";
 import type { Input } from "./lib/player";
+import { ACTOR } from "./lib/rpg/actors";
+import { mapLegend, renderMap, type MapMarker } from "./lib/rpg/map";
+import { ITEMS, journal, npcs, viewTalk, xpForLevel, type ItemId, type StoryEvent } from "./lib/rpg/story";
+import { upgradeById } from "./lib/upgrades";
+import { crypt, CRYPT_Y } from "./lib/world/crypt";
 import { groundAt } from "./lib/world/field";
+import { finds } from "./lib/world/finds";
 import { PLACES, ROADS, place } from "./lib/world/layout";
+import { PALETTES } from "./render/obra";
 import { WorldView } from "./render/worldView";
 import { Sfx } from "./sfx";
 
 const STEP = 1 / 120;
 const SENS = 0.0022;
+const SAVE_KEY = "besteiro.save.v2";
+const PALETTE_KEY = "besteiro.paleta";
 
 function el<E extends HTMLElement>(id: string): E {
   const e = document.getElementById(id);
@@ -19,69 +42,231 @@ function el<E extends HTMLElement>(id: string): E {
 const canvas = el<HTMLCanvasElement>("view");
 const compassEl = el("compass");
 const whereEl = el("where");
+const questEl = el("quest");
 const vitalsEl = el("vitals");
 const bowEl = el("bow");
+const bossEl = el("boss");
+const promptEl = el("prompt");
+const toastsEl = el("toasts");
+const crossEl = el("cross");
+const panelEl = el("panel");
 const msgEl = el("msg");
 const bannerEl = el("banner");
-el("boss").textContent = "";
 
 const params = new URLSearchParams(location.search);
 /** `?tour`: o besteiro anda sozinho pelas estradas (vitrine e screenshot). */
 const tour = params.has("tour");
+/** `?go`: roda sem travar o mouse (prints). Com `?go`, `?tour` ou `?new` o jogo salvo é ignorado. */
+const demo = tour || params.has("go");
 /** `?at=x,z`: começa ali. `?yaw=` `?pitch=`: pra onde olha. `?hour=`: que horas são. `?pal=`: paleta. */
 const at = params.get("at")?.split(",").map(Number);
 
 const view = new WorldView(canvas);
 const sfx = new Sfx();
-const game: Overworld = createOverworld();
-let yaw = Number(params.get("yaw") ?? 0);
+// pra depurar pelo console e pelos scripts de print
+(window as unknown as { __view: WorldView }).__view = view;
+
+/** localStorage pode não existir (modo privado, iframe): nunca derruba o jogo. */
+function stored(key: string): string | null {
+  try {
+    return localStorage.getItem(key);
+  } catch (err) {
+    console.warn("besteiro: sem acesso ao armazenamento local", err);
+    return null;
+  }
+}
+function store(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch (err) {
+    console.warn("besteiro: não deu pra salvar", err);
+  }
+}
+
+const savedText = demo || params.has("new") ? null : stored(SAVE_KEY);
+const loaded = savedText ? loadGame(savedText) : null;
+if (savedText && !loaded) console.warn("besteiro: o jogo salvo não é válido e foi ignorado");
+const game: Overworld = loaded ?? createOverworld();
+(window as unknown as { __game: Overworld }).__game = game;
+let yaw = Number(params.get("yaw") ?? (loaded ? game.player.yaw : 0));
 let pitch = Number(params.get("pitch") ?? 0);
+
+let paletteI = 0;
+function applyPalette(i: number): void {
+  paletteI = ((i % PALETTES.length) + PALETTES.length) % PALETTES.length;
+  const p = view.setPalette(paletteI);
+  const hex = (n: number): string => `#${n.toString(16).padStart(6, "0")}`;
+  const root = document.documentElement.style;
+  root.setProperty("--ink", hex(p.ink));
+  root.setProperty("--paper", hex(p.paper));
+  root.setProperty("--accent", hex(p.accent));
+}
+applyPalette(Number(params.get("pal") ?? stored(PALETTE_KEY) ?? 0) || 0);
+
 if (at && at.length === 2 && at.every(Number.isFinite)) {
   game.player.pos = { x: at[0], y: groundAt(at[0], at[1]), z: at[1] };
 }
 if (params.has("hour")) game.hours = Number(params.get("hour")) % 24;
-if (params.has("pal")) for (let i = 0; i < Number(params.get("pal")); i++) view.cyclePalette();
 if (params.has("cell")) view.setCell(Number(params.get("cell")));
-let started = tour || params.has("go");
+// `?tune=exposure:2,lo:0.1`: ajuste fino do filtro (calibragem por print)
+for (const kv of (params.get("tune") ?? "").split(",")) {
+  const [k, v] = kv.split(":");
+  if (k && Number.isFinite(Number(v))) view.tune({ [k]: Number(v) });
+}
+
+// ---- painéis --------------------------------------------------------------------
+type Panel = "none" | "diario" | "bolsa" | "mapa";
+let panel: Panel = "none";
+
+/** Tem algo aberto que pausa o mundo? */
+const modal = (): boolean => panel !== "none" || game.talk !== null || game.perkOffers.length > 0 || game.dead;
+
+// atalhos de print: `?crypt` (dentro da cripta), `?duel` (no cume, pedra acordada), `?talk=odila`, `?panel=mapa`
+if (params.has("crypt")) {
+  const c = crypt();
+  game.zone = "cripta";
+  const cx = Number(params.get("cx") ?? c.entry.x);
+  const cz = Number(params.get("cz") ?? c.entry.z);
+  game.player.pos = { x: cx, y: CRYPT_Y, z: cz };
+  if (!params.has("yaw")) yaw = c.entry.yaw;
+}
+if (params.has("duel")) {
+  const c = summit();
+  game.story.quests.linhagem.stage = 4;
+  game.player.pos = { x: c.x + 24, y: groundAt(c.x + 24, c.z), z: c.z };
+  if (!params.has("yaw")) yaw = Math.PI / 2;
+}
+const talkTo = params.get("talk");
+const talkNpc = talkTo ? npcs().find((n) => n.id === talkTo) : undefined;
+if (talkNpc) {
+  const fx = talkNpc.x - Math.sin(talkNpc.yaw) * 2.4;
+  const fz = talkNpc.z - Math.cos(talkNpc.yaw) * 2.4;
+  game.player.pos = { x: fx, y: groundAt(fx, fz), z: fz };
+  yaw = yawTo(fx, fz, talkNpc.x, talkNpc.z);
+  game.discovered.push("vau");
+}
+const startPanel = params.get("panel");
+if (startPanel === "diario" || startPanel === "bolsa" || startPanel === "mapa") panel = startPanel;
+
+let autoTalked = false;
+let started = demo;
 
 // ---- entrada ---------------------------------------------------------------
 const keys = new Set<string>();
 let fire = false;
 let aim = false;
 let dashQueued = false;
+let healQueued = false;
 let fadeT = 1.2;
+let saveT = 0;
+let targetId = -1;
+let targetT = 0;
 
 const locked = () => document.pointerLockElement === canvas;
-const running = () => tour || params.has("go") || (started && locked());
+const running = () => demo || (started && locked());
 
 function banner(text: string): void {
-  bannerEl.textContent = text;
+  bannerEl.replaceChildren();
+  const span = document.createElement("span");
+  span.textContent = text;
+  bannerEl.append(span);
   bannerEl.classList.remove("show");
   void bannerEl.offsetWidth;
   bannerEl.classList.add("show");
+}
+
+function toast(text: string, big = false): void {
+  const t = document.createElement("div");
+  t.className = big ? "toast big" : "toast";
+  t.textContent = text;
+  toastsEl.append(t);
+  while (toastsEl.children.length > 6) toastsEl.firstElementChild?.remove();
+  window.setTimeout(() => t.remove(), 5200);
+}
+
+function floatText(pos: { x: number; y: number; z: number }, text: string, cls: string): void {
+  const scr = view.project(pos);
+  if (!scr) return;
+  const d = document.createElement("div");
+  d.className = `dmg ${cls}`;
+  d.textContent = text;
+  d.style.left = `${scr.x}px`;
+  d.style.top = `${scr.y}px`;
+  document.body.append(d);
+  window.setTimeout(() => d.remove(), 720);
+}
+
+function save(): void {
+  if (demo) return;
+  store(SAVE_KEY, saveGame(game));
+}
+
+function doInteract(): void {
+  if (game.dead) {
+    respawn(game);
+    fadeT = 1.2;
+    drain();
+    save();
+    return;
+  }
+  const turned = interact(game);
+  if (turned !== null) {
+    yaw = turned;
+    pitch = 0;
+    fadeT = 0.9;
+  }
+  drain();
+}
+
+/** Eventos gerados fora do passo (interagir, escolher fala) também viram som e aviso. */
+function drain(): void {
+  const list = game.events;
+  game.events = [];
+  list.forEach(react);
+}
+
+function pick(i: number): void {
+  if (game.talk) {
+    chooseDialogue(game, i);
+    drain();
+    if (!game.talk) save();
+  } else if (game.perkOffers.length > 0) {
+    if (choosePerk(game, i)) {
+      sfx.play({ type: "round" });
+      drain();
+      save();
+    }
+  }
+}
+
+function toggle(p: Panel): void {
+  if (game.talk || game.perkOffers.length > 0 || game.dead) return;
+  panel = panel === p ? "none" : p;
 }
 
 canvas.addEventListener("click", () => {
   sfx.unlock();
   if (tour) return;
   started = true;
-  if (!locked()) void canvas.requestPointerLock();
+  if (!locked() && !params.has("go")) void canvas.requestPointerLock();
 });
 document.addEventListener("pointerlockchange", () => {
   if (!locked()) {
     keys.clear();
     fire = false;
     aim = false;
+    save();
   }
 });
 document.addEventListener("mousemove", (e) => {
-  if (!locked()) return;
+  if (!locked() || modal()) return;
   const k = SENS * (aim ? 0.55 : 1);
   yaw -= e.movementX * k;
   pitch = Math.min(1.5, Math.max(-1.5, pitch - e.movementY * k));
 });
 document.addEventListener("mousedown", (e) => {
-  if (!locked()) return;
+  if (!locked() || modal()) return;
   if (e.button === 0) fire = true;
   if (e.button === 2) aim = true;
 });
@@ -93,21 +278,77 @@ document.addEventListener("contextmenu", (e) => e.preventDefault());
 document.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   keys.add(e.code);
-  if (e.code === "ShiftLeft" || e.code === "ShiftRight") dashQueued = true;
-  if (e.code === "KeyM") sfx.muted = !sfx.muted;
-  if (e.code === "KeyO") view.toggleEdges();
-  if (e.code === "KeyP") banner(`paleta: ${view.cyclePalette().name}`);
-  if (e.code === "KeyT") {
-    game.hours = (game.hours + 1) % 24;
-    banner(`${clockText(game.hours)} · ${dayPart(game.hours)}`);
+  const digit = /^(Digit|Numpad)([1-9])$/.exec(e.code);
+  if (digit) pick(Number(digit[2]) - 1);
+  switch (e.code) {
+    case "ShiftLeft":
+    case "ShiftRight":
+      dashQueued = true;
+      break;
+    case "KeyQ":
+      healQueued = true;
+      break;
+    case "KeyE":
+    case "Enter":
+      if (game.talk || game.perkOffers.length > 0) pick(0);
+      else if (panel !== "none") panel = "none";
+      else doInteract();
+      break;
+    case "KeyX":
+    case "Backspace":
+      // sai da conversa sem escolher nada
+      if (game.talk) game.talk = null;
+      panel = "none";
+      break;
+    case "KeyJ":
+      toggle("diario");
+      break;
+    case "KeyI":
+    case "KeyB":
+      toggle("bolsa");
+      break;
+    case "KeyM":
+    case "Tab":
+      toggle("mapa");
+      break;
+    case "KeyU":
+      sfx.muted = !sfx.muted;
+      toast(sfx.muted ? "som desligado" : "som ligado");
+      break;
+    case "KeyO":
+      view.toggleEdges();
+      break;
+    case "KeyP":
+      applyPalette(paletteI + 1);
+      store(PALETTE_KEY, String(paletteI));
+      banner(`cores: ${PALETTES[paletteI].name}`);
+      break;
+    case "KeyT":
+      if (!modal() && !nearThreat(game) && game.zone === "mundo") {
+        game.hours = (game.hours + 1) % 24;
+        banner(`${clockText(game.hours)} · ${dayPart(game.hours)}`);
+      }
+      break;
+    case "Minus":
+      view.setCell(view.cellH - 1);
+      break;
+    case "Equal":
+      view.setCell(view.cellH + 1);
+      break;
+    case "Delete":
+      // na tela de título: apaga o jogo salvo e recomeça
+      if (!started) {
+        store(SAVE_KEY, null);
+        location.reload();
+      }
+      break;
   }
-  if (e.code === "Minus") view.setCell(view.cellH - 1);
-  if (e.code === "Equal") view.setCell(view.cellH + 1);
-  if (e.code === "Space" || e.code.startsWith("Arrow")) e.preventDefault();
+  if (e.code === "Space" || e.code === "Tab" || e.code.startsWith("Arrow")) e.preventDefault();
 });
 document.addEventListener("keyup", (e) => keys.delete(e.code));
 window.addEventListener("blur", () => keys.clear());
 window.addEventListener("resize", () => view.resize());
+window.addEventListener("pagehide", save);
 
 const axis = (neg: string[], pos: string[]) =>
   (pos.some((k) => keys.has(k)) ? 1 : 0) - (neg.some((k) => keys.has(k)) ? 1 : 0);
@@ -132,53 +373,303 @@ function readInput(): Input {
     moveZ: axis(["KeyS", "ArrowDown"], ["KeyW", "ArrowUp"]),
     jump: keys.has("Space"),
     dash: dashQueued,
-    heal: false,
+    heal: healQueued,
     fire,
     aim,
     yaw,
     pitch,
   };
   dashQueued = false;
+  healQueued = false;
   return input;
 }
 
 // ---- HUD ----------------------------------------------------------------------
+function setText(e: HTMLElement, text: string): void {
+  if (e.textContent !== text) e.textContent = text;
+}
+
+/** Monta o painel com linhas simples: título, corpo, opções numeradas e rodapé. */
+function drawPanel(kind: string, title: string, body: string, options: { label: string; enabled: boolean; note?: string }[], foot: string): void {
+  const sig = `${kind}|${title}|${body}|${options.map((o) => `${o.label}${o.enabled}${o.note ?? ""}`).join("|")}|${foot}`;
+  if (panelEl.dataset.sig === sig) return;
+  panelEl.dataset.sig = sig;
+  panelEl.className = kind === "mapa" ? "hud map" : "hud";
+  panelEl.replaceChildren();
+  const add = (cls: string, text: string): HTMLElement => {
+    const s = document.createElement("span");
+    s.className = cls;
+    s.textContent = text;
+    panelEl.append(s);
+    return s;
+  };
+  add("title", title);
+  if (body) add("", body);
+  options.forEach((o, i) => {
+    const line = add(o.enabled ? "opt" : "opt dim", "");
+    const key = document.createElement("span");
+    key.className = "key";
+    key.textContent = String(i + 1);
+    line.append(key, o.label + (o.note ? `  (${o.note})` : ""));
+  });
+  if (foot) add("foot", foot);
+}
+
+function clearPanel(): void {
+  if (panelEl.dataset.sig === "") return;
+  panelEl.dataset.sig = "";
+  panelEl.replaceChildren();
+}
+
+const PERK_NOTE: Record<string, string> = {
+  twin: "+1 lasca por disparo (metade do dano, sem gastar virote)",
+  flask: "+2 poções na bolsa, agora",
+};
+
+function activeTarget(): { x: number; z: number } | null {
+  for (const e of journal(game.story)) if (!e.done && e.target) return e.target;
+  return null;
+}
+
+function drawPanels(): void {
+  const st = game.story;
+  if (game.dead) {
+    drawPanel("morte", "VOCÊ CAIU", "o frio de Brumafria não espera ninguém.\num quarto do seu ouro fica aqui, num saco, até você voltar pra buscar.", [], "E  acordar");
+    return;
+  }
+  if (game.talk) {
+    const v = viewTalk(st, game.talk);
+    drawPanel("fala", v.speaker.toUpperCase(), `${v.text}\n`, v.options, "1–9 escolher · E a primeira · X sair");
+    return;
+  }
+  if (game.perkOffers.length > 0) {
+    const opts = game.perkOffers.map((id) => {
+      const u = upgradeById(id);
+      return { label: u ? `${u.name} — ${PERK_NOTE[id] ?? u.desc}` : id, enabled: true };
+    });
+    drawPanel("nivel", `NÍVEL ${st.level}`, "o vale te endureceu. escolha uma vantagem:\n", opts, "1–3 escolher");
+    return;
+  }
+  if (panel === "diario") {
+    const list = journal(st);
+    const lines = list.length
+      ? list.map((e) => (e.done ? `  [x] ${e.title}` : `  [ ] ${e.title}\n      ${e.objective}`)).join("\n")
+      : "  nada anotado ainda. siga a estrada até Vau do Corvo.";
+    const places = PLACES.filter((p) => p.discover > 0);
+    const body =
+      `${lines}\n\n` +
+      `  lugares descobertos   ${game.discovered.length} de ${places.length}\n` +
+      `  achados fora da estrada   ${game.found.length} de ${finds().length}\n` +
+      `  dragões abatidos   ${game.dragons}`;
+    drawPanel("diario", "DIÁRIO", body, [], "J fechar");
+    return;
+  }
+  if (panel === "bolsa") {
+    const ids = Object.keys(ITEMS) as ItemId[];
+    const have = ids.filter((id) => st.items[id] > 0);
+    const items = have.length
+      ? have.map((id) => `  ${String(st.items[id]).padStart(3)} × ${ITEMS[id].name}${id === "virote" ? ` (cabem ${st.maxBolts})` : ""}\n        ${ITEMS[id].desc}`).join("\n")
+      : "  bolsa vazia.";
+    const next = xpForLevel(st.level + 1);
+    const body =
+      `${items}\n\n  ouro   ${st.gold}\n\n` +
+      `  nível ${st.level}   experiência ${st.xp} de ${next}\n` +
+      `  dano do virote ${Math.round(game.stats.boltDamage + st.boltBonus)}   recarga ${game.stats.reload.toFixed(2)} s   crítico ×${game.stats.headMult.toFixed(2)}\n` +
+      `  vida ${Math.round(game.player.hp)} de ${game.player.maxHp}   fôlego ${game.player.maxStamina}`;
+    drawPanel("bolsa", "BOLSA", body, [], "I fechar");
+    return;
+  }
+  if (panel === "mapa") {
+    const markers: MapMarker[] = [];
+    const t = activeTarget();
+    if (t) markers.push({ x: t.x, z: t.z, glyph: "!" });
+    if (game.sack) markers.push({ x: game.sack.x, z: game.sack.z, glyph: "$" });
+    for (const f of finds()) if (game.found.includes(f.id)) markers.push({ x: f.x, z: f.z, glyph: "x" });
+    const p = game.player;
+    const rows = renderMap({ cols: 110, rows: 46, discovered: game.discovered, player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, markers });
+    const all = mapLegend(game.discovered);
+    const known = all.filter((l) => !l.startsWith("?"));
+    const hidden = all.length - known.length;
+    const legend = known.join("   ") + (hidden > 0 ? `   ?  ${hidden} lugares por descobrir` : "");
+    drawPanel("mapa", "TERRAS DE BRUMAFRIA", `${rows.join("\n")}\n\n${legend}\n@ você   ! objetivo   x achado   $ seu ouro   = estrada   ~ água   ^ serra`, [], "M fechar");
+    return;
+  }
+  clearPanel();
+}
+
 function drawHud(): void {
   const p = game.player;
+  const st = game.story;
   const markers: Marker[] = [];
-  for (const pl of PLACES) {
-    if (pl.discover <= 0) continue;
-    const d = Math.hypot(pl.x - p.pos.x, pl.z - p.pos.z);
-    if (d < 12) continue;
-    if (game.discovered.includes(pl.id)) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "o" });
-    else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?" });
+  if (game.zone !== "cripta") {
+    for (const pl of PLACES) {
+      if (pl.discover <= 0) continue;
+      const d = Math.hypot(pl.x - p.pos.x, pl.z - p.pos.z);
+      if (d < 12) continue;
+      if (game.discovered.includes(pl.id)) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "o" });
+      else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?" });
+    }
+    if (game.sack) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, game.sack.x, game.sack.z), glyph: "$" });
+    const t = activeTarget();
+    if (t && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) > 6) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!" });
   }
-  const strip = compass(p.yaw, 61, Math.PI * 0.75, markers);
-  compassEl.textContent = `<${strip}>`;
-  whereEl.textContent = `${game.at ? place(game.at).name : "Brumafria"}\n${clockText(game.hours)} · ${dayPart(game.hours)}`;
-  vitalsEl.textContent = `VIDA   ${bar(p.hp / p.maxHp, 22)}\nFÔLEGO ${bar(p.stamina / p.maxStamina, 22)}`;
-  bowEl.textContent = "";
+  setText(compassEl, `<${compass(p.yaw, 61, Math.PI * 0.75, markers)}>`);
+  const where = game.zone === "cripta" ? "Túmulo de Ossofundo" : game.zone === "duelo" ? "Pico da Cinza" : game.at ? place(game.at).name : "Brumafria";
+  setText(whereEl, game.zone === "cripta" ? where : `${where}\n${clockText(game.hours)} · ${dayPart(game.hours)}`);
+
+  const first = journal(st).find((e) => !e.done);
+  setText(questEl, first ? `${first.title}\n${first.objective}` : "");
+
+  setText(vitalsEl, `VIDA   ${bar(p.hp / p.maxHp, 22, "=", " ")}\nFÔLEGO ${bar(p.stamina / p.maxStamina, 22, "-", " ")}`);
+  const bow = game.duel ? game.duel.bow : game.combat.bow;
+  const state = p.focus > 0 ? "FOCO" : bow.loaded ? "armada" : "recarregando";
+  const ammo = game.zone === "duelo" ? "virotes em brasa" : `virotes ${st.items.virote}/${st.maxBolts}`;
+  setText(bowEl, `${state}\n${ammo}\npoções ${st.items.pocao} [Q]   ouro ${st.gold}`);
+  bowEl.classList.toggle("focus", p.focus > 0);
+  crossEl.classList.toggle("focus", p.focus > 0);
+
+  // alvo: o dragão no duelo; fora dele, o último bicho ferido
+  let boss = "";
+  let enraged = false;
+  if (game.duel) {
+    const d = game.duel.dragon;
+    const name = game.duel.round === 1 ? "DRAGÃO RUBRO" : `DRAGÃO DA LINHAGEM · ${game.duel.round}º`;
+    boss = `${name}\n${bar(d.hp / d.maxHp, 40, "=", " ")}`;
+    enraged = d.enraged;
+  } else if (targetT > 0) {
+    const a = game.combat.actors.find((x) => x.id === targetId);
+    if (a && a.state !== "dead") boss = `${ACTOR[a.kind].name}\n${bar(a.hp / a.maxHp, 24, "=", " ")}`;
+  }
+  setText(bossEl, boss);
+  bossEl.classList.toggle("enraged", enraged);
+
+  const pr = game.prompt;
+  setText(promptEl, pr && !modal() ? `[E] ${pr.label}` : "");
+
+  drawPanels();
 
   let msg = "";
-  if (!tour && !params.has("go")) {
+  if (!demo) {
     if (!started) {
       msg =
         "B E S T E I R O\n\nas terras de brumafria\n\n" +
-        "os dragões voltaram ao pico da cinza.\nvocê chega pela estrada do sul com uma besta e nada mais.\n\n" +
-        "WASD  andar          MOUSE  olhar          ESPAÇO  pular\n" +
-        "SHIFT  esquivar      T  esperar uma hora   P  paleta\n" +
-        "O  contorno          - / =  tamanho da letra\n\n" +
-        "[ clique para começar ]";
-    } else if (!locked()) msg = "PAUSADO\n\n[ clique para voltar ]";
+        "os dragões voltaram ao pico da cinza.\nvocê chega pela estrada do sul com uma besta (arco de gatilho) e nada mais.\n" +
+        "siga a estrada até a vila de Vau do Corvo e procure a anciã.\n\n" +
+        "W A S D  andar            MOUSE  olhar            ESPAÇO  pular\n" +
+        "CLIQUE  atirar            BOTÃO DIREITO  mirar    SHIFT  esquivar\n" +
+        "E  falar, abrir, pegar    Q  beber poção          T  esperar uma hora\n" +
+        "J  diário    I  bolsa     M  mapa\n\n" +
+        "na faixa do topo (a bússola):  ?  lugar novo por perto   o  lugar já visitado   !  seu objetivo\n" +
+        "P  trocar as cores    O  ligar/desligar o traço de contorno    - e =  letra menor/maior    U  som\n\n" +
+        (loaded ? "[ clique para continuar ]      DELETE  apaga o jogo salvo e recomeça" : "[ clique para começar ]");
+    } else if (!locked()) msg = "PAUSADO\n\no jogo foi salvo.\n\n?  lugar novo   o  lugar visitado   !  objetivo\n\n[ clique para voltar ]";
   }
-  if (msgEl.textContent !== msg) msgEl.textContent = msg;
+  setText(msgEl, msg);
 }
 
+// ---- eventos → som, avisos --------------------------------------------------------
+function storyToast(e: StoryEvent): void {
+  switch (e.type) {
+    case "quest":
+      toast(`${e.done ? "MISSÃO CUMPRIDA" : "MISSÃO"} · ${e.title}\n${e.text}`, true);
+      sfx.play({ type: "round" });
+      save();
+      break;
+    case "item":
+      toast(`${e.n > 0 ? "+" : ""}${e.n} ${ITEMS[e.item].name.toLowerCase()}`);
+      break;
+    case "gold":
+      toast(`${e.n > 0 ? "+" : ""}${e.n} ouro`);
+      break;
+    case "level":
+      banner(`NÍVEL ${e.level}`);
+      break;
+    case "toast":
+      toast(e.text);
+      break;
+    case "xp":
+      break;
+  }
+}
+
+let duelEvents: GameEvent[] = [];
+
 function react(e: WorldEvent): void {
-  if (e.type === "discover") {
-    banner(`DESCOBERTO · ${place(e.place).name}`);
-    sfx.play({ type: "round" });
-  } else if (e.type === "jump") sfx.play({ type: "jump" });
+  switch (e.type) {
+    case "discover":
+      banner(`DESCOBERTO · ${place(e.place).name}`);
+      sfx.play({ type: "round" });
+      save();
+      break;
+    case "found":
+      banner(`ACHADO · ${e.find.name}`);
+      sfx.play({ type: "round" });
+      save();
+      break;
+    case "jump":
+    case "land":
+    case "dash":
+    case "drink":
+    case "healed":
+    case "perfect":
+      sfx.play({ type: e.type });
+      if (e.type === "perfect") floatText({ x: game.player.pos.x, y: game.player.pos.y + 1.2, z: game.player.pos.z }, "ESQUIVA PERFEITA", "perfect");
+      break;
+    case "hurt":
+      sfx.play({ type: "hurt", dmg: e.dmg });
+      break;
+    case "died":
+      sfx.play({ type: "lost" });
+      panel = "none";
+      break;
+    case "zone":
+      fadeT = 0.9;
+      break;
+    case "duelStart":
+      banner(game.duel && game.duel.round > 1 ? "O PRÓXIMO DA LINHAGEM" : "O DRAGÃO RUBRO DESCE");
+      sfx.play({ type: "roar" });
+      break;
+    case "duelEnd":
+      save();
+      break;
+    case "story":
+      storyToast(e.e);
+      break;
+    case "toast":
+      toast(e.text);
+      break;
+    case "duel":
+      duelEvents.push(e.e);
+      sfx.play(e.e);
+      if (e.e.type === "hit") {
+        floatText(e.e.pos, String(e.e.dmg), e.e.crit ? "crit" : "");
+        crossEl.classList.add("hit");
+        window.setTimeout(() => crossEl.classList.remove("hit"), 90);
+      } else if (e.e.type === "won") banner("O DRAGÃO CAIU");
+      break;
+    case "combat": {
+      const c = e.e;
+      if (c.type === "shot") sfx.play({ type: "shot", focus: c.focus });
+      else if (c.type === "reloaded") sfx.play({ type: "reloaded" });
+      else if (c.type === "noAmmo") toast("aljava vazia. o ferreiro de Vau do Corvo vende virotes.");
+      else if (c.type === "hit") {
+        sfx.play({ type: "hit", pos: c.pos, dmg: c.dmg, crit: c.crit });
+        floatText(c.pos, String(c.dmg), c.crit ? "crit" : "");
+        targetId = c.id;
+        targetT = 5;
+        crossEl.classList.add("hit");
+        window.setTimeout(() => crossEl.classList.remove("hit"), 90);
+      } else if (c.type === "kill") {
+        toast(`abateu: ${ACTOR[c.kind].name}`);
+        targetT = 0;
+      } else if (c.type === "boltPickup") toast(`+${c.n} virote${c.n > 1 ? "s" : ""} recolhido${c.n > 1 ? "s" : ""}`);
+      break;
+    }
+    case "enter":
+    case "splash":
+    case "respawn":
+      break;
+  }
 }
 
 // ---- laço -----------------------------------------------------------------------
@@ -191,22 +682,41 @@ function frame(now: number): void {
   requestAnimationFrame(frame);
   const real = Math.min(0.1, (now - last) / 1000);
   last = now;
-  const events: WorldEvent[] = [];
-  if (running()) {
+  duelEvents = [];
+  // `?talk=`: abre a conversa sozinho assim que o personagem estiver ao alcance (print)
+  if (talkNpc && !autoTalked && game.prompt?.kind === "npc") {
+    autoTalked = true;
+    doInteract();
+  }
+  if (running() && !modal()) {
     acc += real;
     while (acc >= STEP) {
       stepOverworld(game, readInput(), STEP);
-      events.push(...game.events);
+      drain();
       acc -= STEP;
+      if (modal()) {
+        // abriu conversa, nível ou morte no meio do quadro: o mundo para aqui
+        acc = 0;
+        fire = false;
+        aim = false;
+        break;
+      }
+    }
+    targetT = Math.max(0, targetT - real);
+    saveT += real;
+    if (saveT > 45 && game.zone === "mundo" && !nearThreat(game)) {
+      saveT = 0;
+      save();
     }
   } else {
-    // parado na tela de título: o olhar ainda vale, pra câmera não ficar torta
+    // parado (título, pausa, painel): o olhar ainda vale, pra câmera não ficar torta
     game.player.yaw = yaw;
     game.player.pitch = pitch;
+    dashQueued = false;
+    healQueued = false;
   }
-  events.forEach(react);
   fadeT = Math.max(0, fadeT - real);
-  view.render(game, real, aim, Math.min(1, fadeT));
+  view.render(game, real, aim && !modal(), Math.min(1, fadeT), duelEvents);
   drawHud();
   frames++;
   fpsT += real;

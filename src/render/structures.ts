@@ -31,6 +31,20 @@ export const STRUCTURE_SIZE: Record<StructureKind, { w: number; d: number; h: nu
   pillar: { w: 3, d: 3, h: 10 },
   brazier: { w: 1, d: 1, h: 1.6 },
   crates: { w: 2, d: 2, h: 1.6 },
+  grave: { w: 2.4, d: 3.4, h: 1.6 },
+  cairn: { w: 2.2, d: 2.2, h: 2.5 },
+  hut: { w: 4.5, d: 4.5, h: 3.8 },
+  wreck: { w: 3.6, d: 4.2, h: 1.8 },
+  gallows: { w: 3.2, d: 2, h: 5 },
+  runestone: { w: 2, d: 1.2, h: 4.6 },
+  boat: { w: 2.2, d: 5, h: 1.3 },
+  slag: { w: 6, d: 5, h: 2.8 },
+  rails: { w: 2.4, d: 10, h: 1.2 },
+  hides: { w: 4.5, d: 1.6, h: 2.4 },
+  beacon: { w: 2.2, d: 2.2, h: 12 },
+  chest: { w: 1.2, d: 0.8, h: 0.8 },
+  banner: { w: 2.4, d: 1.2, h: 6 },
+  statue: { w: 1.6, d: 1.6, h: 4 },
 };
 
 // ---- aleatório e tons ----------------------------------------------------------------------
@@ -1447,6 +1461,484 @@ function crates(s: Structure, m: Builder, r: Rng): void {
   for (const by of [0.15, sz * 0.9 - 0.2]) m.cyl(0.43, 0.43, 0.06, 10, 0.55, by, 0.5, r.t(IRON), { skip: TOP | BOT });
 }
 
+// ---- achados e marcos: covas, marcos, cabanas, carroças, forca, runas, botes, escória ----------
+
+const BONE: Range = [0.84, 0.94];
+const CLOTH: Range = [0.72, 0.85];
+const SKIN: Range = [0.6, 0.88];
+const EARTH: Range = [0.28, 0.38];
+
+/** Alicerce escondido sob o chão (some no relevo): caixa sem tampa nem fundo, `depth` abaixo de y = 0. */
+function skirt(m: Builder, w: number, d: number, depth = 2.5, tone = 0.4): void {
+  m.box(w, depth, d, 0, -depth, 0, tone, { skip: TOP | BOT });
+}
+
+/** Roda de varas (aro de barras e raios) deitada no plano local xy, com o centro na origem. */
+function wheelRing(m: Builder, r: Rng, R: number, thick: number): void {
+  const n = 10;
+  const phase = r.r(0, 1);
+  const pts: V3[] = [];
+  for (let k = 0; k < n; k++) {
+    const an = phase + (2 * PI * k) / n;
+    pts.push([R * Math.cos(an), R * Math.sin(an), 0]);
+  }
+  pts.forEach((p, k) => m.bar(p, pts[(k + 1) % n], thick, r.t(TIMBER)));
+  for (let k = 0; k < n; k += 2) m.bar([0, 0, 0], pts[k], thick * 0.7, r.t(TIMBER));
+  m.cyl(0.13, 0.13, 0.26, 7, 0, 0, -0.13, 0.2, { rx: PI / 2 });
+}
+
+/** Esqueleto deitado ao longo de z, com a caveira em -z; `x`, `z` no chão. */
+function skeleton(m: Builder, r: Rng, x: number, z: number): void {
+  m.box(0.22, 0.2, 0.26, x, 0.02, z - 0.85, r.t(BONE));
+  for (const sx of [-1, 1]) m.box(0.06, 0.06, 0.04, x + sx * 0.06, 0.1, z - 0.72, HOLE);
+  m.bar([x, 0.09, z - 0.65], [x + 0.03, 0.1, z + 0.55], 0.06, r.t(BONE));
+  for (let k = 0; k < 5; k++) {
+    const zz = z - 0.5 + k * 0.17;
+    for (const sx of [-1, 1]) {
+      m.bar([x, 0.1, zz], [x + sx * 0.22, 0.2, zz + 0.04], 0.045, r.t(BONE));
+      m.bar([x + sx * 0.22, 0.2, zz + 0.04], [x + sx * 0.14, 0.03, zz + 0.07], 0.04, r.t(BONE));
+    }
+  }
+  for (const sx of [-1, 1]) {
+    m.bar([x + sx * 0.1, 0.06, z + 0.55], [x + sx * 0.16, 0.06, z + 1.15], 0.07, r.t(BONE));
+    m.bar([x + sx * 0.16, 0.06, z + 1.15], [x + sx * 0.3, 0.05, z + 1.65], 0.055, r.t(BONE));
+    m.bar([x + sx * 0.22, 0.07, z - 0.5], [x + sx * 0.55, 0.05, z - 0.05], 0.05, r.t(BONE));
+  }
+}
+
+function grave(s: Structure, m: Builder, r: Rng): void {
+  const { w, d, h } = s;
+  m.box(w * 0.62, 0.3, d * 0.72, 0, -0.3, 0.25, r.t(EARTH), { skip: TOP | BOT });
+  // montinho de terra
+  m.prism(w * 0.62, d * 0.72, w * 0.36, d * 0.52, 0.5, 0, 0, 0.25, r.t(EARTH));
+  m.box(w * 0.3, 0.06, d * 0.4, 0, 0.5, 0.25, r.t(EARTH), { skip: BOT });
+  // lápide torta na cabeceira, com uma cruz riscada
+  m.frame(0, 0, -d / 2 + 0.5, r.r(-0.1, 0.05), r.r(-0.15, 0.15), r.r(0.12, 0.22), () => {
+    const stoneH = h - 0.3;
+    m.prism(0.9, 0.24, 0.74, 0.2, stoneH, 0, -0.2, 0, r.t(STONE));
+    m.prism(0.74, 0.2, 0.34, 0.16, 0.3, 0, stoneH - 0.2, 0, r.t(STONE));
+    m.box(0.07, 0.62, 0.04, 0, stoneH * 0.45, 0.12, 0.28, { skip: BACK | BOT });
+    m.box(0.36, 0.07, 0.04, 0, stoneH * 0.45 + 0.34, 0.12, 0.28, { skip: BACK | BOT });
+  });
+  // montinho de pedras aos pés
+  for (let k = 0; k < 5; k++) m.chunk(r, r.r(0.32, 0.46), r.r(-0.4, 0.4), 0, d / 2 - 0.55 + r.r(-0.15, 0.2), r.t(STONE), 0.4);
+  for (let k = 0; k < 2; k++) m.chunk(r, r.r(0.28, 0.36), r.r(-0.2, 0.2), 0.3, d / 2 - 0.5 + r.r(-0.1, 0.1), r.t(STONE), 0.4);
+  m.chunk(r, 0.26, r.r(-0.08, 0.08), 0.55, d / 2 - 0.5, r.t(STONE), 0.3);
+}
+
+function cairn(s: Structure, m: Builder, r: Rng): void {
+  const { w, h } = s;
+  skirt(m, w * 0.8, w * 0.8);
+  m.cyl(w * 0.4, w * 0.18, h * 0.82, 7, 0, 0, 0, r.t(STONE_DARK));
+  // fiadas de pedras soltas, cada uma menor e mais fechada
+  const layers: readonly (readonly [number, number, number, number])[] = [
+    [6, w * 0.3, w * 0.46, 0],
+    [5, w * 0.2, w * 0.4, h * 0.22],
+    [4, w * 0.13, w * 0.34, h * 0.42],
+    [3, w * 0.07, w * 0.3, h * 0.6],
+  ];
+  for (const [n, rad, size, y] of layers) {
+    const a0 = r.r(0, 2 * PI);
+    for (let k = 0; k < n; k++) {
+      const an = a0 + (2 * PI * k) / n + r.r(-0.2, 0.2);
+      m.chunk(r, size * r.r(0.85, 1.1), Math.sin(an) * rad, y, Math.cos(an) * rad, r.t(STONE), 0.35);
+    }
+  }
+  m.chunk(r, w * 0.24, r.r(-0.05, 0.05), h * 0.76, r.r(-0.05, 0.05), r.t(STONE), 0.25);
+  // laje fina em pé no topo
+  m.prism(0.34, 0.16, 0.2, 0.12, h * 0.16, 0, h * 0.84, 0, r.t(STONE), { ry: r.r(0, PI), rz: r.r(-0.15, 0.15) });
+}
+
+function hut(s: Structure, m: Builder, g: Builder, r: Rng): void {
+  const { w, h } = s;
+  const hw = w / 2 - 0.55; // meia largura da parede
+  const base = 0.45;
+  const rowH = 0.4;
+  const rows = 5;
+  const top = base + rows * rowH;
+  skirt(m, 2 * hw + 0.5, 2 * hw + 0.5);
+  m.frame(0, 0, 0, r.r(-0.03, 0.03), r.r(-0.05, 0.05), r.r(0.02, 0.05), () => {
+    // base de pedra solta
+    m.box(2 * hw + 0.4, base, 2 * hw + 0.4, 0, 0, 0, r.t(STONE_DARK), { skip: BOT });
+    for (let k = 0; k < 10; k++) {
+      const an = (2 * PI * k) / 10 + r.r(-0.15, 0.15);
+      const e = hw + 0.25;
+      const c = Math.max(-e, Math.min(e, Math.cos(an) * e * 1.4));
+      const q = Math.max(-e, Math.min(e, Math.sin(an) * e * 1.4));
+      m.chunk(r, r.r(0.4, 0.6), c, 0, q, r.t(STONE), 0.3);
+    }
+    // paredes de toras: as de trás e dos lados inteiras, a da frente com o vão da porta
+    const L = 2 * hw + 0.6;
+    const door = 0.5;
+    for (let k = 0; k < rows; k++) {
+      const yc = base + (k + 0.5) * rowH;
+      const t = r.t(TIMBER);
+      m.cyl(0.2, 0.2, L, 6, 0, yc - L / 2, -hw, t, { rz: PI / 2 });
+      for (const sx of [-1, 1]) m.cyl(0.2, 0.2, L, 6, sx * hw, yc + 0.2 - L / 2, 0, r.t(TIMBER), { rx: PI / 2 });
+      if (k === rows - 1) {
+        m.cyl(0.2, 0.2, L, 6, 0, yc - L / 2, hw, r.t(TIMBER), { rz: PI / 2 });
+      } else {
+        const segL = hw + 0.3 - door;
+        for (const sx of [-1, 1]) m.cyl(0.2, 0.2, segL, 6, sx * (door + segL / 2), yc - segL / 2, hw, r.t(TIMBER), { rz: PI / 2 });
+      }
+    }
+    // porta (vão escuro e batentes) e janelinha
+    m.box(2 * door - 0.1, base + 4 * rowH - 0.05, 0.1, 0, base * 0.4, hw + 0.02, HOLE);
+    for (const sx of [-1, 1]) m.box(0.14, base + 4 * rowH, 0.2, sx * (door + 0.02), 0, hw + 0.18, r.t(TIMBER));
+    m.box(0.6, 0.5, 0.1, 1.15, 1.05, hw + 0.2, 0.15);
+    // telhado de duas águas, de sapê
+    const a = 1.3;
+    const th = 0.45;
+    const ridge = top + 1.15;
+    const cx = a * Math.cos(th);
+    const cy = ridge - a * Math.sin(th);
+    for (const sx of [-1, 1]) m.box(2 * a, 0.16, 2 * hw + 1.1, sx * cx, cy - 0.08, 0, r.t(THATCH), { rz: -sx * th });
+    m.box(0.2, 0.2, 2 * hw + 1.2, 0, ridge - 0.1, 0, r.t(TIMBER));
+    const e = 2 * a * Math.cos(th) - 0.05;
+    for (const sz of [-1, 1]) m.quad2([-e, top, sz * (hw + 0.05)], [e, top, sz * (hw + 0.05)], [0, ridge - 0.05, sz * (hw + 0.05)], [0, ridge - 0.05, sz * (hw + 0.05)], r.t(PLANK));
+    // chaminé de pedra no canto de trás, saindo acima do telhado
+    const cxh = hw - 0.3;
+    const czh = -hw + 0.3;
+    const chH = h - 0.1;
+    let y = 0;
+    for (let k = 0; k < 4; k++) {
+      const hh = chH / 4;
+      m.prism(0.85 - k * 0.05, 0.85 - k * 0.05, 0.8 - k * 0.05, 0.8 - k * 0.05, hh, cxh + r.r(-0.03, 0.03), y, czh + r.r(-0.03, 0.03), r.t(STONE), { ry: r.r(-0.1, 0.1), skip: k === 0 ? BOT : 0 });
+      y += hh;
+    }
+    m.box(1.0, 0.12, 1.0, cxh, chH, czh, r.t(STONE_DARK));
+    m.box(0.45, 0.02, 0.45, cxh, chH + 0.12, czh, HOLE);
+    // brasa na boca da chaminé
+    g.box(0.3, 0.05, 0.3, cxh, chH + 0.12, czh, 1);
+  });
+  // luz de dentro, na janelinha
+  g.box(0.42, 0.34, 0.04, 1.15, 1.13, hw + 0.27, 1);
+}
+
+function wreck(m: Builder, r: Rng): void {
+  skirt(m, 2.0, 3.4, 0.3, 0.28);
+  const tilt = 1.3 + r.r(-0.08, 0.08);
+  const L = 3.0;
+  const bw = 0.75;
+  // carroça deitada de lado: monta em pé num quadro e gira em torno de z
+  m.frame(0, 0.74, 0, 0, 0, tilt, () => {
+    for (let k = 0; k < 4; k++) {
+      if (k === 2 && r.chance(0.5)) continue;
+      m.box(0.34, 0.08, L, -0.51 + k * 0.34, 0, 0, r.t(PLANK), { skip: BOT });
+    }
+    m.box(0.08, 0.45, L, -bw, 0, 0, r.t(PLANK), { skip: BOT });
+    m.box(0.08, 0.38, L * 0.6, bw, 0, -L * 0.2, r.t(PLANK), { skip: BOT });
+    m.box(2 * bw, 0.45, 0.08, 0, 0, -L / 2 + 0.04, r.t(PLANK), { skip: BOT });
+    m.box(2 * bw, 0.22, 0.08, 0, 0, L / 2 - 0.04, r.t(PLANK), { skip: BOT });
+    m.bar([-0.85, -0.45, 0], [0.85, -0.45, 0], 0.11, r.t(TIMBER));
+    m.bar([0.05, -0.4, L / 2], [0.12, -0.5, L / 2 + 0.95], 0.1, r.t(TIMBER));
+    m.bar([0, -0.4, L / 2], [-0.3, -0.45, L / 2 + 0.7], 0.08, r.t(TIMBER));
+    // a roda que ficou no eixo, de pé no alto (a outra soltou-se)
+    m.at(0.95, -0.45, 0, PI / 2, () => wheelRing(m, r, 0.6, 0.1));
+  });
+  // a roda solta, deitada no chão
+  m.at(-1.35, 0.1, 0.9, 0, () => m.frame(0, 0, 0, PI / 2, 0, 0, () => wheelRing(m, r, 0.55, 0.1)));
+  skeleton(m, r, 1.3, -0.5);
+  // um saco de pano rasgado
+  m.prism(0.5, 0.36, 0.3, 0.24, 0.3, -0.2, 0, -1.55, r.t(CLOTH), { ry: 0.5 });
+}
+
+function gallows(s: Structure, m: Builder, r: Rng): void {
+  const { w, h } = s;
+  const px = -w / 2 + 0.55;
+  // plataforma de tábuas com degrau e alçapão
+  m.box(w - 0.3, 0.4, 1.7, 0.1, 0, 0, r.t(PLANK), { skip: BOT });
+  m.box(0.7, 0.2, 1.1, w / 2 - 0.1, 0, 0, r.t(PLANK), { skip: BOT });
+  m.box(0.9, 0.02, 0.9, px + 2.0, 0.4, 0, HOLE, { skip: BOT });
+  for (let k = 0; k < 4; k++) m.box(0.05, 0.1, 1.7, -1.0 + k * 0.7, 0.4, 0, r.t(TIMBER), { skip: BOT });
+  // poste, viga, escora
+  m.box(0.42, h + 2.5 - 0.1, 0.42, px, -2.5, 0, r.t(TIMBER), { rz: r.r(-0.015, 0.015) });
+  m.prism(0.56, 0.56, 0.36, 0.36, 0.1, px, h - 0.1, 0, r.t(TIMBER));
+  m.bar([px, h - 0.45, 0], [px + 2.45, h - 0.5, 0], 0.3, r.t(TIMBER));
+  m.bar([px, h - 1.75, 0], [px + 1.15, h - 0.55, 0], 0.2, r.t(TIMBER));
+  m.box(0.34, 0.14, 0.34, px + 2.45, h - 0.57, 0, r.t(TIMBER));
+  // corda, laço e um saco de pano pendurado
+  const rx = px + 2.0;
+  m.bar([rx, h - 0.6, 0], [rx, h - 1.6, 0], 0.05, 0.22);
+  const n = 8;
+  for (let k = 0; k < n; k++) {
+    const a0 = (2 * PI * k) / n;
+    const a1 = (2 * PI * (k + 1)) / n;
+    m.bar([rx + 0.2 * Math.cos(a0), h - 1.8 + 0.2 * Math.sin(a0), 0], [rx + 0.2 * Math.cos(a1), h - 1.8 + 0.2 * Math.sin(a1), 0], 0.05, 0.22);
+  }
+  m.prism(0.42, 0.3, 0.26, 0.2, 0.95, rx, h - 2.8, 0, r.t(CLOTH), { rz: 0.06 });
+}
+
+function runestone(s: Structure, m: Builder, g: Builder, r: Rng): void {
+  const { w, d, h } = s;
+  const k = h / 4.6;
+  // seções: base larga, meio e ponta; a frente (+z) de cada altura segue o tronco de pirâmide
+  const segs: readonly (readonly [number, number, number, number, number])[] = [
+    [w, d * 0.92, w * 0.85, d * 0.8, 2.0 * k],
+    [w * 0.85, d * 0.8, w * 0.68, d * 0.68, 1.6 * k],
+    [w * 0.68, d * 0.68, w * 0.28, d * 0.34, 1.0 * k],
+  ];
+  const zf = (y: number): number => {
+    let y0 = 0;
+    for (const [, db, , dt, hh] of segs) {
+      if (y <= y0 + hh) return (db + (dt - db) * ((y - y0) / hh)) / 2;
+      y0 += hh;
+    }
+    return segs[2][3] / 2;
+  };
+  skirt(m, w * 0.95, d * 0.9);
+  let y = 0;
+  segs.forEach(([wb, db, wt, dt, hh], i) => {
+    m.prism(wb, db, wt, dt, hh, 0, y, 0, r.t(STONE), { skip: i === 0 ? BOT : 0 });
+    y += hh;
+  });
+  for (let q = 0; q < 4; q++) m.chunk(r, r.r(0.3, 0.5), r.r(-w * 0.45, w * 0.45), 0, r.r(-0.2, 0.2) + (q % 2 ? 0.3 : -0.3), r.t(STONE), 0.4);
+  // sulcos que brilham: um traço central, uma barra de fenda e três runas
+  const gz = (yy: number): number => zf(yy) + 0.03;
+  const line = (x0: number, y0: number, x1: number, y1: number): void => g.bar([x0, y0, gz(y0)], [x1, y1, gz(y1)], 0.07, 1, FRONT | BACK);
+  line(0, 0.9 * k, 0, 4.0 * k);
+  line(-0.7 * k, 2.0 * k, 0.7 * k, 2.0 * k);
+  line(-0.35 * k, 1.2 * k, -0.35 * k, 1.8 * k);
+  line(-0.35 * k, 1.8 * k, 0.1 * k, 1.5 * k);
+  line(0.35 * k, 2.4 * k, 0.35 * k, 3.1 * k);
+  line(0.35 * k, 3.1 * k, -0.1 * k, 2.75 * k);
+  line(0, 3.3 * k, -0.4 * k, 3.8 * k);
+  line(0, 3.3 * k, 0.4 * k, 3.8 * k);
+}
+
+/** Casco de bote por seções: o seed par o vira de cabeça pra baixo (emborcado), ímpar deixa de pé. */
+function boat(s: Structure, m: Builder, r: Rng): void {
+  const { w, d, h } = s;
+  const over = s.seed % 2 === 0;
+  const N = 12;
+  const half = d / 2 - 0.1;
+  const bm = w / 2 - 0.1;
+  const flip = (y: number): number => (over ? h - y : y);
+  const sec = (u: number): { b: number; gy: number; ky: number } => ({
+    b: bm * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(u), 2.2)), 0.55),
+    gy: h * 0.62 + h * 0.38 * u * u,
+    ky: 0.14 + 0.32 * u * u,
+  });
+  const pt = (u: number, side: number, lvl: number): V3 => {
+    const q = sec(u);
+    // lvl 0 = borda, 1 = meio, 2 = quilha
+    const y = lvl === 0 ? q.gy : lvl === 1 ? q.ky + (q.gy - q.ky) * 0.35 : q.ky;
+    const x = lvl === 0 ? q.b : lvl === 1 ? q.b * 0.72 : 0;
+    return [side * x, flip(y), u * half];
+  };
+  skirt(m, w * 0.6, d * 0.5, 0.3, 0.28);
+  for (let k = 0; k < N; k++) {
+    const u0 = -1 + (2 * k) / N;
+    const u1 = -1 + (2 * (k + 1)) / N;
+    for (const side of [-1, 1]) {
+      for (let lvl = 0; lvl < 2; lvl++) {
+        m.quad2(pt(u0, side, lvl), pt(u1, side, lvl), pt(u1, side, lvl + 1), pt(u0, side, lvl + 1), (k + lvl) % 2 ? r.r(0.42, 0.5) : r.r(0.3, 0.38));
+      }
+    }
+    // borda do casco
+    for (const side of [-1, 1]) m.bar(pt(u0, side, 0), pt(u1, side, 0), 0.07, r.t(TIMBER));
+  }
+  if (over) {
+    // quilha por cima e dois calços de pedra sob a borda, no meio
+    m.bar(pt(-0.9, 1, 2), pt(0.9, 1, 2), 0.09, r.t(TIMBER));
+    for (const side of [-1, 1]) m.chunk(r, 0.5, side * bm * 0.9, 0, 0.3 * side, r.t(STONE), 0.3);
+  } else {
+    // bancos, um remo no fundo e a ponta da proa
+    for (const u of [-0.4, 0.1, 0.55]) {
+      const q = sec(u);
+      m.box(2 * q.b * 0.92, 0.07, 0.26, 0, q.gy * 0.72, u * half, r.t(PLANK));
+    }
+    m.bar([-0.35, 0.3, -1.6], [0.4, 0.36, 1.2], 0.07, r.t(PLANK));
+    m.box(0.1, 0.04, 0.55, 0.42, 0.37, 1.45, r.t(PLANK), { ry: 0.2 });
+  }
+}
+
+function slag(s: Structure, m: Builder, r: Rng): void {
+  const { w, d, h } = s;
+  skirt(m, w * 0.85, d * 0.85);
+  m.prism(w * 0.86, d * 0.86, w * 0.58, d * 0.58, h * 0.46, 0, 0, 0, r.t([0.25, 0.32]));
+  m.prism(w * 0.56, d * 0.56, w * 0.26, d * 0.28, h * 0.4, 0.1, h * 0.44, 0.05, r.t([0.25, 0.34]), { ry: r.r(-0.3, 0.3) });
+  // blocos de escória e pedaços de minério claro espalhados pela encosta
+  for (let q = 0; q < 26; q++) {
+    const an = r.r(0, 2 * PI);
+    const rad = r.r(0.04, 0.44);
+    const yy = Math.max(0, h * 0.82 * (1 - rad / 0.46)) * r.r(0.55, 1);
+    const ore = q % 6 === 0;
+    m.chunk(r, r.r(0.45, ore ? 0.7 : 1.0), Math.cos(an) * rad * w, yy, Math.sin(an) * rad * d, ore ? r.r(0.66, 0.82) : r.r(0.12, 0.45), 0.45);
+  }
+  // duas escoras velhas saindo do monte
+  m.bar([-w * 0.2, 0.2, -d * 0.1], [-w * 0.3, h * 0.7, -d * 0.2], 0.2, r.t(TIMBER));
+  m.bar([w * 0.18, 0.4, d * 0.12], [w * 0.28, h * 0.55, d * 0.24], 0.18, r.t(TIMBER));
+}
+
+function rails(s: Structure, m: Builder, r: Rng): void {
+  const { d } = s;
+  const e = d / 2 - 0.3;
+  // dormentes sobre uma camada de cascalho; um falta e dois estão tortos
+  for (let z = -e + 0.2; z < e - 0.4; z += 0.6) {
+    if (r.chance(0.12)) continue;
+    m.box(1.5, 0.4, 0.2, 0, -0.3, z, r.t(TIMBER), { skip: BOT, ry: r.r(-0.06, 0.06) });
+  }
+  for (const sx of [-1, 1]) {
+    m.bar([sx * 0.55, 0.14, -e], [sx * 0.55, 0.14, e - 0.8], 0.1, r.t(IRON));
+    // a ponta do trilho entortou pra cima
+    m.bar([sx * 0.55, 0.14, e - 0.8], [sx * 0.5, 0.55, e], 0.1, r.t(IRON));
+  }
+  m.box(1.4, 0.4, 0.3, 0, 0, -e - 0.05, r.t(TIMBER));
+  // o vagonete saiu dos trilhos, com carga de minério
+  m.frame(0.1, 0, d / 2 - 2.6, 0, 0.3, 0.08, () => {
+    m.prism(1.1, 1.6, 1.5, 1.9, 0.7, 0, 0.3, 0, r.t(PLANK));
+    m.box(0.07, 0.55, 1.9, -0.76, 0.3, 0, r.t(IRON), { skip: BOT });
+    m.box(0.07, 0.55, 1.9, 0.76, 0.3, 0, r.t(IRON), { skip: BOT });
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) m.cyl(0.22, 0.22, 0.12, 8, sx * 0.62, 0.16, sz * 0.55, r.t(IRON), { rz: PI / 2 });
+    for (let k = 0; k < 4; k++) m.chunk(r, r.r(0.3, 0.46), r.r(-0.4, 0.4), 0.95, r.r(-0.6, 0.6), r.r(0.3, 0.5), 0.4);
+  });
+}
+
+/** Caveira de lobo no alto de uma estaca (focinho pra +z local). */
+function wolfSkull(m: Builder, r: Rng, x: number, y: number, z: number, ry: number): void {
+  m.at(x, y, z, ry, () => {
+    m.box(0.26, 0.2, 0.3, 0, 0, -0.08, r.t(BONE));
+    m.prism(0.13, 0.14, 0.09, 0.1, 0.12, 0, 0, 0.2, r.t(BONE), { rx: 0.1 });
+    m.box(0.11, 0.05, 0.26, 0, -0.07, 0.14, r.t(BONE));
+    for (const sx of [-1, 1]) {
+      m.box(0.07, 0.07, 0.05, sx * 0.08, 0.08, 0.06, HOLE);
+      m.box(0.025, 0.07, 0.025, sx * 0.04, -0.05, 0.3, r.t(BONE));
+      m.prism(0.08, 0.1, 0.03, 0.06, 0.12, sx * 0.12, 0.17, -0.12, r.t(BONE), { rz: -sx * 0.2 });
+    }
+  });
+}
+
+function hides(s: Structure, m: Builder, r: Rng): void {
+  const { w, h } = s;
+  const px = w / 2 - 0.35;
+  for (const sx of [-1, 1]) m.box(0.2, h + 2.5, 0.2, sx * px, -2.5, 0, r.t(TIMBER));
+  m.bar([-px - 0.1, h - 0.15, 0], [px + 0.1, h - 0.15, 0], 0.14, r.t(TIMBER));
+  m.bar([-px, 0.45, 0], [px, 0.45, 0], 0.1, r.t(TIMBER));
+  // três peles esticadas em molduras de varas, com amarras nos cantos
+  for (let k = 0; k < 3; k++) {
+    const cx = (k - 1) * 1.2;
+    const y0 = 0.6;
+    const y1 = h - 0.3;
+    const jl = r.r(-0.06, 0.06);
+    const jr = r.r(-0.06, 0.06);
+    const z = r.r(-0.03, 0.03);
+    m.quad2([cx - 0.46, y0 + jl, z], [cx + 0.46, y0 + jr, z], [cx + 0.42, y1, z + 0.03], [cx - 0.42, y1 - jl, z + 0.03], r.t(SKIN));
+    m.quad2([cx - 0.3, y0 + 0.4, z + 0.01], [cx + 0.25, y0 + 0.45, z + 0.01], [cx + 0.2, y0 + 1.0, z + 0.02], [cx - 0.25, y0 + 0.9, z + 0.02], r.r(0.4, 0.55));
+    m.bar([cx - 0.5, y0, z + 0.05], [cx + 0.5, y0, z + 0.05], 0.05, r.t(TIMBER));
+    m.bar([cx - 0.45, y1, z + 0.05], [cx + 0.45, y1, z + 0.05], 0.05, r.t(TIMBER));
+    m.bar([cx - 0.5, y0, z + 0.05], [cx - 0.45, y1, z + 0.05], 0.05, r.t(TIMBER));
+    m.bar([cx + 0.5, y0, z + 0.05], [cx + 0.45, y1, z + 0.05], 0.05, r.t(TIMBER));
+    for (const sx of [-1, 1]) m.box(0.07, 0.07, 0.07, cx + sx * 0.46, y1, z + 0.06, 0.15);
+  }
+  // estacas com caveiras de lobo na frente
+  for (const sx of [-1, 1]) {
+    const x = sx * (px - 0.15);
+    m.box(0.1, 1.55 + 2.5, 0.1, x, -2.5, 0.55, r.t(TIMBER));
+    wolfSkull(m, r, x, 1.55, 0.55, r.r(-0.5, 0.5));
+  }
+}
+
+function beacon(s: Structure, m: Builder, g: Builder, r: Rng): void {
+  const { w, h } = s;
+  skirt(m, 1.0, 1.0);
+  m.cyl(0.95, 0.7, 0.6, 8, 0, 0, 0, r.t(STONE_DARK));
+  for (let k = 0; k < 6; k++) {
+    const an = (2 * PI * k) / 6 + r.r(-0.2, 0.2);
+    m.chunk(r, r.r(0.4, 0.55), Math.sin(an) * 0.85, 0, Math.cos(an) * 0.85, r.t(STONE), 0.3);
+  }
+  // poste fino que afina pra cima e quatro escoras
+  m.prism(0.55, 0.55, 0.34, 0.34, h - 1.5, 0, 0.5, 0, r.t(TIMBER));
+  for (let k = 0; k < 4; k++) {
+    const an = (PI * k) / 2 + PI / 4;
+    m.bar([Math.sin(an) * (w / 2 - 0.1), 0.2, Math.cos(an) * (w / 2 - 0.1)], [Math.sin(an) * 0.2, Math.min(h * 0.25, 4), Math.cos(an) * 0.2], 0.16, r.t(TIMBER));
+  }
+  // escada de mão de um lado
+  const top = h - 1.1;
+  for (const sx of [-1, 1]) m.bar([sx * 0.2, 0.6, 0.38], [sx * 0.2, top, 0.34], 0.07, r.t(TIMBER));
+  for (let y = 1.0; y < top; y += 0.7) m.box(0.46, 0.06, 0.07, 0, y, 0.36, r.t(TIMBER));
+  // plataforma e o cesto de ferro
+  m.box(1.5, 0.12, 1.5, 0, h - 1.15, 0, r.t(PLANK));
+  m.cyl(0.4, 0.78, 0.95, 8, 0, h - 1.05, 0, r.t(IRON), { skip: TOP });
+  m.cyl(0.82, 0.82, 0.08, 8, 0, h - 0.2, 0, r.t(IRON), { skip: BOT | TOP });
+  for (let k = 0; k < 4; k++) {
+    const an = (PI * k) / 2;
+    m.bar([Math.sin(an) * 0.45, h - 1.0, Math.cos(an) * 0.45], [Math.sin(an) * 0.8, h - 0.15, Math.cos(an) * 0.8], 0.06, 0.15);
+  }
+  g.cyl(0.74, 0.74, 0.05, 8, 0, h - 0.18, 0, 1, { skip: BOT });
+  flames(g, r, 0, h - 0.15, 0, 0.45, 0.7, 1.2, 6);
+}
+
+function chest(s: Structure, m: Builder, r: Rng): void {
+  const { w, d, h } = s;
+  m.box(w - 0.1, 0.3, d - 0.1, 0, -0.3, 0, 0.3, { skip: TOP | BOT });
+  const bodyH = h * 0.55;
+  m.box(w - 0.1, bodyH, d - 0.1, 0, 0, 0, r.t(PLANK), { skip: BOT });
+  // tampa de dorso curvo (tronco de pirâmide) e fitas de ferro
+  m.prism(w - 0.1, d - 0.1, w - 0.14, d * 0.4, h - bodyH, 0, bodyH, 0, r.t(PLANK));
+  for (const sx of [-1, 1]) {
+    m.box(0.1, bodyH + 0.02, d - 0.02, sx * w * 0.32, 0, 0, r.t(IRON), { skip: BOT });
+    m.prism(0.1, d - 0.08, 0.1, d * 0.4 - 0.04, h - bodyH + 0.02, sx * w * 0.32, bodyH, 0, r.t(IRON));
+  }
+  m.box(0.16, 0.2, 0.05, 0, bodyH - 0.1, d / 2 - 0.02, r.t(IRON));
+  m.box(0.04, 0.08, 0.02, 0, bodyH - 0.12, d / 2 + 0.01, HOLE);
+}
+
+function banner(s: Structure, m: Builder, r: Rng): void {
+  const { w, h } = s;
+  const px = -w / 2 + 0.2;
+  m.box(0.16, h + 2.5 - 0.6, 0.16, px, -2.5, 0, r.t(TIMBER));
+  for (let k = 0; k < 3; k++) {
+    const an = (2 * PI * k) / 3 + r.r(0, 1);
+    m.chunk(r, r.r(0.3, 0.45), px + Math.sin(an) * 0.3, 0, Math.cos(an) * 0.3, r.t(STONE), 0.3);
+  }
+  m.prism(0.22, 0.22, 0.02, 0.02, 0.6, px, h - 0.6, 0, r.t(IRON));
+  const yTop = h - 1.0;
+  m.bar([px, yTop + 0.05, 0], [px + w - 0.3, yTop + 0.05, 0], 0.09, r.t(TIMBER));
+  // pano em tiras de comprimentos diferentes (rasgado), com uma ondulação e um losango escuro
+  const cols = 6;
+  const cw = (w - 0.4) / cols;
+  for (let k = 0; k < cols; k++) {
+    const x0 = px + 0.1 + k * cw;
+    const len = k === 2 ? r.r(0.7, 1.0) : r.r(1.4, 2.5);
+    const z0 = 0.09 * Math.sin(k * 1.1);
+    const z1 = 0.09 * Math.sin(k * 1.1 + 1.4);
+    m.quad2([x0, yTop, z0], [x0 + cw * 0.98, yTop, z1], [x0 + cw * 0.9, yTop - len, z1 + 0.04], [x0 + cw * 0.08, yTop - len * r.r(0.85, 1), z0 + 0.04], r.t(CLOTH));
+  }
+  const ec = px + 0.1 + cw * 3;
+  m.quad2([ec, yTop - 0.35, 0.1], [ec + 0.3, yTop - 0.75, 0.1], [ec, yTop - 1.15, 0.1], [ec - 0.3, yTop - 0.75, 0.1], 0.22);
+}
+
+function statue(s: Structure, m: Builder, r: Rng): void {
+  const { w, h } = s;
+  const broken = s.seed % 5 === 0;
+  const k = h / 4;
+  footing(m, r, w, w);
+  m.box(w, 0.5, w, 0, 0, 0, r.t(STONE), { skip: BOT });
+  m.prism(w - 0.3, w - 0.3, w - 0.5, w - 0.5, 0.7, 0, 0.5, 0, r.t(STONE));
+  const y0 = 1.2;
+  // pernas, saia da túnica, tronco (cortado no meio se quebrada)
+  for (const sx of [-1, 1]) m.prism(0.4, 0.42, 0.36, 0.38, 1.0 * k, sx * 0.24, y0, 0, r.t(STONE), { ry: sx * 0.05 });
+  m.prism(1.0, 0.62, 0.84, 0.5, 0.4 * k, 0, y0 + 0.85 * k, 0, r.t(STONE));
+  const torsoTop = broken ? 3.0 : 3.3;
+  m.prism(0.86, 0.5, 1.0, 0.56, (torsoTop - (y0 + 1.1 * k)) * 1, 0, y0 + 1.1 * k, 0, r.t(STONE), { rz: broken ? 0.05 : 0 });
+  // escudo no braço esquerdo e a espada grande fincada na frente
+  m.box(0.14, 0.85, 0.66, -0.66, y0 + 1.0 * k, 0.12, r.t(STONE_DARK));
+  m.prism(0.2, 0.2, 0.1, 0.1, 0.1, -0.74, y0 + 1.35 * k, 0.12, r.t(STONE), { rz: PI / 2 });
+  m.bar([0.56, y0 + 0.1, 0.34], [0.56, y0 + 1.7 * k, 0.34], 0.13, r.t(STONE_DARK));
+  m.box(0.62, 0.12, 0.14, 0.56, y0 + 1.7 * k, 0.34, r.t(STONE));
+  if (!broken) {
+    m.box(1.3, 0.3, 0.56, 0, 3.0, 0, r.t(STONE));
+    m.box(0.28, 0.2, 0.28, 0, 3.3, 0, r.t(STONE_DARK));
+    // elmo liso, sem rosto
+    m.prism(0.46, 0.5, 0.38, 0.42, 0.5, 0, 3.4, 0, r.t(STONE));
+    m.prism(0.38, 0.42, 0.1, 0.12, 0.2, 0, 3.9, 0, r.t(STONE));
+  } else {
+    // a cabeça rolou pro pé do pedestal
+    m.at(w * 0.42, 0, w * 0.62, 0.6, () => m.prism(0.46, 0.5, 0.38, 0.42, 0.5, 0, 0, 0, r.t(STONE), { rz: 1.35 }));
+  }
+}
+
 // ---- despacho --------------------------------------------------------------------------------
 
 function assertNever(k: never): never {
@@ -1537,6 +2029,48 @@ export function buildStructure(s: Structure): ModelParts {
       break;
     case "crates":
       crates(s, m, r);
+      break;
+    case "grave":
+      grave(s, m, r);
+      break;
+    case "cairn":
+      cairn(s, m, r);
+      break;
+    case "hut":
+      hut(s, m, g, r);
+      break;
+    case "wreck":
+      wreck(m, r);
+      break;
+    case "gallows":
+      gallows(s, m, r);
+      break;
+    case "runestone":
+      runestone(s, m, g, r);
+      break;
+    case "boat":
+      boat(s, m, r);
+      break;
+    case "slag":
+      slag(s, m, r);
+      break;
+    case "rails":
+      rails(s, m, r);
+      break;
+    case "hides":
+      hides(s, m, r);
+      break;
+    case "beacon":
+      beacon(s, m, g, r);
+      break;
+    case "chest":
+      chest(s, m, r);
+      break;
+    case "banner":
+      banner(s, m, r);
+      break;
+    case "statue":
+      statue(s, m, r);
       break;
     default:
       return assertNever(s.kind);

@@ -17,32 +17,32 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 
 ## Entregas
 ### E1: motor de imagem e mundo andável
-- [ ] Filtro "Obra Dinn" em ASCII: amostra 4×6 por célula, glifo por **forma** (não só tinta), pontilhado
-      ordenado, duas cores (tinta/papel) + acento, contorno por profundidade/normal, paletas trocáveis.
-- [ ] Sombras duras do sol (é o que faz o 1 bit ficar bonito).
-- [ ] `world/terrain.ts`: relevo determinístico (ruído + vale + rio + platôs dos lugares), testado.
-- [ ] `world/scatter.ts`: povoamento ultra denso por chunk (pinheiros, bétulas, pedras, arbustos, troncos, tocos,
-      samambaias, cercas), determinístico, sem cair em estrada, rio ou lugar. Testado.
-- [ ] Lugares montados (vila, forte, torre, pedras, túmulo por fora, mina, acampamento, cume).
-- [ ] Besteiro anda no relevo, colide com troncos, casas e pedras; ciclo dia/noite; neve no alto.
-- [ ] Bússola no topo, descoberta de lugares ("DESCOBERTO: Forte Quebrado").
-- [ ] **Personas** (rodada 1) e correções.
+- [x] Filtro "Obra Dinn" em ASCII: amostra 4×6 por célula, glifo por **forma** no contorno, rampa leve no
+      preenchimento, duas cores (tinta/papel) + acento, contorno por profundidade/normal, paletas trocáveis.
+- [x] Sombras duras do sol.
+- [x] `world/terrain.ts` + `field.ts`: relevo determinístico (ruído + vale + rio + platôs dos lugares), testado.
+- [x] `world/scatter.ts`: povoamento denso (~54 mil props), determinístico, fora de estrada, rio e lugar. Testado.
+- [x] Lugares montados (vila, forte, torre, pedras, túmulo por fora, mina, acampamento, cume).
+- [x] Besteiro anda no relevo, colide, boia na água funda; ciclo dia/noite; neve no alto.
+- [x] Bússola no topo, descoberta de lugares.
+- [x] **Personas** (rodada 1): cinco notas 5. Críticas e o que foi feito em `tasks/criticas.md`.
 
 ### E2: gente, missões e coisas
-- [ ] NPCs com rotina simples, diálogo com escolhas, missões (diário), inventário, ouro, saque em baús e corpos.
-- [ ] Taverna, ferreiro (melhora a besta), comerciante.
-- [ ] Mapa (tela) em ASCII, salvar/carregar.
+- [x] NPCs (10), diálogo em árvore com escolhas, 5 missões (diário), bolsa, ouro, lojas.
+- [x] Achados fora da estrada (baús à mão), baús da cripta, saque de corpos.
+- [x] Mapa em ASCII (tela M), salvar/carregar com validação (zod), salvamento automático.
 - [ ] **Personas** (rodada 2) e correções.
 
 ### E3: combate no mundo e o dragão
-- [ ] Inimigos com IA: lobos (matilha), bandidos (espada e arco), mortos da cripta.
-- [ ] Interior do Túmulo de Ossofundo (masmorra), a Pedra de Brasa.
-- [ ] Cume do Pico da Cinza: a luta do dragão de antes, agora como clímax da história.
-- [ ] Experiência, níveis, vantagens (as melhorias viram vantagens de nível).
+- [x] Inimigos com IA: lobos (matilha), bandidos (espada e arco), chefe, mortos e o Guardião.
+- [x] Interior do Túmulo de Ossofundo (masmorra 34×30), a Pedra de Brasa.
+- [x] Cume do Pico da Cinza: o duelo do dragão como clímax; os seguintes da linhagem vêm chamados.
+- [x] Experiência, níveis, vantagens.
 - [ ] **Personas** (rodada 3) e correções.
 
 ### E4: acabamento
-- [ ] Desempenho (orçamento de draw calls, chunks, LOD), README, CLAUDE.md, testes.
+- [x] Desempenho: props em pedaços com recorte por frustum, terreno em ladrilhos, colisão sem alocação.
+- [ ] README, CLAUDE.md, conferência final no navegador.
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

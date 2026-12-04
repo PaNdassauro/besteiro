@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { ColliderGrid } from "./collide";
 import { field, FIELD_EDGE, groundAt, waterLevel } from "./field";
+import { FIND_CLEAR, finds } from "./finds";
 import { HALF, LAKE, PLACES, place, roadDist } from "./layout";
+import { faceTo, rectsOverlap, type Rect, type Site } from "./sites";
 import { heightAt, river, waterAt } from "./terrain";
 import { RULES } from "./scatter";
 import { world } from "./world";
@@ -106,8 +108,11 @@ describe("mundo", () => {
     }
   });
 
-  it("de pé na estrada do sul dá pra andar até todos os lugares", () => {
-    // busca em largura numa grade de 2 m: anda se não bate em nada e a subida não é parede
+  /**
+   * Busca em largura a pé, a partir da Estrada do Sul, numa grade de 2 m: anda se não bate em nada e a
+   * subida não é parede. Devolve se um ponto cai numa célula alcançada.
+   */
+  function reachFromRoad(): (x: number, z: number) => boolean {
     const step = 2;
     const n = Math.floor((2 * HALF) / step);
     const idx = (x: number, z: number) => Math.round((z + HALF) / step) * n + Math.round((x + HALF) / step);
@@ -128,17 +133,103 @@ describe("mundo", () => {
         queue.push([nx, nz]);
       }
     }
+    return (x, z) => seen[idx(x, z)] === 1;
+  }
+
+  /** Algum ponto alcançável a pé em volta de (x, z), nos raios dados. */
+  const nearReach = (reach: (x: number, z: number) => boolean, x: number, z: number, radii: readonly number[]): boolean => {
+    for (let a = 0; a < 24; a++) {
+      for (const r of radii) if (reach(x + Math.cos(a) * r, z + Math.sin(a) * r)) return true;
+    }
+    return false;
+  };
+
+  it("de pé na estrada do sul dá pra andar até todos os lugares", () => {
+    const reach = reachFromRoad();
     for (const p of PLACES) {
       // perto do centro (raio de descoberta) algum ponto é alcançável
-      let ok = false;
-      for (let a = 0; a < 24 && !ok; a++) {
-        for (const r of [0, 6, 12, 18]) {
-          const x = p.x + Math.cos(a) * r;
-          const z = p.z + Math.sin(a) * r;
-          if (seen[idx(x, z)]) ok = true;
-        }
-      }
-      expect(ok, p.name).toBe(true);
+      expect(nearReach(reach, p.x, p.z, [0, 6, 12, 18]), p.name).toBe(true);
     }
+  });
+
+  it("o baú de cada achado fora da estrada é alcançável a pé a partir da Estrada do Sul", () => {
+    const reach = reachFromRoad();
+    for (const f of finds()) {
+      // o baú é sólido: chega-se a ele por uma célula livre a até 3 m
+      expect(nearReach(reach, f.loot.x, f.loot.z, [1.3, 2, 3]), `${f.id} ${f.name}`).toBe(true);
+    }
+  });
+
+  it("nenhuma planta ou pedra nasce a menos de 7 m de um achado", () => {
+    for (const f of finds()) {
+      const near = w.props.filter((p) => Math.hypot(p.x - f.x, p.z - f.z) < FIND_CLEAR);
+      expect(near.length, `${f.id} ${f.name}`).toBe(0);
+    }
+  });
+
+  it("a vila não tem casa sobre a estrada, sobre outra construção nem sobre a paliçada", () => {
+    const v = place("vau");
+    const vila = w.sites.filter((s) => s.place === "vau");
+    const homes = vila.filter((s) => s.kind === "house" || s.kind === "longhouse" || s.kind === "forge");
+    expect(homes.length).toBeGreaterThanOrEqual(7);
+    const rectOf = (s: Site): Rect => ({ x: s.x, z: s.z, rot: s.rot, hw: s.w / 2, hd: s.d / 2 });
+    for (const h of homes) {
+      const r = rectOf(h);
+      const c = Math.cos(h.rot);
+      const sn = Math.sin(h.rot);
+      // os quatro cantos e o meio de cada lado: nenhum dentro da faixa da estrada (3,2 m de meia largura)
+      for (const [lx, lz] of [[-1, -1], [1, -1], [1, 1], [-1, 1], [0, -1], [1, 0], [0, 1], [-1, 0], [0, 0]] as const) {
+        const x = h.x + lx * r.hw * c + lz * r.hd * sn;
+        const z = h.z - lx * r.hw * sn + lz * r.hd * c;
+        expect(roadDist(x, z), `${h.kind} em (${h.x.toFixed(0)}, ${h.z.toFixed(0)})`).toBeGreaterThan(3.2);
+      }
+      // as casas do anel ficam dentro da paliçada (raio 40); a da fazenda, ao sul, fica fora dela
+      const d = Math.hypot(h.x - v.x, h.z - v.z);
+      if (d < 45) expect(d + Math.hypot(r.hw, r.hd)).toBeLessThan(40);
+      else expect(d - Math.hypot(r.hw, r.hd)).toBeGreaterThan(41);
+      for (const o of vila) {
+        if (o === h || o.kind === "bridge") continue;
+        expect(rectsOverlap(r, rectOf(o)), `${h.kind} x ${o.kind}`).toBe(false);
+      }
+    }
+  });
+
+  it("a vila deixou de ser um anel perfeito: raios e giros variam", () => {
+    const v = place("vau");
+    const casas = w.sites.filter((s) => s.place === "vau" && s.kind === "house" && Math.hypot(s.x - v.x, s.z - v.z) < 40);
+    expect(casas.length).toBeGreaterThanOrEqual(4);
+    const raios = casas.map((s) => Math.hypot(s.x - v.x, s.z - v.z));
+    expect(Math.max(...raios) - Math.min(...raios)).toBeGreaterThan(4);
+    // alguma casa não olha pro centro (olha pra rua)
+    const desvio = casas.map((s) => {
+      const d = s.rot - faceTo(s.x, s.z, v.x, v.z);
+      return Math.abs(Math.atan2(Math.sin(d), Math.cos(d)));
+    });
+    expect(Math.max(...desvio)).toBeGreaterThan(0.3);
+  });
+
+  it("cada lugar ganhou sua peça própria", () => {
+    const has = (at: string, kind: string, n = 1) => w.sites.filter((s) => s.place === at && s.kind === kind).length >= n;
+    expect(has("mina", "slag")).toBe(true);
+    expect(has("mina", "rails")).toBe(true);
+    expect(has("acampamento", "hides", 2)).toBe(true);
+    expect(has("lago", "boat", 2)).toBe(true);
+    expect(has("encruzilhada", "gallows")).toBe(true);
+    expect(has("pedras", "runestone")).toBe(true);
+    expect(has("forte", "banner", 2)).toBe(true);
+    expect(has("forte", "statue")).toBe(true);
+    expect(has("torre", "beacon")).toBe(true);
+    expect(has("tumulo", "statue", 2)).toBe(true);
+    expect(has("vau", "statue")).toBe(true);
+    // os dois botes do lago: um emborcado (seed par) e um na margem (ímpar)
+    const botes = w.sites.filter((s) => s.place === "lago" && s.kind === "boat");
+    expect(botes.some((b) => b.seed % 2 === 0)).toBe(true);
+    expect(botes.some((b) => b.seed % 2 === 1)).toBe(true);
+    // a estátua do forte é a quebrada (seed múltipla de 5)
+    expect(w.sites.find((s) => s.place === "forte" && s.kind === "statue")?.seed).toSatisfy((n: number) => n % 5 === 0);
+    // o farol sobe mais que a torre
+    const farol = w.sites.find((s) => s.kind === "beacon" && s.place === "torre");
+    const torre = w.sites.find((s) => s.kind === "tower" && s.place === "torre");
+    expect((farol?.h ?? 0) + (farol?.y ?? 0)).toBeGreaterThan((torre?.h ?? 0) + (torre?.y ?? 0));
   });
 });

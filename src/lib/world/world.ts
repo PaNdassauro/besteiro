@@ -1,4 +1,5 @@
 import { ColliderGrid, type Shape } from "./collide";
+import { FIND_CLEAR, finds } from "./finds";
 import { allSites, type Site } from "./sites";
 import { RULES, scatterKind } from "./scatter";
 import type { Prop, PropKind } from "./types";
@@ -59,6 +60,22 @@ export function siteShapes(s: Site): Shape[] {
     case "barrow":
       // o monte, sem a boca da passagem na frente
       return [box(s.w / 2, s.d / 2 - 2.5, 0, -2.5)];
+    case "grave":
+      // só a lápide (na cabeceira, atrás) barra; o montinho de terra se pisa
+      return [box(0.45, 0.25, 0, -s.d / 2 + 0.45)];
+    case "cairn":
+      return [circle(s.w / 2 * 0.85)];
+    case "gallows":
+    case "banner":
+      // só o poste (na ponta -x do modelo) barra; o braço e o pano ficam no alto
+      return [box(0.3, 0.3, -s.w / 2 + (s.kind === "gallows" ? 0.55 : 0.2), 0)];
+    case "beacon":
+      return [circle(0.45)];
+    case "hides":
+      return [box(s.w / 2, 0.4)];
+    case "rails":
+      // os trilhos são baixos e se pisam; só o vagonete (na ponta de +z) barra
+      return [box(0.7, 0.95, 0, s.d / 2 - 2.5)];
     default:
       return [box(s.w / 2, s.d / 2)];
   }
@@ -80,6 +97,8 @@ export function world(): World {
       colliders.floors.push({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, rot: s.rot, top: s.y + s.h });
     }
   }
+  // clareira em volta de cada achado (a mata sorteada não nasce sobre as peças nem esconde o baú)
+  for (const f of finds()) keep.add({ kind: "circle", x: f.x, z: f.z, r: FIND_CLEAR });
   const keepout = (x: number, z: number, r: number) => keep.blocked(x, z, r);
 
   const props: Prop[] = [];

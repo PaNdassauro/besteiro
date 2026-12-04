@@ -12,16 +12,21 @@ import { cellCoverage, normalizeMasks, SUB_X, SUB_Y } from "../lib/glyphShape";
  *  5. tela: o glifo em duas cores (tinta e papel) e uma de acento pro que brilha.
  */
 
-/** Traços: o contorno escolhe entre eles pela forma. */
-const STROKES = " .,:;'`\"^-_~=+!|/\\()[]{}<>";
+/** Traços simples: ponto, vírgula e retas. Ao longe o contorno só usa estes (colchete lá vira texto). */
+const SIMPLE = " .,'`-_|/\\";
+/** Traços: o contorno escolhe entre eles pela forma. Os simples primeiro. */
+const STROKES = SIMPLE + ":;\"^~=+!()[]{}<>";
 /** Cheios: só a rampa de tom usa. */
 const FILLS = "*%#@&$8";
 /** Glifos do atlas: os traços primeiro. Nada de letra: letra vira texto, não desenho. */
 export const SHAPE_GLYPHS = STROKES + FILLS;
 const SHAPE_N = STROKES.length;
 
-/** Rampa de densidade pro preenchimento, do vazio ao cheio. */
-export const RAMP_GLYPHS = " .`:-=+*%#@";
+/**
+ * Rampa do preenchimento: só marcas leves. Meio-tom cheio (`#`, `@`) vira chiado; aqui o cinza é
+ * tinta com pontos de papel ou papel com pontos de tinta, e o tom troca de polaridade no meio.
+ */
+export const RAMP_GLYPHS = " .':-=+";
 
 /** Camada de quem não entra no contorno (céu, estrelas, fogo, faíscas, mato miúdo). */
 export const NO_OUTLINE_LAYER = 1;
@@ -33,16 +38,15 @@ const GW = 48;
 const GH = 80;
 const ATLAS_COLS = 16;
 
-export type Palette = { name: string; ink: number; paper: number; accent: number; color?: boolean };
+export type Palette = { name: string; ink: number; paper: number; accent: number };
 
-/** Paletas de duas cores e um acento, como monitores velhos. `color`: o papel pega a cor da cena. */
+/** Paletas de duas cores e um acento, como monitores velhos. */
 export const PALETTES: readonly Palette[] = [
   { name: "osso", ink: 0x0d0c0b, paper: 0xe9e2d0, accent: 0xff6a3d },
   { name: "pergaminho", ink: 0x231a12, paper: 0xf2deb0, accent: 0xc8361f },
   { name: "fósforo", ink: 0x030a05, paper: 0x7dffa0, accent: 0xfff27a },
   { name: "âmbar", ink: 0x0d0600, paper: 0xffb540, accent: 0xfff0d0 },
   { name: "geada", ink: 0x0a0f18, paper: 0xc8e4ff, accent: 0xff7860 },
-  { name: "vitral", ink: 0x050608, paper: 0xffffff, accent: 0xffffff, color: true },
 ];
 
 export function gridFor(width: number, height: number, cellH: number): { cols: number; rows: number } {
@@ -97,9 +101,10 @@ function makeGlyphs(): { atlas: THREE.CanvasTexture; masks: THREE.DataTexture; r
   const maskTex = new THREE.DataTexture(data, SUB_Y, n, THREE.RGBAFormat, THREE.FloatType);
   maskTex.needsUpdate = true;
   const atlas = new THREE.CanvasTexture(c);
-  atlas.minFilter = THREE.LinearFilter;
+  // o atlas é bem maior que a célula na tela: sem mipmap, ponto e vírgula somem e cintilam
+  atlas.minFilter = THREE.LinearMipmapLinearFilter;
   atlas.magFilter = THREE.LinearFilter;
-  atlas.generateMipmaps = false;
+  atlas.generateMipmaps = true;
   return { atlas, masks: maskTex, rows, ramp };
 }
 
@@ -124,6 +129,10 @@ uniform float crease;
 uniform float creaseFar;
 uniform float lo;
 uniform float hi;
+uniform float black; // abaixo disto é tinta lisa; acima de 1 - black, papel liso
+uniform float calmNear; // o pontilhado some entre calmNear e calmFar (ao longe, tom chapado)
+uniform float calmFar;
+uniform float simpleFar; // além disto o contorno só usa traço simples
 uniform float time;
 
 float invDepth(ivec2 p) {
@@ -140,19 +149,19 @@ float bayer4(ivec2 p) {
   int b[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   return (float(b[i]) + 0.5) / 16.0;
 }
-float hash(vec2 p) {
-  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
-}
 // contorno num texel do alvo grande: silhueta (profundidade) ou quina (normal)
 bool edgeAt(ivec2 q) {
   float wc = invDepth(q);
-  if (1.0 / max(wc, 1e-6) > lineFar) return false;
+  float far = 1.0 / max(wc, 1e-6);
+  if (far > clip.y * 0.98) return false; // céu não tem contorno próprio
   float wl = invDepth(q + ivec2(-1, 0));
   float wr = invDepth(q + ivec2(1, 0));
   float wu = invDepth(q + ivec2(0, 1));
   float wd = invDepth(q + ivec2(0, -1));
   // silhueta: os vizinhos estão mais longe do que um plano explicaria (só o lado de perto desenha)
   float sil = (4.0 * wc - wl - wr - wu - wd) / max(wc, 1e-6);
+  // ao longe só o que recorta contra o céu ou contra um plano muito mais distante: a linha das serras
+  if (far > lineFar) return sil > 1.1;
   if (sil > 0.25) return true;
   // quina só de perto: ao longe, cada faceta de árvore viraria risco
   if (1.0 / max(wc, 1e-6) > creaseFar) return false;
@@ -178,20 +187,26 @@ void main() {
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
   // curva em S: luz vira luz, sombra vira sombra, o meio fica pro pontilhado
   float v = smoothstep(lo, hi, pow(clamp(lum * exposure, 0.0, 1.0), gamma));
-  float th = mix(bayer4(p), hash(vec2(p)), 0.35);
-  v = clamp(v + (th - 0.5) * dither, 0.0, 1.0);
+  float dist = 1.0 / max(invDepth(q), 1e-6);
+  // preto é preto e branco é branco: o pontilhado só vive no meio, e some com a distância
+  float mid = step(black, v) * step(v, 1.0 - black);
+  float calm = 1.0 - smoothstep(calmNear, calmFar, dist);
+  v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm, 0.0, 1.0);
+  if (v < black) v = 0.0;
+  if (v > 1.0 - black) v = 1.0;
 
   float line = 0.0;
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
     line = 1.0;
   }
-  gl_FragColor = vec4(v, accent, line, 1.0);
+  gl_FragColor = vec4(v, accent, line, dist < simpleFar ? 1.0 : 0.0);
 }`;
 
 const MATCH = /* glsl */ `
 uniform sampler2D tPrep;
 uniform sampler2D tMasks;
 uniform int nGlyphs;
+uniform int nSimple;
 uniform int ramp[${RAMP_N}];
 uniform float flatness; // fração da célula em contorno acima da qual é borrão (vai pela rampa)
 uniform float cellDither; // pontilhado ordenado entre glifos vizinhos da rampa, por célula
@@ -203,6 +218,7 @@ void main() {
   float acc = 0.0;
   float mean = 0.0;
   float lines = 0.0;
+  float near = 0.0;
   for (int r = 0; r < ${SUB_Y}; r++) {
     // linha r do glifo (de cima) = linha ${SUB_Y - 1} - r do alvo (que cresce pra cima)
     int y = cell.y * ${SUB_Y} + ${SUB_Y - 1} - r;
@@ -213,6 +229,7 @@ void main() {
       row[k] = t.r;
       lrow[k] = t.b;
       acc += t.g;
+      near += t.a;
     }
     p[r] = row;
     l[r] = lrow;
@@ -220,21 +237,30 @@ void main() {
     lines += dot(lrow, vec4(1.0));
   }
   mean /= ${SUB_Y}.0;
+  acc /= ${SUB_X * SUB_Y}.0;
+  // polaridade: célula clara é papel com tinta por cima (vídeo inverso); escura, tinta com papel.
+  // o que brilha em cor de acento fica sempre sobre tinta
+  float inv = mean >= 0.5 && acc < 0.12 ? 1.0 : 0.0;
   // sem contorno na célula (ou contorno demais, um borrão de detalhe): tom pela rampa
   if (lines < 1.5 || lines > ${SUB_X * SUB_Y}.0 * flatness) {
+    // densidade de marca: 0 no tom liso (preto ou branco), 1 no meio-tom
+    // (curva: a maior parte do cinza fica nas marcas mais leves)
+    float d = pow((inv > 0.5 ? 1.0 - mean : mean) * 2.0, 1.6);
     // o pontilhado por amostra some na média da célula; este, por célula, quebra as faixas de tom
     int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
     float th = (float(bm[(cell.x & 3) + ((cell.y & 3) << 2)]) + 0.5) / 16.0 - 0.5;
-    float mv = mean > 0.02 ? mean + th * cellDither : mean;
+    float mv = d > 0.05 ? d + th * cellDither : 0.0;
     int t = int(clamp(mv, 0.0, 0.999) * ${RAMP_N}.0);
-    gl_FragColor = vec4(float(ramp[t]) / 255.0, acc / ${SUB_X * SUB_Y}.0, mean, 1.0);
+    gl_FragColor = vec4(float(ramp[t]) / 255.0, acc, mean, inv);
     return;
   }
   // com contorno: o traço manda na forma, o tom de fundo entra fraco
-  for (int r = 0; r < ${SUB_Y}; r++) p[r] = max(l[r], p[r] * 0.3);
+  for (int r = 0; r < ${SUB_Y}; r++) p[r] = max(l[r], (inv > 0.5 ? 1.0 - p[r] : p[r]) * 0.3);
   int best = 0;
   float bc = 1e9;
-  for (int g = 0; g < nGlyphs; g++) {
+  // perto vale todo traço; longe, só os simples
+  int n = near > ${SUB_X * SUB_Y}.0 * 0.5 ? nGlyphs : nSimple;
+  for (int g = 0; g < n; g++) {
     float c = 0.0;
     for (int r = 0; r < ${SUB_Y}; r++) {
       vec4 d = p[r] - texelFetch(tMasks, ivec2(r, g), 0);
@@ -245,19 +271,18 @@ void main() {
       best = g;
     }
   }
-  gl_FragColor = vec4(float(best) / 255.0, acc / ${SUB_X * SUB_Y}.0, mean, 1.0);
+  gl_FragColor = vec4(float(best) / 255.0, acc, mean, inv);
 }`;
 
 const FINAL = /* glsl */ `
 uniform sampler2D tCells;
 uniform sampler2D tAtlas;
-uniform sampler2D tScene;
 uniform vec2 grid;
 uniform vec2 atlasGrid;
+uniform float lod; // nível do mipmap do atlas pro tamanho da célula na tela
 uniform vec3 ink;
 uniform vec3 paper;
 uniform vec3 accentColor;
-uniform float colorMode;
 uniform float hurt;
 uniform float danger;
 uniform float focus;
@@ -269,7 +294,8 @@ float glyph(float idx, vec2 cu) {
   float col = mod(idx, atlasGrid.x);
   float row = floor(idx / atlasGrid.x);
   vec2 q = clamp(cu, 0.0, 1.0);
-  return texture2D(tAtlas, vec2((col + q.x) / atlasGrid.x, 1.0 - (row + 1.0 - q.y) / atlasGrid.y)).r;
+  // nível explícito: a derivada de fract() na borda da célula escolheria o mip errado
+  return textureLod(tAtlas, vec2((col + q.x) / atlasGrid.x, 1.0 - (row + 1.0 - q.y) / atlasGrid.y), lod).r;
 }
 
 void main() {
@@ -280,24 +306,34 @@ void main() {
   float idx = floor(cs.r * 255.0 + 0.5);
   float m = glyph(idx, cu);
   vec3 fg = mix(paper, accentColor, smoothstep(0.15, 0.45, cs.g));
-  if (colorMode > 0.5) {
-    vec3 c = texture2D(tScene, (cell + 0.5) / grid).rgb;
-    float mx = max(c.r, max(c.g, c.b));
-    fg = mx > 1e-4 ? pow(c / mx, vec3(1.4)) : vec3(1.0);
-  }
-  // moldura: vinheta; perigo e foco pulsam no acento; dano tinge tudo
+  // moldura: perigo e foco pulsam no acento; dano tinge tudo
   vec2 q = vUv - 0.5;
   float rim = smoothstep(0.3, 0.78, length(q * vec2(1.0, 1.25)));
   fg = mix(fg, accentColor, rim * danger * (0.55 + 0.45 * sin(time * 7.0)));
   fg = mix(fg, accentColor, rim * focus * 0.7);
   fg = mix(fg, accentColor, hurt * 0.8);
-  vec3 col = mix(ink, fg, m * (1.0 - 0.35 * rim));
+  // duas cores e mais nada: tinta com marca de papel, ou (célula clara) papel com marca de tinta
+  vec3 col = cs.a > 0.5 ? mix(fg, ink, m) : mix(ink, fg, m);
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);
 }`;
 
 export type Frame = { hurt: number; danger: number; focus: number; time: number; fade: number };
 
-type TuneKey = "exposure" | "gamma" | "dither" | "lineFar" | "crease" | "creaseFar" | "flatness" | "cellDither" | "lo" | "hi";
+type TuneKey =
+  | "exposure"
+  | "gamma"
+  | "dither"
+  | "lineFar"
+  | "crease"
+  | "creaseFar"
+  | "flatness"
+  | "cellDither"
+  | "lo"
+  | "hi"
+  | "black"
+  | "calmNear"
+  | "calmFar"
+  | "simpleFar";
 
 export class ObraPass {
   private scene: THREE.WebGLRenderTarget;
@@ -312,6 +348,10 @@ export class ObraPass {
   private finalMat: THREE.ShaderMaterial;
   private quad: THREE.Mesh;
   private quadScene = new THREE.Scene();
+  // rascunho do passe de geometria (troca de material sem alocar por quadro)
+  private meshes: THREE.Mesh[] = [];
+  private stash: (THREE.Material | THREE.Material[])[] = [];
+  private hidden: THREE.Object3D[] = [];
   private quadCam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   cols = 1;
   rows = 1;
@@ -335,14 +375,18 @@ export class ObraPass {
         tDepth: { value: this.geo.depthTexture },
         clip: { value: new THREE.Vector2(0.1, 1000) },
         edges: { value: 1 },
-        exposure: { value: 1.0 },
+        exposure: { value: 2.4 },
         gamma: { value: 1.0 },
-        dither: { value: 0.22 },
-        lineFar: { value: 80 },
+        dither: { value: 0.18 },
+        lineFar: { value: 70 },
         crease: { value: 0.55 },
-        creaseFar: { value: 38 },
-        lo: { value: 0.04 },
-        hi: { value: 0.85 },
+        creaseFar: { value: 14 },
+        lo: { value: 0.12 },
+        hi: { value: 0.7 },
+        black: { value: 0.1 },
+        calmNear: { value: 25 },
+        calmFar: { value: 110 },
+        simpleFar: { value: 16 },
         time: { value: 0 },
       },
     });
@@ -354,9 +398,10 @@ export class ObraPass {
         tPrep: { value: this.prep.texture },
         tMasks: { value: masks },
         nGlyphs: { value: SHAPE_N },
+        nSimple: { value: SIMPLE.length },
         ramp: { value: ramp },
         flatness: { value: 0.55 },
-        cellDither: { value: 0.1 },
+        cellDither: { value: 0.06 },
       },
     });
     this.finalMat = new THREE.ShaderMaterial({
@@ -366,13 +411,12 @@ export class ObraPass {
       uniforms: {
         tCells: { value: this.cells.texture },
         tAtlas: { value: atlas },
-        tScene: { value: this.scene.texture },
         grid: { value: new THREE.Vector2(1, 1) },
         atlasGrid: { value: new THREE.Vector2(ATLAS_COLS, rows) },
+        lod: { value: 0 },
         ink: { value: new THREE.Color() },
         paper: { value: new THREE.Color() },
         accentColor: { value: new THREE.Color() },
-        colorMode: { value: 0 },
         hurt: { value: 0 },
         danger: { value: 0 },
         focus: { value: 0 },
@@ -410,12 +454,12 @@ export class ObraPass {
     (u.ink.value as THREE.Color).setHex(p.ink);
     (u.paper.value as THREE.Color).setHex(p.paper);
     (u.accentColor.value as THREE.Color).setHex(p.accent);
-    u.colorMode.value = p.color ? 1 : 0;
     return p;
   }
 
-  setSize(width: number, height: number, cellH: number): void {
+  setSize(width: number, height: number, cellH: number, pixelRatio = 1): void {
     const { cols, rows } = gridFor(width, height, cellH);
+    this.finalMat.uniforms.lod.value = Math.max(0, Math.log2(GH / ((height * pixelRatio) / rows)) - 0.35);
     this.cols = cols;
     this.rows = rows;
     // a cena e a geometria em 2x2 por amostra (supersample); o preparo, em 1 por amostra
@@ -448,20 +492,34 @@ export class ObraPass {
     renderer.setRenderTarget(this.scene);
     renderer.render(scene, camera);
 
-    if (this.edges) {
+    {
       const background = scene.background;
       const fog = scene.fog;
       scene.background = null;
       scene.fog = null;
-      scene.overrideMaterial = this.normalMat;
+      // cada malha troca de material neste passe: o de normais, o chapado (só silhueta) ou o
+      // `userData.geoMaterial` dela (quem balança com o vento precisa balançar aqui também)
+      this.meshes.length = 0;
+      this.stash.length = 0;
+      this.hidden.length = 0;
+      scene.traverseVisible((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) {
+          this.meshes.push(m);
+          this.stash.push(m.material);
+          const geo = m.userData.geoMaterial as THREE.Material | undefined;
+          m.material = geo ?? (m.layers.isEnabled(SILHOUETTE_LAYER) ? this.flatMat : this.normalMat);
+        } else if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) {
+          this.hidden.push(o); // faísca e risco não têm normal: ficam fora
+        }
+      });
+      for (const o of this.hidden) o.visible = false;
       camera.layers.set(0);
       renderer.setRenderTarget(this.geo);
       renderer.setClearColor(0x000000, 1);
-      renderer.clear();
       renderer.render(scene, camera);
       // por cima, quem só tem silhueta: mesma profundidade, normal chapada
       camera.layers.set(SILHOUETTE_LAYER);
-      scene.overrideMaterial = this.flatMat;
       const auto = renderer.autoClear;
       renderer.autoClear = false;
       renderer.render(scene, camera);
@@ -469,7 +527,8 @@ export class ObraPass {
       camera.layers.set(0);
       camera.layers.enable(NO_OUTLINE_LAYER);
       camera.layers.enable(SILHOUETTE_LAYER);
-      scene.overrideMaterial = null;
+      for (let i = 0; i < this.meshes.length; i++) this.meshes[i].material = this.stash[i];
+      for (const o of this.hidden) o.visible = true;
       scene.background = background;
       scene.fog = fog;
     }

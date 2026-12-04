@@ -65,7 +65,7 @@ export const ACTOR: Record<ActorKind, ActorDef> = {
 };
 
 /** Os virotes do besteiro. */
-export type Shot = { pos: V3; vel: V3; ttl: number; stuck: boolean; dmg: number; focus: boolean };
+export type Shot = { pos: V3; vel: V3; ttl: number; stuck: boolean; dmg: number; focus: boolean; /** lasca do leque: não volta pra aljava */ splinter?: boolean };
 /** As flechas dos inimigos. */
 export type Arrow = { pos: V3; vel: V3; ttl: number; dmg: number };
 export type Combat = {
@@ -92,7 +92,7 @@ export type CombatEvent =
   | { type: "shot"; focus: boolean }
   | { type: "reloaded" }
   | { type: "noAmmo" }
-  | { type: "hit"; pos: V3; dmg: number; crit: boolean; kind: ActorKind }
+  | { type: "hit"; pos: V3; dmg: number; crit: boolean; kind: ActorKind; id: number; /** o virote fica no corpo e volta no saque (lasca não) */ back: boolean }
   | { type: "kill"; kind: ActorKind; pos: V3; id: number }
   | { type: "alert"; kind: ActorKind }
   | { type: "swing"; kind: ActorKind }
@@ -381,7 +381,8 @@ function stepBow(c: Combat, ctx: CombatCtx, out: Out): void {
   b.kick = 1;
   const focus = p.focus > 0;
   p.focus = 0;
-  const n = Math.min(ctx.stats.bolts, ctx.ammo);
+  // o leque sai de um virote só (os extras são lascas): com munição contada, não pode custar o dobro
+  const n = ctx.stats.bolts;
   const base = (ctx.stats.boltDamage + ctx.boltBonus) * (focus ? T.focusMult : 1);
   for (let i = 0; i < n; i++) {
     // o primeiro vai reto; os extras abrem em leque, alternando os lados
@@ -394,9 +395,10 @@ function stepBow(c: Combat, ctx: CombatCtx, out: Out): void {
       stuck: false,
       dmg: base * (i === 0 ? 1 : 0.5),
       focus,
+      splinter: i > 0,
     });
   }
-  out.ammoUsed += n;
+  out.ammoUsed += 1;
   out.events.push({ type: "shot", focus });
 }
 
@@ -420,7 +422,7 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
     s.ttl -= dt;
     if (s.ttl <= 0) continue;
     if (s.stuck) {
-      if (Math.hypot(s.pos.x - feet.x, s.pos.y - feet.y, s.pos.z - feet.z) <= PICKUP_R) back++;
+      if (Math.hypot(s.pos.x - feet.x, s.pos.y - feet.y, s.pos.z - feet.z) <= PICKUP_R) back += s.splinter ? 0 : 1;
       else keep.push(s);
       continue;
     }
@@ -445,7 +447,7 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
       const at = lerp(s.pos, next, best);
       const crit = at.y >= target.pos.y + ACTOR[target.kind].height * CRIT_FRAC;
       const dmg = Math.round(s.dmg * (crit ? ctx.stats.headMult : 1));
-      out.events.push({ type: "hit", pos: at, dmg, crit, kind: target.kind });
+      out.events.push({ type: "hit", pos: at, dmg, crit, kind: target.kind, id: target.id, back: !s.splinter });
       damageActor(c, target, dmg, out.events);
       continue;
     }

@@ -6,15 +6,21 @@
     <title>besteiro</title>
     <link rel="icon" href="data:," />
     <style>
+      :root {
+        --ink: #0d0c0b;
+        --paper: #e9e2d0;
+        --accent: #ff6a3d;
+      }
       html,
       body {
         margin: 0;
         height: 100%;
-        background: #090909;
+        background: var(--ink);
         overflow: hidden;
         font-family: Consolas, "Cascadia Mono", Menlo, monospace;
-        color: #d8d8d8;
+        color: var(--paper);
         user-select: none;
+        -webkit-font-smoothing: antialiased;
       }
       #view {
         position: fixed;
@@ -23,66 +29,165 @@
         height: 100%;
         display: block;
       }
+      /* o HUD é texto de terminal: papel sobre tinta, na mesma paleta do mundo */
       .hud {
         position: fixed;
         white-space: pre;
         font-weight: bold;
-        font-size: 16px;
-        line-height: 1.25;
-        text-shadow: 0 0 6px #000, 0 0 2px #000;
+        font-size: 15px;
+        line-height: 1.3;
         pointer-events: none;
+        color: var(--paper);
       }
-      #boss {
-        top: 18px;
-        left: 0;
-        right: 0;
-        text-align: center;
+      .tag {
+        background: var(--ink);
+        padding: 3px 9px;
       }
-      #boss {
-        color: #ff6a50;
-      }
-      #boss.enraged {
-        color: #ffa030;
-      }
-      #vitals {
-        left: 22px;
-        bottom: 18px;
-      }
-      #vitals {
-        color: #7af0a0;
-      }
-      #bow {
-        color: #e0c080;
-        right: 22px;
-        bottom: 18px;
-        text-align: right;
+      .tag:empty {
+        display: none;
       }
       #compass {
-        top: 14px;
-        left: 0;
-        right: 0;
-        text-align: center;
-        color: #e9e2d0;
+        top: 12px;
+        left: 50%;
+        transform: translateX(-50%);
         letter-spacing: 1px;
       }
-      #compass .rule {
-        opacity: 0.55;
+      #boss {
+        top: 44px;
+        left: 50%;
+        transform: translateX(-50%);
+        text-align: center;
+      }
+      #boss.enraged {
+        color: var(--accent);
       }
       #where {
-        right: 22px;
-        top: 14px;
+        right: 16px;
+        top: 12px;
         text-align: right;
-        color: #e9e2d0;
-        opacity: 0.8;
+      }
+      #quest {
+        left: 16px;
+        top: 12px;
+        max-width: 34ch;
+        white-space: pre-wrap;
+      }
+      #vitals {
+        left: 16px;
+        bottom: 14px;
+      }
+      #bow {
+        right: 16px;
+        bottom: 14px;
+        text-align: right;
+      }
+      #bow.focus,
+      #cross.focus {
+        color: var(--accent);
+      }
+      #prompt {
+        left: 50%;
+        top: 62%;
+        transform: translateX(-50%);
+        text-align: center;
+      }
+      #toasts {
+        left: 16px;
+        top: 38%;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        white-space: pre-wrap;
+        max-width: 46ch;
+      }
+      .toast {
+        background: var(--ink);
+        padding: 3px 9px;
+        animation: toast 5s ease-out forwards;
+      }
+      .toast.big {
+        color: var(--ink);
+        background: var(--paper);
+      }
+      @keyframes toast {
+        0% {
+          opacity: 0;
+          transform: translateX(-12px);
+        }
+        6%,
+        82% {
+          opacity: 1;
+          transform: none;
+        }
+        100% {
+          opacity: 0;
+        }
       }
       #cross {
         top: 50%;
         left: 50%;
         transform: translate(-50%, -50%);
         font-size: 20px;
+        text-shadow: 0 0 3px var(--ink), 0 0 1px var(--ink);
+        mix-blend-mode: difference;
+        color: #fff;
       }
       #cross.hit {
-        color: #ffe060;
+        color: var(--accent);
+        mix-blend-mode: normal;
+      }
+      /* painel: conversa, diário, bolsa, mapa, vantagens */
+      #panel {
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        background: var(--ink);
+        border: 2px solid var(--paper);
+        outline: 6px solid var(--ink);
+        padding: 18px 24px;
+        white-space: pre-wrap;
+        max-width: min(74ch, 92vw);
+        max-height: 88vh;
+        overflow: hidden;
+        font-size: 16px;
+        line-height: 1.45;
+      }
+      #panel:empty {
+        display: none;
+      }
+      #panel.map {
+        max-width: none;
+        font-size: 12px;
+        line-height: 1.05;
+        white-space: pre;
+        font-weight: normal;
+      }
+      #panel .title {
+        display: block;
+        letter-spacing: 3px;
+        border-bottom: 2px solid var(--paper);
+        padding-bottom: 6px;
+        margin-bottom: 10px;
+      }
+      #panel .dim {
+        opacity: 0.45;
+      }
+      #panel .key {
+        color: var(--ink);
+        background: var(--paper);
+        padding: 0 5px;
+        margin-right: 8px;
+      }
+      #panel .opt {
+        display: block;
+        margin-top: 4px;
+      }
+      #panel .foot {
+        display: block;
+        margin-top: 14px;
+        opacity: 0.6;
+        font-size: 13px;
       }
       #msg {
         inset: 0;
@@ -90,9 +195,9 @@
         align-items: center;
         justify-content: center;
         text-align: center;
-        font-size: 18px;
-        line-height: 1.5;
-        background: rgba(0, 0, 0, 0.55);
+        font-size: 17px;
+        line-height: 1.55;
+        background: color-mix(in srgb, var(--ink) 82%, transparent);
       }
       #msg:empty {
         display: none;
@@ -102,39 +207,38 @@
         font-weight: bold;
         font-size: 18px;
         pointer-events: none;
-        text-shadow: 0 0 4px #000;
+        color: var(--paper);
+        background: var(--ink);
+        padding: 0 4px;
         transform: translate(-50%, -50%);
         animation: rise 0.7s ease-out forwards;
       }
       .dmg.crit {
-        color: #ffe060;
-        font-size: 24px;
-      }
-      .dmg.perfect {
-        color: #ffd040;
-        font-size: 26px;
-        letter-spacing: 4px;
-      }
-      .dmg.heal {
-        color: #7af0a0;
+        color: var(--ink);
+        background: var(--accent);
         font-size: 22px;
       }
-      #bow.focus,
-      #cross.focus {
-        color: #ffd040;
+      .dmg.perfect {
+        color: var(--ink);
+        background: var(--accent);
+        font-size: 22px;
+        letter-spacing: 4px;
       }
       #banner {
-        top: 26%;
+        top: 24%;
         left: 0;
         right: 0;
         text-align: center;
-        font-size: 34px;
+        font-size: 30px;
         letter-spacing: 10px;
-        color: #ffe6b0;
         opacity: 0;
       }
+      #banner span {
+        background: var(--ink);
+        padding: 4px 18px;
+      }
       #banner.show {
-        animation: banner 2.6s ease-out forwards;
+        animation: banner 3s ease-out forwards;
       }
       @keyframes banner {
         0% {
@@ -156,17 +260,29 @@
           margin-top: -46px;
         }
       }
+      @media (prefers-reduced-motion: reduce) {
+        .toast,
+        #banner.show,
+        .dmg {
+          animation-duration: 3s;
+          animation-timing-function: linear;
+        }
+      }
     </style>
   </head>
   <body>
     <canvas id="view"></canvas>
-    <div id="boss" class="hud"></div>
-    <div id="compass" class="hud"></div>
-    <div id="where" class="hud"></div>
-    <div id="vitals" class="hud"></div>
-    <div id="bow" class="hud"></div>
+    <div id="compass" class="hud tag"></div>
+    <div id="boss" class="hud tag"></div>
+    <div id="where" class="hud tag"></div>
+    <div id="quest" class="hud tag"></div>
+    <div id="vitals" class="hud tag"></div>
+    <div id="bow" class="hud tag"></div>
+    <div id="prompt" class="hud tag"></div>
+    <div id="toasts" class="hud"></div>
     <div id="cross" class="hud">+</div>
     <div id="banner" class="hud"></div>
+    <div id="panel" class="hud"></div>
     <div id="msg" class="hud"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

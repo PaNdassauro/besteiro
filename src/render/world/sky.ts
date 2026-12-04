@@ -48,7 +48,8 @@ void main() {
     vec2 uv = d.xz / (d.y + 0.12) * 1.6 + vec2(time * 0.004, time * 0.0015);
     float c = smoothstep(0.52, 0.78, fbm(uv));
     float lit = 0.55 + 0.45 * max(sd, 0.0);
-    col = mix(col, vec3(mix(0.1, 0.72, day) * lit), c * smoothstep(0.02, 0.2, d.y) * 0.9);
+    // de dia a nuvem é papel liso num céu pontilhado; de noite, um nada mais claro que o preto
+    col = mix(col, vec3(mix(0.07, 1.0, day) * lit), c * smoothstep(0.02, 0.2, d.y) * 0.95);
   }
   // abaixo do horizonte, a cor da névoa
   col = mix(col, horizon * 0.8, smoothstep(0.0, -0.1, d.y));
@@ -66,6 +67,17 @@ export class Sky {
   private moon: THREE.Mesh;
   /** Cor da névoa/horizonte agora (pra Fog combinar). */
   readonly horizon = new THREE.Color();
+  private tmpA = new THREE.Color();
+  private tmpB = new THREE.Color();
+  private tmpC = new THREE.Color();
+  /** Cores do sol (dia pleno e pôr), criadas uma vez: `update` não aloca. */
+  private readonly sunDay = new THREE.Color(0xfff2dc);
+  private readonly sunDusk = new THREE.Color(0xffb070);
+  /** Rascunhos da âncora da sombra: direção da luz e eixos dela (sem alocar por quadro). */
+  private readonly lightDir = new THREE.Vector3();
+  private readonly axisX = new THREE.Vector3();
+  private readonly axisY = new THREE.Vector3();
+  private readonly snapped = new THREE.Vector3();
 
   constructor() {
     this.mat = new THREE.ShaderMaterial({
@@ -111,6 +123,7 @@ export class Sky {
     this.moon.layers.set(NO_OUTLINE_LAYER);
     this.group.add(this.moon);
 
+    // castShadow fica sempre true: ligar/desligar recompila os shaders. De noite zera `shadow.intensity`.
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
@@ -129,6 +142,27 @@ export class Sky {
     return [this.sun, this.sun.target, this.moonLight, this.moonLight.target, this.ambient];
   }
 
+  /**
+   * Arredonda o foco da sombra pra grade de texels do mapa nos eixos da luz: com o jogador andando, os
+   * texels não deslizam e a sombra não treme. Resultado em `snapped`; usa `lightDir` (alvo → luz).
+   */
+  private snapFocus(focus: THREE.Vector3): void {
+    const sc = this.sun.shadow.camera;
+    const texel = (sc.right - sc.left) / this.sun.shadow.mapSize.x;
+    this.snapped.copy(focus);
+    // eixos da câmera de luz (mesma conta do lookAt: x = cima × z, y = z × x, z = alvo → luz)
+    this.axisY.set(0, 1, 0).cross(this.lightDir);
+    const lx = this.axisY.length();
+    if (lx < 1e-4 || texel <= 0) return; // luz a pino: sem eixo definido, deixa como está
+    this.axisX.copy(this.axisY).multiplyScalar(1 / lx);
+    this.axisY.copy(this.lightDir).normalize().cross(this.axisX);
+    const a = focus.dot(this.axisX);
+    const b = focus.dot(this.axisY);
+    this.snapped
+      .addScaledVector(this.axisX, Math.round(a / texel) * texel - a)
+      .addScaledVector(this.axisY, Math.round(b / texel) * texel - b);
+  }
+
   update(hours: number, time: number, eye: THREE.Vector3, focus: THREE.Vector3): void {
     const s = sunDir(hours);
     const day = dayK(hours);
@@ -138,9 +172,9 @@ export class Sky {
     u.time.value = time;
     // dourado no nascer e no pôr, azul de dia, quase preto à noite
     const dusk = Math.max(0, 1 - Math.abs(s.y) / 0.22) * (s.y > -0.15 ? 1 : 0);
-    // escuro de propósito: o céu é pano de fundo; o que acende é o chão ao sol e as nuvens
-    const zen = new THREE.Color(0x020306).lerp(new THREE.Color(0x182a48), day);
-    const hor = new THREE.Color(0x06070c).lerp(new THREE.Color(0x4a5868), day).lerp(new THREE.Color(0x8a5030), dusk * 0.6);
+    // de dia o céu é papel: horizonte liso, zênite com um pontilhado ralo. De noite, tinta.
+    const zen = this.tmpA.setRGB(0.0, 0.0, 0.004).lerp(this.tmpB.setRGB(0.6, 0.66, 0.74), day);
+    const hor = this.tmpC.setRGB(0.002, 0.002, 0.004).lerp(this.tmpB.setRGB(0.95, 0.95, 0.93), day).lerp(this.tmpB.setRGB(0.75, 0.42, 0.2), dusk * 0.5);
     (u.zenith.value as THREE.Color).copy(zen);
     (u.horizon.value as THREE.Color).copy(hor);
     this.horizon.copy(hor);
@@ -153,13 +187,18 @@ export class Sky {
 
     // luzes: o sol acompanha o jogador pra sombra cobrir o que está perto
     this.sun.intensity = 2.4 * day;
-    this.sun.color.set(0xfff2dc).lerp(new THREE.Color(0xffb070), dusk * 0.7);
-    this.sun.position.set(focus.x + s.x * 220, focus.y + Math.max(0.05, s.y) * 220, focus.z + s.z * 220);
-    this.sun.target.position.copy(focus);
-    this.sun.castShadow = day > 0.02;
+    this.sun.color.copy(this.sunDay).lerp(this.sunDusk, dusk * 0.7);
+    this.lightDir.set(s.x, Math.max(0.05, s.y), s.z).multiplyScalar(220);
+    this.snapFocus(focus);
+    this.sun.position.copy(this.snapped).add(this.lightDir);
+    this.sun.target.position.copy(this.snapped);
+    // sem sol não há sombra: intensidade zero (sem mexer em castShadow) e o mapa nem é redesenhado
+    this.sun.shadow.intensity = day > 0.02 ? 1 : 0;
+    this.sun.shadow.autoUpdate = day > 0.02;
     this.moonLight.intensity = 0.55 * (1 - day);
     this.moonLight.position.set(focus.x - s.x * 200, focus.y + 150, focus.z - s.z * 200);
     this.moonLight.target.position.copy(focus);
-    this.ambient.intensity = 0.25 + 0.35 * day;
+    // sombra não é breu: fica em tinta com pontos (o breu de verdade é a noite fechada e o que é escuro)
+    this.ambient.intensity = 0.45 + 0.6 * day;
   }
 }

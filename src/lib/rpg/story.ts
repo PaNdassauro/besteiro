@@ -90,13 +90,13 @@ export function addItem(story: Story, item: ItemId, n: number): void {
 
 export const MAX_LEVEL = 30;
 
-/** Experiência total pra chegar ao nível: 100 pro 2, e cada nível custa 1,5× o anterior. */
+/** Experiência total pra chegar ao nível: 100 pro 2, e cada nível custa 1,25× o anterior. */
 export function xpForLevel(level: number): number {
   let total = 0;
   let step = 100;
   for (let l = 2; l <= level; l++) {
     total += Math.round(step);
-    step *= 1.5;
+    step *= 1.25;
   }
   return total;
 }

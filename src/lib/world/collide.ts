@@ -14,7 +14,17 @@ export type Floor = { x: number; z: number; hw: number; hd: number; rot: number;
 const CELL = 8;
 
 export class ColliderGrid {
-  private cells = new Map<number, Shape[]>();
+  /** Células guardam índices em `shapes` (não a forma): dá pra carimbar sem alocar nada. */
+  private cells = new Map<number, number[]>();
+  private shapes: Shape[] = [];
+  /** Carimbo de geração por forma: evita repetir a que ocupa várias células na mesma consulta. */
+  private seen: number[] = [];
+  private gen = 0;
+  /** Rascunho reutilizado: índices das formas da última consulta. */
+  private scratch: number[] = [];
+  private scratchLen = 0;
+  /** Ponto de rascunho do `blocked` (cada forma testa uma cópia fresca). */
+  private probe = { x: 0, z: 0 };
   readonly floors: Floor[] = [];
   count = 0;
 
@@ -28,26 +38,46 @@ export class ColliderGrid {
     const x1 = Math.floor((s.x + ext) / CELL);
     const z0 = Math.floor((s.z - ext) / CELL);
     const z1 = Math.floor((s.z + ext) / CELL);
+    const id = this.shapes.length;
+    this.shapes.push(s);
+    this.seen.push(0);
     for (let cx = x0; cx <= x1; cx++) {
       for (let cz = z0; cz <= z1; cz++) {
         const k = this.key(cx, cz);
         let list = this.cells.get(k);
         if (!list) this.cells.set(k, (list = []));
-        list.push(s);
+        list.push(id);
       }
     }
     this.count++;
   }
 
-  /** Formas que podem tocar um círculo em (x, z) de raio r. */
-  near(x: number, z: number, r: number): Shape[] {
-    const out = new Set<Shape>();
-    for (let cx = Math.floor((x - r) / CELL); cx <= Math.floor((x + r) / CELL); cx++) {
-      for (let cz = Math.floor((z - r) / CELL); cz <= Math.floor((z + r) / CELL); cz++) {
-        for (const s of this.cells.get(this.key(cx, cz)) ?? []) out.add(s);
+  /** Enche `scratch` com as formas (sem repetir) que podem tocar o círculo; sem alocar por chamada. */
+  private gather(x: number, z: number, r: number): void {
+    const g = ++this.gen;
+    this.scratchLen = 0;
+    const cx1 = Math.floor((x + r) / CELL);
+    const cz1 = Math.floor((z + r) / CELL);
+    for (let cx = Math.floor((x - r) / CELL); cx <= cx1; cx++) {
+      for (let cz = Math.floor((z - r) / CELL); cz <= cz1; cz++) {
+        const list = this.cells.get(this.key(cx, cz));
+        if (!list) continue;
+        for (let i = 0; i < list.length; i++) {
+          const id = list[i];
+          if (this.seen[id] === g) continue;
+          this.seen[id] = g;
+          this.scratch[this.scratchLen++] = id;
+        }
       }
     }
-    return [...out];
+  }
+
+  /** Formas que podem tocar um círculo em (x, z) de raio r. Aloca o array: fora do caminho quente. */
+  near(x: number, z: number, r: number): Shape[] {
+    this.gather(x, z, r);
+    const out: Shape[] = [];
+    for (let i = 0; i < this.scratchLen; i++) out.push(this.shapes[this.scratch[i]]);
+    return out;
   }
 
   /** Empurra o círculo (pos, r) pra fora de tudo que ele invade. Devolve se encostou. */
@@ -55,7 +85,9 @@ export class ColliderGrid {
     let hit = false;
     // duas voltas: sair de uma forma pode empurrar pra dentro da vizinha
     for (let pass = 0; pass < 2; pass++) {
-      for (const s of this.near(pos.x, pos.z, r)) {
+      this.gather(pos.x, pos.z, r);
+      for (let i = 0; i < this.scratchLen; i++) {
+        const s = this.shapes[this.scratch[i]];
         if (s.kind === "circle") hit = pushCircle(pos, r, s) || hit;
         else hit = pushBox(pos, r, s) || hit;
       }
@@ -65,8 +97,15 @@ export class ColliderGrid {
 
   /** Algo sólido toca o círculo? */
   blocked(x: number, z: number, r: number): boolean {
-    const p = { x, z };
-    return this.near(x, z, r).some((s) => (s.kind === "circle" ? pushCircle({ ...p }, r, s) : pushBox({ ...p }, r, s)));
+    this.gather(x, z, r);
+    const p = this.probe;
+    for (let i = 0; i < this.scratchLen; i++) {
+      const s = this.shapes[this.scratch[i]];
+      p.x = x;
+      p.z = z;
+      if (s.kind === "circle" ? pushCircle(p, r, s) : pushBox(p, r, s)) return true;
+    }
+    return false;
   }
 
   /** Topo do piso mais alto sob (x, z) que esteja ao alcance dos pés (até `footY + step`). */

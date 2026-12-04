@@ -447,8 +447,8 @@ describe("experiência e saque", () => {
     for (let l = 3; l < 12; l++) {
       const prev = xpForLevel(l - 1) - xpForLevel(l - 2);
       const cur = xpForLevel(l) - xpForLevel(l - 1);
-      expect(cur / prev).toBeGreaterThan(1.4);
-      expect(cur / prev).toBeLessThan(1.6);
+      expect(cur / prev).toBeGreaterThan(1.2);
+      expect(cur / prev).toBeLessThan(1.3);
     }
   });
 

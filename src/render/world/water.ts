@@ -58,7 +58,14 @@ export class Water {
     this.group.add(new THREE.Mesh(lake, mat(this.lakeTex)));
 
     // rio: fita ao longo do curso, no nível d'água de cada ponto; v corre rio abaixo
-    const r = river();
+    // a foz: a fita desce até o nível do lago e para na margem (senão vira um teto sobre a água)
+    const r: { x: number; y: number; z: number }[] = [];
+    for (const p of river()) {
+      const ld = Math.hypot(p.x - LAKE.x, p.z - LAKE.z) - lakeRadius(p.x, p.z);
+      const k = Math.min(1, Math.max(0, ld / 28));
+      r.push({ x: p.x, y: LAKE.y + 0.03 + (p.y - LAKE.y) * k, z: p.z });
+      if (ld < -3) break;
+    }
     const rp: number[] = [];
     const ruv: number[] = [];
     const ri: number[] = [];

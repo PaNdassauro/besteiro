@@ -103,6 +103,84 @@ export function buildTerrain(): THREE.BufferGeometry {
 }
 
 /**
+ * O mesmo vale de `buildTerrain()`, em `tiles × tiles` malhas pra o three recortar o que está fora
+ * da vista. As normais vêm da grade inteira (contínuas nas emendas); cada ladrilho copia os nós do
+ * seu trecho (a linha de nós da emenda aparece nos dois lados) e tem a própria esfera.
+ */
+export function buildTerrainTiles(material: THREE.Material, tiles = 8): THREE.Group {
+  const full = buildTerrain();
+  const n = FIELD_N;
+  const quads = n - 1;
+  const t = Math.max(1, Math.min(tiles, quads));
+  const pos = full.getAttribute("position").array as Float32Array;
+  const nor = full.getAttribute("normal").array as Float32Array;
+  const col = full.getAttribute("color").array as Float32Array;
+  const uv = full.getAttribute("uv").array as Float32Array;
+  const group = new THREE.Group();
+  group.name = "terrainTiles";
+  for (let tj = 0; tj < t; tj++) {
+    const j0 = Math.floor((tj * quads) / t);
+    const j1 = Math.floor(((tj + 1) * quads) / t);
+    for (let ti = 0; ti < t; ti++) {
+      const i0 = Math.floor((ti * quads) / t);
+      const i1 = Math.floor(((ti + 1) * quads) / t);
+      const w = i1 - i0 + 1;
+      const h = j1 - j0 + 1;
+      const tp = new Float32Array(w * h * 3);
+      const tn = new Float32Array(w * h * 3);
+      const tc = new Float32Array(w * h * 3);
+      const tu = new Float32Array(w * h * 2);
+      for (let j = 0; j < h; j++) {
+        for (let i = 0; i < w; i++) {
+          const src = (j0 + j) * n + (i0 + i);
+          const dst = j * w + i;
+          for (let c = 0; c < 3; c++) {
+            tp[dst * 3 + c] = pos[src * 3 + c];
+            tn[dst * 3 + c] = nor[src * 3 + c];
+            tc[dst * 3 + c] = col[src * 3 + c];
+          }
+          tu[dst * 2] = uv[src * 2];
+          tu[dst * 2 + 1] = uv[src * 2 + 1];
+        }
+      }
+      const idx = new Uint32Array((w - 1) * (h - 1) * 6);
+      let k = 0;
+      for (let j = 0; j < h - 1; j++) {
+        for (let i = 0; i < w - 1; i++) {
+          const a = j * w + i;
+          const b = a + 1;
+          const c = a + w;
+          const d = c + 1;
+          // mesma diagonal e mesma frente de buildTerrain
+          idx[k++] = a;
+          idx[k++] = c;
+          idx[k++] = b;
+          idx[k++] = c;
+          idx[k++] = d;
+          idx[k++] = b;
+        }
+      }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute("position", new THREE.BufferAttribute(tp, 3));
+      g.setAttribute("normal", new THREE.BufferAttribute(tn, 3));
+      g.setAttribute("color", new THREE.BufferAttribute(tc, 3));
+      g.setAttribute("uv", new THREE.BufferAttribute(tu, 2));
+      g.setIndex(new THREE.BufferAttribute(idx, 1));
+      g.computeBoundingBox();
+      g.computeBoundingSphere();
+      const mesh = new THREE.Mesh(g, material);
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.name = `terrain:${ti},${tj}`;
+      group.add(mesh);
+    }
+  }
+  full.dispose();
+  return group;
+}
+
+/**
  * Serra ao longe: grade grossa até 1 km, afundada onde a malha fina já cobre (pra não brigar).
  */
 export function buildFarTerrain(): THREE.BufferGeometry {

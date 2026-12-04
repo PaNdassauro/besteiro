@@ -64,7 +64,21 @@ export type StructureKind =
   | "shrine"
   | "pillar"
   | "brazier"
-  | "crates";
+  | "crates"
+  | "grave" // cova com lápide torta e montinho de pedras, ~1,6 m
+  | "cairn" // marco de pedras empilhadas, ~2,5 m
+  | "hut" // cabana de eremita, pequena e torta, com chaminé
+  | "wreck" // carroça tombada de lado, roda solta e um esqueleto
+  | "gallows" // forca de encruzilhada, ~5 m
+  | "runestone" // pedra rúnica alta; os sulcos brilham
+  | "boat" // bote de pesca: seed par, emborcado; ímpar, na margem
+  | "slag" // monte de escória e minério
+  | "rails" // trecho de trilho de madeira com vagonete
+  | "hides" // varal de peles esticadas e caveiras de lobo em estacas
+  | "beacon" // cesto de fogo alto num poste; o fogo brilha
+  | "chest" // baú pequeno de madeira com ferragem
+  | "banner" // estandarte rasgado num mastro, ~6 m
+  | "statue"; // estátua gasta de guerreiro sem rosto, ~4 m (seed múltipla de 5: quebrada)
 
 /**
  * Uma construção. (x, y, z) é o centro da base (y = chão no centro), `rot` gira em torno de y,

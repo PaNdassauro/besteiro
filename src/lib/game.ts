@@ -79,6 +79,10 @@ export function createGame(seed = 1): State {
   };
 }
 
+/** A esquiva só é perfeita se o golpe cai no comecinho dela; o resto da janela só não fere. */
+export const PERFECT_WINDOW = 0.12;
+export const isPerfect = (p: Player): boolean => p.dodging > T.dashIframes - PERFECT_WINDOW;
+
 /**
  * Dano no besteiro. Devolve se acertou.
  * Um golpe que cai na janela da esquiva é uma esquiva perfeita: não fere, dá foco
@@ -88,7 +92,7 @@ export function hurtPlayer(s: State, dmg: number): boolean {
   const p = s.player;
   if (s.status !== "playing") return false;
   if (p.dodging > 0) {
-    if (!p.perfected) {
+    if (!p.perfected && isPerfect(p)) {
       p.perfected = true;
       p.focus = T.focusTime;
       s.bow.loaded = true;

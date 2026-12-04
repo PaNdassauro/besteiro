@@ -1,8 +1,20 @@
 import { z } from "zod";
 import { DAY_SECONDS } from "./daylight";
-import { createGame, step as stepDuel, type GameEvent, type State as Duel } from "./game";
+import { createDragon } from "./dragon";
+import { createGame, isPerfect, step as stepDuel, type GameEvent, type State as Duel } from "./game";
 import { createPlayer, NO_INPUT, stepPlayer, type Env, type Input, type Player } from "./player";
-import { createCombat, spawn, spawnWorld, stepCombat, WORLD_ARENA, type Actor, type Arena, type Combat, type CombatEvent } from "./rpg/actors";
+import {
+  createCombat,
+  spawn,
+  spawnWorld,
+  stepCombat,
+  WORLD_ARENA,
+  type Actor,
+  type ActorKind,
+  type Arena,
+  type Combat,
+  type CombatEvent,
+} from "./rpg/actors";
 import {
   addItem,
   canFightDragon,
@@ -14,6 +26,7 @@ import {
   npcs,
   saveStory,
   startTalk,
+  type ItemId,
   type NpcDef,
   type Story,
   type StoryEvent,
@@ -24,6 +37,7 @@ import { baseStats, offerUpgrades, upgradeById, type Stats } from "./upgrades";
 import { rand, v3, type V3 } from "./vec";
 import { barrowDoor, crypt, CRYPT_ENV, CRYPT_Y } from "./world/crypt";
 import { groundAt, waterLevel } from "./world/field";
+import { finds, type Find } from "./world/finds";
 import { HALF, PLACES, place, type PlaceId } from "./world/layout";
 import { world } from "./world/world";
 
@@ -39,13 +53,18 @@ export type WorldEvent =
   | { type: "story"; e: StoryEvent }
   | { type: "combat"; e: CombatEvent }
   | { type: "duel"; e: GameEvent }
+  | { type: "found"; find: Find }
   | { type: "toast"; text: string };
 
 /** O que a tecla de interagir faria agora. */
 export type Prompt =
   | { kind: "npc"; label: string; npc: NpcDef }
-  | { kind: "door" | "exit" | "altar"; label: string }
-  | { kind: "chest"; label: string; id: number };
+  | { kind: "door" | "exit" | "altar" | "sack" | "brazier" | "rune"; label: string }
+  | { kind: "chest"; label: string; id: number }
+  | { kind: "find"; label: string; find: Find };
+
+/** Quem caiu: volta (lobo e bandido de estrada) dias depois, longe dos olhos do besteiro. */
+export type Fallen = { origin: number; kind: ActorKind; x: number; z: number; t: number };
 
 export type Overworld = {
   time: number; // segundos de jogo desde o começo
@@ -58,6 +77,8 @@ export type Overworld = {
   duel: Duel | null;
   /** Há quanto tempo o duelo acabou (o dragão caindo), ou -1. */
   duelOverT: number;
+  /** Dragões da linhagem já abatidos. */
+  dragons: number;
   talk: Talk | null;
   prompt: Prompt | null;
   /** Vantagens oferecidas enquanto há nível por gastar (ids de `upgrades.ts`). */
@@ -66,16 +87,30 @@ export type Overworld = {
   /** Lugar em que o besteiro está agora (dentro do raio de descoberta), se algum. */
   at: PlaceId | null;
   opened: number[]; // baús da cripta já abertos
+  found: number[]; // achados já revirados
+  /** Virotes cravados em cada bicho vivo (voltam no saque). */
+  stuck: Record<number, number>;
+  /** Ator → índice de nascença (quem renasce guarda o de quem substitui; -1 não renasce). */
+  origin: Record<number, number>;
+  fallen: Fallen[];
+  /** O ouro que ficou onde o besteiro caiu. */
+  sack: { x: number; z: number; gold: number } | null;
   dead: boolean;
   wet: boolean;
   rng: number;
   events: WorldEvent[];
 };
 
+/** Fundura máxima da água nos pés: daí pra baixo, boia. */
+export const SWIM_DEPTH = 1.15;
+
 /** Brumafria como o besteiro pisa: relevo, pontes, colisão, água e a serra como borda. */
 export const WORLD_ENV: Env = {
   ground(x, z, footY) {
-    const g = groundAt(x, z);
+    let g = groundAt(x, z);
+    // água funda: o besteiro boia com a cabeça de fora (o olho nunca passa pra baixo da superfície)
+    const wl = waterLevel(x, z);
+    if (wl !== null && wl - SWIM_DEPTH > g) g = wl - SWIM_DEPTH;
     const f = world().colliders.floorAt(x, z, footY);
     return f !== null && f > g ? f : g;
   },
@@ -102,13 +137,20 @@ const CRYPT_ARENA: Arena = {
 export const START_HOURS = 7.2;
 /** Raio em volta do centro do cume em que o dragão desce. */
 export const DUEL_TRIGGER = 30;
+/** Dias de jogo até um lobo ou bandido de estrada voltar. */
+export const RESPAWN_DAYS = 2;
 const TALK_REACH = 3.2;
+const RESPAWNS: readonly ActorKind[] = ["lobo", "bandido", "arqueiro"];
+const DEATH_TAX = 0.25;
 
 /** Centro da arena do cume, no mundo. */
 export function summit(): V3 {
   const p = place("pico");
   return { x: p.x, y: groundAt(p.x, p.z), z: p.z };
 }
+
+/** Noite fechada: quando a pedra rúnica acorda. */
+export const isNight = (hours: number): boolean => hours >= 20 || hours < 4.5;
 
 export function createOverworld(seed = 1): Overworld {
   const stats = baseStats();
@@ -118,6 +160,8 @@ export function createOverworld(seed = 1): Overworld {
   const combat = createCombat(seed);
   spawnWorld(combat);
   for (const e of crypt().enemies) spawn(combat, e.kind, "cripta", e.x, e.z, CRYPT_Y);
+  const origin: Record<number, number> = {};
+  for (const a of combat.actors) origin[a.id] = a.id;
   const story = createStory();
   player.flasks = story.items.pocao;
   return {
@@ -130,12 +174,18 @@ export function createOverworld(seed = 1): Overworld {
     combat,
     duel: null,
     duelOverT: -1,
+    dragons: 0,
     talk: null,
     prompt: null,
     perkOffers: [],
     discovered: [],
     at: null,
     opened: [],
+    found: [],
+    stuck: {},
+    origin,
+    fallen: [],
+    sack: null,
     dead: false,
     wet: false,
     rng: seed * 7919 + 13,
@@ -147,15 +197,29 @@ const pushStory = (s: Overworld, list: StoryEvent[]): void => {
   for (const e of list) s.events.push({ type: "story", e });
 };
 
+function give(s: Overworld, item: ItemId, n: number): void {
+  const before = s.story.items[item];
+  addItem(s.story, item, n);
+  const got = s.story.items[item] - before;
+  if (got !== 0) s.events.push({ type: "story", e: { type: "item", item, n: got } });
+}
+
+function giveGold(s: Overworld, n: number): void {
+  if (n === 0) return;
+  s.story.gold += n;
+  s.events.push({ type: "story", e: { type: "gold", n } });
+}
+
 /**
- * Dano no besteiro fora da arena, com as mesmas regras do duelo: golpe na janela da esquiva é
- * esquiva perfeita (não fere, dá foco e arma a besta); depois de apanhar há um instante invulnerável.
+ * Dano no besteiro fora da arena, com as mesmas regras do duelo: golpe no comecinho da esquiva é
+ * esquiva perfeita (não fere, dá foco e arma a besta); no resto dela só não fere; depois de apanhar
+ * há um instante invulnerável.
  */
 export function hurtWorld(s: Overworld, dmg: number): boolean {
   const p = s.player;
   if (s.dead) return false;
   if (p.dodging > 0) {
-    if (!p.perfected) {
+    if (!p.perfected && isPerfect(p)) {
       p.perfected = true;
       p.focus = T.focusTime;
       s.combat.bow.loaded = true;
@@ -180,14 +244,40 @@ function die(s: Overworld): void {
   s.events.push({ type: "died" });
 }
 
-/** Depois de morrer: acorda no santuário da vila (ou na estrada, se nunca chegou lá), inteiro e mais pobre. */
+/** Um ponto seco e livre perto de (x, z). */
+function freeSpot(x: number, z: number): { x: number; z: number } {
+  for (let i = 0; i < 12; i++) {
+    const a = i * 2.4;
+    const r = i * 1.5;
+    const q = { x: x + Math.cos(a) * r, z: z + Math.sin(a) * r };
+    if (waterLevel(q.x, q.z) === null && !world().colliders.blocked(q.x, q.z, 0.6)) return q;
+  }
+  const pos = { x, z };
+  world().colliders.resolve(pos, 0.6);
+  return pos;
+}
+
+/**
+ * Depois de morrer: acorda no santuário da vila (ou na estrada, se nunca chegou lá). Um quarto do
+ * ouro fica num saco onde caiu, e quem ainda estava de pé se recupera: não dá pra vencer no cansaço.
+ */
 export function respawn(s: Overworld): void {
   if (!s.dead) return;
-  const home = s.discovered.includes("vau") ? npcs().find((n) => n.id === "odila") : undefined;
-  const at = home ? { x: home.x + 1.5, z: home.z + 1.5 } : place("estrada");
-  const pos = { x: at.x, z: at.z };
-  world().colliders.resolve(pos, 0.6);
-  s.player.pos = v3(pos.x, groundAt(pos.x, pos.z), pos.z);
+  const lost = Math.floor(s.story.gold * DEATH_TAX);
+  if (lost > 0) {
+    // na cripta e no duelo o saco fica do lado de fora, onde dá pra buscar sem brigar
+    const door = barrowDoor();
+    const c = summit();
+    const where =
+      s.zone === "mundo" ? { x: s.player.pos.x, z: s.player.pos.z } : s.zone === "cripta" ? door : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
+    const spot = freeSpot(where.x, where.z);
+    s.sack = { x: spot.x, z: spot.z, gold: lost + (s.sack?.gold ?? 0) };
+    s.story.gold -= lost;
+  }
+  const odila = s.discovered.includes("vau") ? npcs().find((n) => n.id === "odila") : undefined;
+  const home = odila ? { x: odila.x + 1.5, z: odila.z + 1.5 } : place("estrada");
+  const at = freeSpot(home.x, home.z);
+  s.player.pos = v3(at.x, groundAt(at.x, at.z), at.z);
   s.player.vel = v3();
   s.player.hp = s.player.maxHp;
   s.player.stamina = s.player.maxStamina;
@@ -196,12 +286,17 @@ export function respawn(s: Overworld): void {
   s.duel = null;
   s.duelOverT = -1;
   s.dead = false;
-  const lost = Math.floor(s.story.gold * 0.2);
-  s.story.gold -= lost;
-  // quem estava no encalço volta pra casa
-  for (const a of s.combat.actors) if (a.state !== "dead") a.alerted = false;
+  for (const a of s.combat.actors) {
+    if (a.state === "dead") continue;
+    a.hp = a.maxHp;
+    a.alerted = false;
+    a.state = "idle";
+    a.t = 0;
+  }
+  s.stuck = {};
+  const where = odila ? "no santuário" : "na estrada";
   s.events.push({ type: "respawn" });
-  if (lost > 0) s.events.push({ type: "toast", text: `você acorda no santuário. ${lost} de ouro ficaram pelo caminho.` });
+  s.events.push({ type: "toast", text: lost > 0 ? `você acorda ${where}. ${lost} de ouro ficaram onde você caiu.` : `você acorda ${where}.` });
 }
 
 function nearestNpc(s: Overworld): NpcDef | null {
@@ -223,20 +318,33 @@ const guardianAlive = (s: Overworld): boolean => s.combat.actors.some((a) => a.k
 function findPrompt(s: Overworld): Prompt | null {
   if (s.dead || s.talk || s.zone === "duelo") return null;
   const p = s.player.pos;
-  if (s.zone === "mundo") {
-    const n = nearestNpc(s);
-    if (n) return { kind: "npc", label: `falar com ${n.name}`, npc: n };
-    const door = barrowDoor();
-    if (Math.hypot(door.x - p.x, door.z - p.z) < door.r) return { kind: "door", label: "descer ao Túmulo de Ossofundo" };
+  const near = (x: number, z: number, r: number): boolean => Math.hypot(x - p.x, z - p.z) < r;
+  if (s.zone === "cripta") {
+    const c = crypt();
+    if (near(c.exit.x, c.exit.z, c.exit.r)) return { kind: "exit", label: "subir de volta à luz" };
+    if (!s.story.flags.pedraPega && near(c.altar.x, c.altar.z, c.altar.r)) {
+      return { kind: "altar", label: guardianAlive(s) ? "a Pedra de Brasa (o Guardião ainda está de pé)" : "pegar a Pedra de Brasa" };
+    }
+    for (const ch of c.chests) {
+      if (!s.opened.includes(ch.id) && near(ch.x, ch.z, 2)) return { kind: "chest", label: "abrir o baú", id: ch.id };
+    }
     return null;
   }
-  const c = crypt();
-  if (Math.hypot(c.exit.x - p.x, c.exit.z - p.z) < c.exit.r) return { kind: "exit", label: "subir de volta à luz" };
-  if (!s.story.flags.pedraPega && Math.hypot(c.altar.x - p.x, c.altar.z - p.z) < c.altar.r) {
-    return { kind: "altar", label: guardianAlive(s) ? "o Guardião ainda está de pé" : "pegar a Pedra de Brasa" };
+  if (s.sack && near(s.sack.x, s.sack.z, 2.5)) return { kind: "sack", label: `pegar o saco de ouro (${s.sack.gold})` };
+  const n = nearestNpc(s);
+  if (n) return { kind: "npc", label: `falar com ${n.name}`, npc: n };
+  const door = barrowDoor();
+  if (near(door.x, door.z, door.r)) return { kind: "door", label: "descer ao Túmulo de Ossofundo" };
+  for (const f of finds()) {
+    if (!s.found.includes(f.id) && near(f.loot.x, f.loot.z, 2.4)) return { kind: "find", label: `revirar: ${f.name}`, find: f };
   }
-  for (const ch of c.chests) {
-    if (!s.opened.includes(ch.id) && Math.hypot(ch.x - p.x, ch.z - p.z) < 2) return { kind: "chest", label: "abrir o baú", id: ch.id };
+  const st = place("pedras");
+  if (!s.story.flags.runa && near(st.x, st.z, 3.6)) {
+    return { kind: "rune", label: isNight(s.hours) ? "tocar a pedra rúnica (ela brilha)" : "examinar a pedra rúnica" };
+  }
+  const c = summit();
+  if (s.dragons > 0 && canFightDragon(s.story) && near(c.x, c.z, 4)) {
+    return { kind: "brazier", label: "acender a cinza: chamar o próximo da linhagem" };
   }
   return null;
 }
@@ -249,52 +357,94 @@ function teleport(s: Overworld, zone: Zone, x: number, y: number, z: number, yaw
   s.events.push({ type: "zone", zone });
 }
 
+/** Sorteia o que um baú ou achado rende. */
+function stash(s: Overworld, rich: number): void {
+  let r: number;
+  [r, s.rng] = rand(s.rng);
+  giveGold(s, Math.round((12 + r * 24) * rich));
+  [r, s.rng] = rand(s.rng);
+  if (r < 0.4) give(s, "pocao", 1);
+  else if (r < 0.8) give(s, "virote", 10);
+  else give(s, "minerio", 1);
+}
+
 /**
- * A tecla de interagir. Devolve o yaw novo do besteiro quando a ação o vira (entrar e sair da
- * cripta), pra quem lê o mouse acompanhar.
+ * A tecla de interagir. Devolve o yaw novo do besteiro quando a ação o vira (entrar na cripta),
+ * pra quem lê o mouse acompanhar.
  */
 export function interact(s: Overworld): number | null {
   const pr = s.prompt;
   if (!pr) return null;
-  if (pr.kind === "npc") {
-    s.talk = startTalk(s.story, pr.npc.id);
-    return null;
+  switch (pr.kind) {
+    case "npc":
+      // o ferreiro não deixa besteiro sem virote nem ouro sair de mãos vazias
+      if (pr.npc.id === "bram" && s.story.items.virote === 0 && s.story.gold < 12) {
+        give(s, "virote", 10);
+        s.events.push({ type: "toast", text: "Bram: “aljava vazia não paga dívida. leva dez, me paga quando puder.”" });
+      }
+      s.talk = startTalk(s.story, pr.npc.id);
+      return null;
+    case "door": {
+      const c = crypt();
+      teleport(s, "cripta", c.entry.x, CRYPT_Y, c.entry.z, c.entry.yaw);
+      pushStory(s, notify(s.story, { type: "enter", place: "cripta" }));
+      return c.entry.yaw;
+    }
+    case "exit": {
+      const d = barrowDoor();
+      teleport(s, "mundo", d.x, groundAt(d.x, d.z), d.z, null);
+      return null;
+    }
+    case "chest":
+      s.opened.push(pr.id);
+      stash(s, 1.2);
+      return null;
+    case "find":
+      s.found.push(pr.find.id);
+      stash(s, 1);
+      s.events.push({ type: "found", find: pr.find });
+      return null;
+    case "sack":
+      if (s.sack) giveGold(s, s.sack.gold);
+      s.sack = null;
+      return null;
+    case "rune":
+      if (!isNight(s.hours)) {
+        s.events.push({ type: "toast", text: "a pedra não responde. os sulcos parecem esperar a noite." });
+        return null;
+      }
+      s.story.flags.runa = true;
+      s.story.pendingPerks += 1;
+      s.events.push({ type: "toast", text: "os sulcos acendem e a luz sobe pelo seu braço. algo em você mudou." });
+      return null;
+    case "brazier":
+      beginDuel(s);
+      return null;
+    case "altar":
+      if (guardianAlive(s)) {
+        s.events.push({ type: "toast", text: "a pedra queima a mão de quem não venceu o Guardião." });
+        return null;
+      }
+      s.story.flags.pedraPega = true;
+      give(s, "pedraBrasa", 1);
+      pushStory(s, notify(s.story, { type: "pickup", item: "pedraBrasa", n: 1 }));
+      return null;
   }
-  if (pr.kind === "door") {
-    const c = crypt();
-    teleport(s, "cripta", c.entry.x, CRYPT_Y, c.entry.z, c.entry.yaw);
-    pushStory(s, notify(s.story, { type: "enter", place: "cripta" }));
-    return c.entry.yaw;
-  }
-  if (pr.kind === "exit") {
-    const d = barrowDoor();
-    teleport(s, "mundo", d.x, groundAt(d.x, d.z), d.z, null);
-    return null;
-  }
-  if (pr.kind === "chest") {
-    s.opened.push(pr.id);
-    let r: number;
-    [r, s.rng] = rand(s.rng);
-    const gold = 14 + Math.floor(r * 26);
-    s.story.gold += gold;
-    s.events.push({ type: "story", e: { type: "gold", n: gold } });
-    [r, s.rng] = rand(s.rng);
-    const item = r < 0.4 ? "pocao" : r < 0.75 ? "virote" : "minerio";
-    const n = item === "virote" ? 12 : 1;
-    addItem(s.story, item, n);
-    s.events.push({ type: "story", e: { type: "item", item, n } });
-    return null;
-  }
-  // altar
-  if (guardianAlive(s)) {
-    s.events.push({ type: "toast", text: "a pedra queima a mão de quem não venceu o Guardião." });
-    return null;
-  }
-  s.story.flags.pedraPega = true;
-  addItem(s.story, "pedraBrasa", 1);
-  s.events.push({ type: "story", e: { type: "item", item: "pedraBrasa", n: 1 } });
-  pushStory(s, notify(s.story, { type: "pickup", item: "pedraBrasa", n: 1 }));
-  return null;
+}
+
+/** A carta de Ilse sai do lago; no caminho da torre, alguém espera. */
+function ambush(s: Overworld): void {
+  if (s.story.flags.emboscada) return;
+  s.story.flags.emboscada = true;
+  const a = place("lago");
+  const b = place("torre");
+  const mid = { x: a.x + (b.x - a.x) * 0.62, z: a.z + (b.z - a.z) * 0.62 };
+  const kinds: ActorKind[] = ["bandido", "bandido", "arqueiro"];
+  kinds.forEach((kind, i) => {
+    const spot = freeSpot(mid.x + (i - 1) * 5, mid.z + (i % 2) * 6);
+    const actor = spawn(s.combat, kind, "mundo", spot.x, spot.z, groundAt(spot.x, spot.z));
+    s.origin[actor.id] = -1; // de emboscada: não renasce
+  });
 }
 
 /** Escolhe a opção `i` da conversa aberta. */
@@ -303,6 +453,7 @@ export function chooseDialogue(s: Overworld, i: number): void {
   const r = chooseTalk(s.story, s.talk, i);
   s.talk = r.talk;
   pushStory(s, r.events);
+  if (s.story.items.carta > 0) ambush(s);
 }
 
 /** Gasta um nível numa das vantagens oferecidas. */
@@ -314,8 +465,8 @@ export function choosePerk(s: Overworld, i: number): boolean {
   p.maxHp = s.stats.maxHp;
   p.maxStamina = s.stats.maxStamina;
   p.hp = p.maxHp;
-  // no mundo aberto o frasco é a poção da bolsa: a vantagem rende uma poção na hora
-  if (up.id === "flask") addItem(s.story, "pocao", 1);
+  // no mundo aberto o frasco é a poção da bolsa: a vantagem rende duas poções na hora
+  if (up.id === "flask") give(s, "pocao", 2);
   s.story.pendingPerks -= 1;
   s.perkOffers = [];
   s.events.push({ type: "toast", text: `vantagem: ${up.name.toLowerCase()}` });
@@ -324,16 +475,16 @@ export function choosePerk(s: Overworld, i: number): boolean {
 
 function beginDuel(s: Overworld): void {
   const c = summit();
-  const round = 1 + (s.story.flags.dragaoMorto ? 1 : 0) + (s.story.flags.dragao2Morto ? 1 : 0);
   let r: number;
   [r, s.rng] = rand(s.rng);
   const d = createGame(1 + Math.floor(r * 99999));
   d.stats = { ...s.stats, boltDamage: s.stats.boltDamage + s.story.boltBonus };
+  d.round = s.dragons + 1;
+  d.dragon = createDragon(d.round);
   // a arena é o cume: o besteiro entra no duelo de onde está, com a vida que tem
   Object.assign(d.player, s.player, { pos: v3(s.player.pos.x - c.x, 0, s.player.pos.z - c.z), vel: v3(), dashDir: v3() });
   d.player.flasks = s.story.items.pocao;
   d.bow = { ...s.combat.bow };
-  d.round = round;
   s.duel = d;
   s.duelOverT = -1;
   s.zone = "duelo";
@@ -356,9 +507,10 @@ function stepDuelZone(s: Overworld, input: Input, dt: number): void {
   if (d.status === "won") {
     if (s.duelOverT < 0) {
       s.duelOverT = 0;
-      const first = !s.story.flags.dragaoMorto;
-      s.story.flags[first ? "dragaoMorto" : "dragao2Morto"] = true;
-      if (first) pushStory(s, notify(s.story, { type: "duelWon" }));
+      s.dragons += 1;
+      s.story.flags.dragaoMorto = true;
+      pushStory(s, notify(s.story, { type: "duelWon" }));
+      giveGold(s, 120 * d.round);
     }
     s.duelOverT += dt;
     // o dragão cai; depois de uns segundos o cume volta a ser só cume
@@ -374,19 +526,45 @@ function stepDuelZone(s: Overworld, input: Input, dt: number): void {
 
 function onCombat(s: Overworld, e: CombatEvent): void {
   s.events.push({ type: "combat", e });
+  if (e.type === "hit") {
+    if (e.back) s.stuck[e.id] = (s.stuck[e.id] ?? 0) + 1;
+    return;
+  }
   if (e.type !== "kill") return;
   pushStory(s, notify(s.story, { type: "kill", kind: e.kind }));
   const l = lootFor(e.kind, s.rng);
   s.rng = l.seed;
-  if (l.gold > 0) {
-    s.story.gold += l.gold;
-    s.events.push({ type: "story", e: { type: "gold", n: l.gold } });
-  }
+  giveGold(s, l.gold);
   for (const it of l.loot) {
-    addItem(s.story, it.item, it.n);
-    s.events.push({ type: "story", e: { type: "item", item: it.item, n: it.n } });
+    give(s, it.item, it.n);
     pushStory(s, notify(s.story, { type: "pickup", item: it.item, n: it.n }));
   }
+  // os virotes que ficaram no corpo voltam pra aljava
+  const back = s.stuck[e.id] ?? 0;
+  delete s.stuck[e.id];
+  if (back > 0) give(s, "virote", back);
+  const origin = s.origin[e.id] ?? -1;
+  const a = s.combat.actors.find((x) => x.id === e.id);
+  if (a && origin >= 0) s.fallen.push({ origin, kind: a.kind, x: a.home.x, z: a.home.z, t: s.time });
+}
+
+/** Lobo e bandido de estrada voltam dias depois, se o besteiro não está por perto. */
+function repopulate(s: Overworld): void {
+  if (s.fallen.length === 0) return;
+  const due = s.time - RESPAWN_DAYS * DAY_SECONDS;
+  const p = s.player.pos;
+  let changed = false;
+  const keep: Fallen[] = [];
+  for (const f of s.fallen) {
+    if (f.t > due || !RESPAWNS.includes(f.kind) || Math.hypot(f.x - p.x, f.z - p.z) < 140) {
+      keep.push(f);
+      continue;
+    }
+    const a = spawn(s.combat, f.kind, "mundo", f.x, f.z, groundAt(f.x, f.z));
+    s.origin[a.id] = f.origin;
+    changed = true;
+  }
+  if (changed) s.fallen = keep;
 }
 
 /** Um passo fixo do mundo aberto. Muta `s`. */
@@ -394,8 +572,8 @@ export function stepOverworld(s: Overworld, input: Input, dt: number): void {
   s.events = [];
   s.time += dt;
   s.hours = (s.hours + (24 * dt) / DAY_SECONDS) % 24;
-  const frozen = s.dead || s.talk !== null || s.perkOffers.length > 0;
-  const inp: Input = frozen ? { ...NO_INPUT, yaw: input.yaw, pitch: input.pitch } : input;
+  // morto não se mexe; a câmera mantém o olhar
+  const inp: Input = s.dead ? { ...NO_INPUT, yaw: input.yaw, pitch: input.pitch } : input;
 
   if (s.zone === "duelo") {
     stepDuelZone(s, inp, dt);
@@ -424,7 +602,7 @@ export function stepOverworld(s: Overworld, input: Input, dt: number): void {
   if (res.ammoBack) addItem(s.story, "virote", res.ammoBack);
   for (const e of res.events) onCombat(s, e);
 
-  if (s.story.pendingPerks > 0 && s.perkOffers.length === 0 && !s.talk && !nearThreat(s)) {
+  if (s.story.pendingPerks > 0 && s.perkOffers.length === 0 && !s.talk && !s.dead && !nearThreat(s)) {
     [s.perkOffers, s.rng] = offerUpgrades(s.rng);
   }
 
@@ -450,10 +628,10 @@ export function stepOverworld(s: Overworld, input: Input, dt: number): void {
     }
     s.at = at;
 
-    // no cume, com a pedra acordada, o dragão desce
+    // no cume, com a pedra acordada, o Dragão Rubro desce (os seguintes só vêm chamados)
     const c = summit();
-    const ready = canFightDragon(s.story) && !s.story.flags.dragaoMorto;
-    if (ready && !s.dead && Math.hypot(p.pos.x - c.x, p.pos.z - c.z) < DUEL_TRIGGER) beginDuel(s);
+    if (s.dragons === 0 && canFightDragon(s.story) && !s.dead && Math.hypot(p.pos.x - c.x, p.pos.z - c.z) < DUEL_TRIGGER) beginDuel(s);
+    repopulate(s);
   }
   s.prompt = findPrompt(s);
 }
@@ -469,14 +647,19 @@ export function nearThreat(s: Overworld): boolean {
 // ---- salvar e carregar ---------------------------------------------------------
 
 const SaveSchema = z.object({
-  v: z.literal(1),
+  v: z.literal(2),
   story: z.string(),
   pos: z.object({ x: z.number().finite(), z: z.number().finite() }),
   yaw: z.number().finite(),
+  time: z.number().min(0),
   hours: z.number().min(0).max(24),
   hp: z.number().min(1),
+  dragons: z.number().int().min(0),
   discovered: z.array(z.string()),
   opened: z.array(z.number().int()),
+  found: z.array(z.number().int()),
+  fallen: z.array(z.object({ origin: z.number().int(), t: z.number() })),
+  sack: z.object({ x: z.number().finite(), z: z.number().finite(), gold: z.number().int().min(0) }).nullable(),
   stats: z.object({
     boltDamage: z.number().positive(),
     reload: z.number().positive(),
@@ -488,7 +671,10 @@ const SaveSchema = z.object({
   }),
 });
 
-/** O que vale guardar. Dentro da cripta ou no duelo, guarda a porta: carregar nunca te solta no meio da briga. */
+/**
+ * O que vale guardar. Dentro da cripta ou no duelo, guarda a porta: carregar nunca te solta no meio
+ * da briga. Guarda também quem já caiu, pra carregar não repovoar o vale.
+ */
 export function saveGame(s: Overworld): string {
   const door = barrowDoor();
   const c = summit();
@@ -497,16 +683,21 @@ export function saveGame(s: Overworld): string {
       ? { x: s.player.pos.x, z: s.player.pos.z }
       : s.zone === "cripta"
         ? { x: door.x, z: door.z }
-        : { x: c.x + DUEL_TRIGGER + 12, z: c.z + 4 };
+        : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
   return JSON.stringify({
-    v: 1,
+    v: 2,
     story: saveStory(s.story),
     pos,
     yaw: s.player.yaw,
+    time: s.time,
     hours: s.hours,
     hp: Math.max(1, s.player.hp),
+    dragons: s.dragons,
     discovered: s.discovered,
     opened: s.opened,
+    found: s.found,
+    fallen: s.fallen.map((f) => ({ origin: f.origin, t: f.t })),
+    sack: s.sack,
     stats: s.stats,
   });
 }
@@ -528,23 +719,30 @@ export function loadGame(json: string): Overworld | null {
   const s = createOverworld();
   s.story = story;
   s.stats = r.data.stats;
+  s.time = r.data.time;
   s.hours = r.data.hours % 24;
+  s.dragons = r.data.dragons;
   s.discovered = r.data.discovered.filter(isPlace);
   s.opened = r.data.opened;
+  s.found = r.data.found;
+  s.sack = r.data.sack;
   const p = s.player;
   const pos = { x: r.data.pos.x, z: r.data.pos.z };
   WORLD_ENV.clampXZ(pos);
-  world().colliders.resolve(pos, 0.6);
-  p.pos = v3(pos.x, groundAt(pos.x, pos.z), pos.z);
+  const spot = freeSpot(pos.x, pos.z);
+  p.pos = v3(spot.x, groundAt(spot.x, spot.z), spot.z);
   p.yaw = r.data.yaw;
   p.maxHp = s.stats.maxHp;
   p.maxStamina = s.stats.maxStamina;
   p.hp = Math.min(p.maxHp, r.data.hp);
   p.stamina = p.maxStamina;
   p.flasks = story.items.pocao;
-  // quem já caiu continua caído: o chefe e o guardião não voltam
-  s.combat.actors = s.combat.actors.filter(
-    (a) => !(a.kind === "guardiao" && story.flags.pedraPega) && !(a.kind === "chefe" && story.items.selo + (story.quests.selo.done ? 1 : 0) > 0),
-  );
+  // quem já caiu continua caído (até a hora de voltar)
+  const gone = new Map(r.data.fallen.map((f) => [f.origin, f.t]));
+  for (const a of s.combat.actors) {
+    const t = gone.get(a.id);
+    if (t !== undefined) s.fallen.push({ origin: a.id, kind: a.kind, x: a.home.x, z: a.home.z, t });
+  }
+  s.combat.actors = s.combat.actors.filter((a) => !gone.has(a.id));
   return s;
 }

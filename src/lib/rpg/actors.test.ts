@@ -146,14 +146,15 @@ describe("besta fora da arena", () => {
     expect(r.ammo).toBe(50 - count(r, "shot"));
   });
 
-  it("em leque: cada virote gasta 1, os extras com metade do dano; foco dobra; bônus soma", () => {
+  it("em leque: o disparo gasta 1 virote só, os extras (lascas) com metade do dano; bônus soma", () => {
     const r = makeRig();
     r.stats.bolts = 3;
     r.bonus = 4;
     r.input.fire = true;
     tick(r);
     expect(r.c.shots).toHaveLength(3);
-    expect(r.ammo).toBe(47);
+    expect(r.ammo).toBe(49);
+    expect(r.c.shots.map((s) => s.splinter)).toEqual([false, true, true]);
     expect(r.c.shots.map((s) => s.dmg)).toEqual([16, 8, 8]);
     expect(r.c.shots[1].vel.x).not.toBeCloseTo(r.c.shots[2].vel.x); // lados diferentes
 
@@ -165,14 +166,14 @@ describe("besta fora da arena", () => {
     expect(f.c.shots[0].focus).toBe(true);
     expect(f.player.focus).toBe(0);
 
-    // só 2 de munição: sai um leque de 2
+    // só 2 de munição: o leque sai inteiro e gasta 1
     const g = makeRig();
     g.stats.bolts = 3;
     g.ammo = 2;
     g.input.fire = true;
     tick(g);
-    expect(g.c.shots).toHaveLength(2);
-    expect(g.ammo).toBe(0);
+    expect(g.c.shots).toHaveLength(3);
+    expect(g.ammo).toBe(1);
   });
 
   it("sem virote: um 'sem munição' por aperto, não um por passo", () => {
