@@ -1,0 +1,100 @@
+import { ColliderGrid, type Shape } from "./collide";
+import { allSites, type Site } from "./sites";
+import { RULES, scatterKind } from "./scatter";
+import type { Prop, PropKind } from "./types";
+
+/** Lado do pedaço de mundo que o desenho liga e desliga junto. */
+export const CHUNK = 32;
+export const chunkKey = (cx: number, cz: number): number => (cx + 512) * 1024 + (cz + 512);
+
+export type World = {
+  sites: Site[];
+  props: Prop[];
+  /** Plantas e pedras por pedaço de CHUNK × CHUNK metros. */
+  chunks: Map<number, Prop[]>;
+  colliders: ColliderGrid;
+};
+
+/** Quanto do corpo de cada tipo de planta/pedra bloqueia (raio no chão por escala); 0: atravessa. */
+const PROP_BLOCK: Record<PropKind, number> = {
+  pine: 0.38,
+  pineTall: 0.34,
+  birch: 0.26,
+  deadTree: 0.3,
+  rock: 0.42,
+  boulder: 1.35,
+  bush: 0,
+  fern: 0,
+  log: 0, // caixa, à parte
+  stump: 0.32,
+  grass: 0,
+  flowers: 0,
+  reeds: 0,
+};
+
+/** Formas de colisão de uma construção (vazio: dá pra atravessar). */
+export function siteShapes(s: Site): Shape[] {
+  const box = (hw: number, hd: number, ox = 0, oz = 0): Shape => {
+    const c = Math.cos(s.rot);
+    const sn = Math.sin(s.rot);
+    return { kind: "box", x: s.x + ox * c + oz * sn, z: s.z - ox * sn + oz * c, hw, hd, rot: s.rot };
+  };
+  const circle = (r: number): Shape => ({ kind: "circle", x: s.x, z: s.z, r });
+  switch (s.kind) {
+    case "bridge":
+    case "dock":
+      return [];
+    case "gate":
+      return [box(1.4, s.d / 2, -s.w / 2 + 1.4), box(1.4, s.d / 2, s.w / 2 - 1.4)];
+    case "campfire":
+      return [circle(0.6)];
+    case "signpost":
+      return [circle(0.18)];
+    case "brazier":
+      return [circle(0.35)];
+    case "well":
+    case "tower":
+    case "ruinTower":
+      return [circle(s.w / 2)];
+    case "barrow":
+      // o monte, sem a boca da passagem na frente
+      return [box(s.w / 2, s.d / 2 - 2.5, 0, -2.5)];
+    default:
+      return [box(s.w / 2, s.d / 2)];
+  }
+}
+
+let cache: World | null = null;
+
+/** Brumafria inteira: construções, mato e colisão. Sempre o mesmo mundo; calculado uma vez. */
+export function world(): World {
+  if (cache) return cache;
+  const sites = allSites();
+  const colliders = new ColliderGrid();
+  // onde tem construção não nasce mato
+  const keep = new ColliderGrid();
+  for (const s of sites) {
+    for (const sh of siteShapes(s)) colliders.add(sh);
+    keep.add({ kind: "circle", x: s.x, z: s.z, r: Math.hypot(s.w, s.d) / 2 + 1 });
+    if (s.kind === "bridge" || s.kind === "dock") {
+      colliders.floors.push({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, rot: s.rot, top: s.y + s.h });
+    }
+  }
+  const keepout = (x: number, z: number, r: number) => keep.blocked(x, z, r);
+
+  const props: Prop[] = [];
+  RULES.forEach((rule, i) => props.push(...scatterKind(rule, 1000 + i * 37, keepout)));
+
+  const chunks = new Map<number, Prop[]>();
+  for (const p of props) {
+    const k = chunkKey(Math.floor(p.x / CHUNK), Math.floor(p.z / CHUNK));
+    let list = chunks.get(k);
+    if (!list) chunks.set(k, (list = []));
+    list.push(p);
+    const r = PROP_BLOCK[p.kind] * p.s;
+    if (r > 0) colliders.add({ kind: "circle", x: p.x, z: p.z, r });
+    else if (p.kind === "log") colliders.add({ kind: "box", x: p.x, z: p.z, hw: 2 * p.s, hd: 0.3 * p.s, rot: p.rot });
+  }
+  cache = { sites, props, chunks, colliders };
+  return cache;
+}

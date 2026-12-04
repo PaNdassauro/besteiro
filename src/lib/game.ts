@@ -24,6 +24,7 @@ export type GameEvent =
         | "reloaded"
         | "dash"
         | "jump"
+        | "land"
         | "drink"
         | "healed"
         | "perfect"

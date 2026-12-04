@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { bar } from "./hud";
+import { bar, compass, yawTo } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -176,5 +176,24 @@ describe("asa do dragão", () => {
       expect(b.wrist.distanceTo(b.elbow)).toBeCloseTo(a.wrist.distanceTo(a.elbow), 9);
       b.tips.forEach((t, i) => expect(t.distanceTo(b.wrist)).toBeCloseTo(a.tips[i].distanceTo(a.wrist), 9));
     }
+  });
+});
+
+describe("bússola", () => {
+  it("olhando pro norte, o N fica no meio e o L à direita", () => {
+    const s = compass(0, 41, Math.PI, []);
+    expect(s[20]).toBe("N");
+    expect(s.indexOf("L")).toBeGreaterThan(30);
+    expect(s.indexOf("O")).toBeLessThan(10);
+  });
+
+  it("marcador do que está à frente cai no meio; atrás, some", () => {
+    const ahead = yawTo(0, 0, 0, -50);
+    const behind = yawTo(0, 0, 0, 50);
+    expect(compass(0, 41, Math.PI / 2, [{ yaw: ahead, glyph: "@" }])[20]).toBe("@");
+    expect(compass(0, 41, Math.PI / 2, [{ yaw: behind, glyph: "@" }])).not.toContain("@");
+    // virado pro leste, o lugar ao norte fica à esquerda
+    const east = yawTo(0, 0, 50, 0);
+    expect(compass(east, 41, Math.PI, [{ yaw: ahead, glyph: "@" }]).indexOf("@")).toBeLessThan(20);
   });
 });

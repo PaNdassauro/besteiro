@@ -49,7 +49,38 @@ export type Player = {
   focus: number; // segundos de foco: o próximo virote sai mais forte
 };
 
-export type PlayerEvent = "dash" | "jump" | "drink" | "healed";
+export type PlayerEvent = "dash" | "jump" | "drink" | "healed" | "land";
+
+/**
+ * Onde o besteiro pisa. A arena é chão plano em y = 0 com borda redonda; o mundo aberto troca
+ * por relevo, colisão e água.
+ */
+export type Env = {
+  /** Altura do chão sob (x, z) pra quem está com os pés em `footY`. */
+  ground(x: number, z: number, footY: number): number;
+  /** Empurra o corpo pra fora do que é sólido. */
+  collide(pos: { x: number; z: number }, r: number): void;
+  /** Nível d'água em (x, z), se houver. */
+  water(x: number, z: number): number | null;
+  /** Mantém dentro do mapa. */
+  clampXZ(pos: { x: number; z: number }): void;
+  /** Inclinação (tangente) acima da qual não se sobe andando. */
+  maxSlope: number;
+};
+
+export const ARENA_ENV: Env = {
+  ground: () => 0,
+  collide: () => undefined,
+  water: () => null,
+  clampXZ: (pos) => {
+    const r = Math.hypot(pos.x, pos.z);
+    if (r > T.arenaR) {
+      pos.x *= T.arenaR / r;
+      pos.z *= T.arenaR / r;
+    }
+  },
+  maxSlope: Infinity,
+};
 
 export function createPlayer(stats: Stats): Player {
   return {
@@ -89,7 +120,7 @@ export function bodyCenter(p: Player): V3 {
   return { x: p.pos.x, y: p.pos.y + T.bodyH, z: p.pos.z };
 }
 
-export function stepPlayer(p: Player, input: Input, dt: number): PlayerEvent[] {
+export function stepPlayer(p: Player, input: Input, dt: number, env: Env = ARENA_ENV): PlayerEvent[] {
   const events: PlayerEvent[] = [];
   p.yaw = input.yaw;
   p.pitch = clamp(input.pitch, -1.5, 1.5);
@@ -145,7 +176,10 @@ export function stepPlayer(p: Player, input: Input, dt: number): PlayerEvent[] {
     p.vel.z = p.dashDir.z * T.dashSpeed;
   } else {
     p.stamina = Math.min(p.maxStamina, p.stamina + T.staminaRegen * dt);
-    const speed = input.aim || drinking ? T.aimSpeed : T.runSpeed;
+    // n'água até a cintura anda-se devagar
+    const wl0 = env.water(p.pos.x, p.pos.z);
+    const wading = wl0 !== null && wl0 - p.pos.y > 0.45;
+    const speed = (input.aim || drinking ? T.aimSpeed : T.runSpeed) * (wading ? 0.55 : 1);
     const dvx = wx * speed - p.vel.x;
     const dvz = wz * speed - p.vel.z;
     const dv = Math.hypot(dvx, dvz);
@@ -162,20 +196,45 @@ export function stepPlayer(p: Player, input: Input, dt: number): PlayerEvent[] {
   }
 
   p.vel.y -= T.gravity * dt;
+  const ox = p.pos.x;
+  const oz = p.pos.z;
+  const g0 = env.ground(ox, oz, p.pos.y);
   p.pos.x += p.vel.x * dt;
-  p.pos.y += p.vel.y * dt;
   p.pos.z += p.vel.z * dt;
+  env.collide(p.pos, T.bodyR * 0.7);
+  env.clampXZ(p.pos);
 
-  if (p.pos.y <= 0) {
-    p.pos.y = 0;
-    p.vel.y = 0;
-    p.grounded = true;
+  // encosta íngreme demais: não sobe (escorrega de lado se der)
+  if (p.grounded && env.maxSlope < Infinity) {
+    const run = Math.hypot(p.pos.x - ox, p.pos.z - oz);
+    const rise = env.ground(p.pos.x, p.pos.z, p.pos.y) - g0;
+    if (run > 1e-6 && rise / run > env.maxSlope) {
+      const tryX = env.ground(p.pos.x, oz, p.pos.y) - g0;
+      const tryZ = env.ground(ox, p.pos.z, p.pos.y) - g0;
+      const runX = Math.abs(p.pos.x - ox);
+      const runZ = Math.abs(p.pos.z - oz);
+      if (runX > 1e-6 && tryX / runX <= env.maxSlope) p.pos.z = oz;
+      else if (runZ > 1e-6 && tryZ / runZ <= env.maxSlope) p.pos.x = ox;
+      else {
+        p.pos.x = ox;
+        p.pos.z = oz;
+      }
+    }
   }
 
-  const r = Math.hypot(p.pos.x, p.pos.z);
-  if (r > T.arenaR) {
-    p.pos.x *= T.arenaR / r;
-    p.pos.z *= T.arenaR / r;
+  p.pos.y += p.vel.y * dt;
+  const floor = env.ground(p.pos.x, p.pos.z, p.pos.y);
+  if (p.pos.y <= floor) {
+    if (!p.grounded && p.vel.y < -9) events.push("land");
+    p.pos.y = floor;
+    p.vel.y = 0;
+    p.grounded = true;
+  } else if (p.grounded && p.pos.y - floor < 0.6 && p.vel.y <= 0) {
+    // descendo ladeira: gruda no chão em vez de sair voando
+    p.pos.y = floor;
+    p.vel.y = 0;
+  } else {
+    p.grounded = false;
   }
   return events;
 }
