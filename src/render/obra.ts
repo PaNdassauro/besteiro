@@ -52,6 +52,20 @@ export const GEO_CUTS = {
   heldHi: (HELD_ALPHA + 1) / 2,
 } as const;
 const cut = (v: number): string => v.toFixed(4);
+
+/**
+ * A regra de tom, por escrito. Três tons e mais nada: **tinta lisa** (sombra), **papel liso** (luz) e, entre os
+ * dois, **uma marca leve** da rampa. De dia a curva é dura: quase tudo cai num dos dois lisos, a mata vira massa
+ * de tinta recortada por contorno e o chão vira papel (era tudo meio-tom, e a tela inteira chiava). De noite a
+ * curva é larga: o pouco de luz da lanterna e das tochas precisa do meio-tom pra aparecer.
+ * O acento tem um dono só: o que brilha (fogo, brasa, olho) e o golpe armado.
+ */
+export const TONE_NIGHT = { lo: 0.04, hi: 0.95 } as const;
+export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
+/** Um limiar da curva em S pro quanto é dia (0 noite e cripta, 1 sol alto). */
+export function toneAt(night: number, day: number, k: number): number {
+  return night + (day - night) * Math.min(1, Math.max(0, k));
+}
 /** Material de geometria de inimigo em combate e do dragão: figura com aro em acento. */
 export const HOSTILE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
   side: THREE.DoubleSide,
@@ -487,6 +501,8 @@ type TuneKey =
   | "calmFar"
   | "simpleFar"
   | "nearFloor"
+  | "loDay"
+  | "hiDay"
   | "polDither"
   | "rampGamma";
 
@@ -496,7 +512,9 @@ export class ObraPass {
   private prep: THREE.WebGLRenderTarget;
   private cells: THREE.WebGLRenderTarget;
   /** Piso de tom de perto com sol a pino (0 = desligado). */
-  private nearFloorDay = 0.15;
+  private nearFloorDay = 0;
+  /** Curva de tom: de noite larga (o pouco de luz vira pontilhado), de dia dura (ver `TONE_DAY`). */
+  private tone: { lo: number; hi: number; loDay: number; hiDay: number } = { lo: TONE_NIGHT.lo, hi: TONE_NIGHT.hi, loDay: TONE_DAY.lo, hiDay: TONE_DAY.hi };
   /**
    * Normais do passe de geometria, um por lado: a malha usa o MESMO lado do material de cor dela. Se a cor
    * some por dentro (face única) e a normal não, a câmera dentro de uma copa vê o céu na cor e uma parede
@@ -554,7 +572,7 @@ export class ObraPass {
         tDepth: { value: this.geo.depthTexture },
         clip: { value: new THREE.Vector2(0.1, 1000) },
         edges: { value: 1 },
-        // curva larga: o chão e a copa ficam no meio-tom (pontilhado leve); só a sombra funda é tinta lisa
+        // `lo` e `hi` são reescritos a cada quadro (`toneAt`)
         exposure: { value: 1.8 },
         gamma: { value: 1.0 },
         dither: { value: 0.18 },
@@ -584,8 +602,10 @@ export class ObraPass {
         nSimple: { value: SIMPLE.length },
         ramp: { value: ramp },
         flatness: { value: 0.55 },
-        cellDither: { value: 0.06 },
-        polDither: { value: 0.3 },
+        // os dois em zero: xadrez de polaridade e mistura de glifos vizinhos faziam tecido, não volume.
+        // O meio-tom é uma marca só por faixa, e a fronteira entre tons segue a luz da cena
+        cellDither: { value: 0 },
+        polDither: { value: 0 },
         rampGamma: { value: 1.0 },
       },
     });
@@ -630,6 +650,10 @@ export class ObraPass {
       if (v === undefined) continue;
       if (name === "nearFloor") {
         this.nearFloorDay = v; // o uniforme é este valor × o quanto é dia
+        continue;
+      }
+      if (name === "lo" || name === "hi" || name === "loDay" || name === "hiDay") {
+        this.tone[name] = v; // os uniformes `lo` e `hi` saem destes quatro, pelo quanto é dia
         continue;
       }
       const u = this.prepMat.uniforms[name] ?? this.matchMat.uniforms[name];
@@ -702,6 +726,8 @@ export class ObraPass {
     (pu.clip.value as THREE.Vector2).set(camera.near, camera.far);
     pu.time.value = frame.time;
     pu.nearFloor.value = this.nearFloorDay * frame.day;
+    pu.lo.value = toneAt(this.tone.lo, this.tone.loDay, frame.day);
+    pu.hi.value = toneAt(this.tone.hi, this.tone.hiDay, frame.day);
     pu.halo.value = frame.figures === false ? 0 : frame.day > 0.45 ? 2 : 1;
     pu.day.value = frame.day;
     const fu = this.finalMat.uniforms;

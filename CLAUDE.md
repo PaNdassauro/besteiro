@@ -38,8 +38,11 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     `chooseTalk`), pistas por personagem, notas. `rpg/rewards.ts` prêmio por tipo de achado, `rpg/lore.ts` textos
     das notas, `rpg/actors.ts` inimigos e combate (IA, virotes, flechas), `rpg/map.ts` o mapa em ASCII.
   - `world/` — o vale: `terrain.ts` + `field.ts` (relevo, água, mata, estrada em grade de 2 m), `layout.ts`
-    (lugares e estradas), `scatter.ts` (~54 mil props), `sites.ts` + `types.ts` (construções), `finds.ts`
+    (lugares e estradas), `scatter.ts` (~54 mil props), `sites.ts` + `types.ts` (construções, e os marcos de beira
+    de vale que tapam os buracos da medida de densidade), `finds.ts`
     (achados à mão), `crypt.ts` (a masmorra), `collide.ts`.
+  - `density.ts` — quão cheio é o vale, em número (`npx -y tsx tools/densidade.ts`): chão pisável, mato por
+    hectare, distância de cada ponto à coisa mais próxima. `density.test.ts` trava "médio porém ultra denso".
   - `midgame.ts` — o `?mid`: um jogo pelo meio que passa pelos prêmios e pela experiência de verdade.
   - `game.ts`, `dragon.ts`, `player.ts`, `upgrades.ts`, `tuning.ts` — o duelo do dragão e o besteiro (herdados
     da arena; `upgrades.ts` e `tuning.ts` valem pros dois modos). `hud.ts` barras, bússola, grade do HUD.
@@ -48,7 +51,10 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     material (`userData.geoMaterial`, ou o chapado pra quem está na `SILHOUETTE_LAYER`, ou o de normais); depois
     PREP (tom + contorno por amostra, 4×6 amostras por célula), MATCH (escolhe o glifo: pela forma do traço onde
     há contorno, pela rampa ` .':-=+` onde não há; polaridade por célula, alternada em xadrez no meio-tom) e FINAL
-    (atlas de glifos, paleta, moldura de dano/perigo/foco). O alfa do passe de geometria marca a classe de cada
+    (atlas de glifos, paleta, moldura de dano/perigo/foco). **Regra de tom** (`TONE_DAY`/`TONE_NIGHT`): três tons e
+    mais nada, tinta lisa, papel liso e uma marca leve entre os dois; de dia a curva é dura (mata em massa de
+    tinta recortada por contorno, chão em papel), de noite é larga. Sem xadrez de polaridade nem mistura de glifos
+    vizinhos. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
     malha: 0,25 água (tom liso, traços e margem), 0,5 gente e bicho (aro de papel), 0,6 inimigo em combate e
     dragão (aro em acento), 0,75 a besta (só silhueta), 1 o resto. Os cortes entre as classes saem das constantes
     (`GEO_CUTS`); material de marca é `transparent` + `NoBlending` + `forceSinglePass`, senão a marca some calada.

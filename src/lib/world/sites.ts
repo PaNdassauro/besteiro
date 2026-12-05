@@ -599,6 +599,66 @@ function findSites(b: Builder, f: Find): void {
   b.put("chest", f.loot.x, f.loot.z, faceTo(f.loot.x, f.loot.z, f.x, f.z));
 }
 
+/**
+ * Marcos de beira de vale: peças pequenas postas onde a medida de densidade (`src/lib/density.ts`) achou buraco,
+ * isto é, chão pisável a mais de 80 m de qualquer coisa. Nada pra abrir nem pra ler: só o vale dizendo que
+ * alguém passou por ali. Cada tipo é um arranjo de peças que já existem.
+ */
+export type WaymarkKind = "moledro" | "menir" | "ruina" | "estatua" | "varal" | "cova";
+export const WAYMARKS: readonly { x: number; z: number; kind: WaymarkKind }[] = [
+  { x: -290, z: -190, kind: "menir" },
+  { x: -282, z: -122, kind: "varal" },
+  { x: -278, z: -242, kind: "ruina" },
+  { x: -270, z: 250, kind: "cova" },
+  { x: -248, z: 262, kind: "moledro" },
+  { x: -220, z: -288, kind: "estatua" },
+  { x: -140, z: -298, kind: "moledro" },
+  { x: 180, z: 270, kind: "varal" },
+  { x: 210, z: 250, kind: "menir" },
+  { x: 208, z: 282, kind: "ruina" },
+  { x: 250, z: -262, kind: "cova" },
+  { x: 242, z: 250, kind: "estatua" },
+];
+
+function waymarks(b: Builder): void {
+  b.for(null);
+  for (const m of WAYMARKS) {
+    // de frente pro meio do vale: é de lá que o besteiro chega
+    const phi = faceTo(m.x, m.z, 0, 0);
+    const fx = Math.sin(phi);
+    const fz = Math.cos(phi);
+    const put = (kind: StructureKind, f: number, r: number, rot: number, size: Partial<{ w: number; d: number; h: number }> = {}): Site =>
+      b.put(kind, m.x + fx * f + fz * r, m.z + fz * f - fx * r, rot, size);
+    switch (m.kind) {
+      case "moledro":
+        put("cairn", 0, 0, phi);
+        put("banner", -1.6, 1.3, phi + Math.PI);
+        break;
+      case "menir":
+        put("standingStone", 0, 0, phi, { h: 4.6 });
+        put("cairn", 1.4, 2.6, phi + 0.6);
+        break;
+      case "ruina":
+        put("ruinWall", 0, 0, phi + 0.3, { w: 6.5, h: 2.9 });
+        put("pillar", 2.8, -3.2, phi);
+        break;
+      case "estatua":
+        put("statue", 0, 0, phi);
+        put("cairn", -1.2, 2.8, phi + 0.9);
+        break;
+      case "varal":
+        put("rack", 0, 0, phi);
+        put("hides", 0.4, 3.2, phi + 0.4);
+        put("crates", -0.8, -3.0, phi - 0.5);
+        break;
+      case "cova":
+        put("grave", 0, 0, phi);
+        put("cairn", -1.5, 2.2, phi + 0.5);
+        break;
+    }
+  }
+}
+
 let cache: Site[] | null = null;
 
 /** Todas as construções de Brumafria, sempre as mesmas. */
@@ -608,6 +668,7 @@ export function allSites(): Site[] {
   village(b);
   sites(b);
   for (const f of finds()) findSites(b, f);
+  waymarks(b);
   cache = b.out;
   return cache;
 }

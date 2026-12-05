@@ -66,6 +66,15 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - [x] (subagente) Regras: santuário por dia vivido, couraça de escama, XP do dragão crescente, modelo de poções.
 - [x] Conferência final no navegador e revisão abaixo.
 
+### E5: a imagem e a densidade (o que a rodada 4 deixou em aberto)
+- [x] Regra de tom por escrito e cumprida: de dia, curva dura (tinta lisa, papel liso, uma marca); de noite, larga.
+      Sem xadrez de polaridade, sem mistura de glifos, sem grão de sombra de perto.
+- [x] Dragão: aro em acento só no golpe armado (de dia é silhueta de tinta com olho em brasa).
+- [x] Densidade medida (`src/lib/density.ts`, `tools/densidade.ts`) e travada em teste; 12 marcos de beira de vale
+      onde havia buraco de mais de 80 m.
+- [ ] Galeria da cópia congelada e **Personas** (rodada 5).
+- [ ] Correções da rodada 5, revisão final.
+
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".
 2. Diretora de arte fã de 1 bit e pontilhado: leitura da imagem, contraste, contorno, paleta, ruído.

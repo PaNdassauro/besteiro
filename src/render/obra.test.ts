@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, HOSTILE_GEO_MATERIAL, WATER_GEO_MATERIAL } from "./obra";
+import { FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -32,5 +32,22 @@ describe("marcas no alfa do passe de geometria", () => {
       expect(m.forceSinglePass).toBe(true);
       expect(m.opacity).toBe(a);
     }
+  });
+});
+
+describe("regra de tom", () => {
+  it("de dia a curva é dura (a faixa de meio-tom é menos de um terço da escala); de noite é larga", () => {
+    expect(TONE_DAY.hi - TONE_DAY.lo).toBeLessThan(1 / 3);
+    expect(TONE_NIGHT.hi - TONE_NIGHT.lo).toBeGreaterThan(0.8);
+    // a faixa do dia fica dentro da da noite: escurecer nunca inverte quem é luz e quem é sombra
+    expect(TONE_DAY.lo).toBeGreaterThan(TONE_NIGHT.lo);
+    expect(TONE_DAY.hi).toBeLessThan(TONE_NIGHT.hi);
+  });
+  it("o limiar anda em linha reta com o quanto é dia e não passa das pontas", () => {
+    expect(toneAt(TONE_NIGHT.lo, TONE_DAY.lo, 0)).toBe(TONE_NIGHT.lo);
+    expect(toneAt(TONE_NIGHT.lo, TONE_DAY.lo, 1)).toBe(TONE_DAY.lo);
+    expect(toneAt(TONE_NIGHT.lo, TONE_DAY.lo, 0.5)).toBeCloseTo((TONE_NIGHT.lo + TONE_DAY.lo) / 2, 6);
+    expect(toneAt(TONE_NIGHT.hi, TONE_DAY.hi, 7)).toBe(TONE_DAY.hi);
+    expect(toneAt(TONE_NIGHT.hi, TONE_DAY.hi, -1)).toBe(TONE_NIGHT.hi);
   });
 });

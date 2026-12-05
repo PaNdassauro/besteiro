@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { reachFromRoad } from "../density";
 import { ColliderGrid } from "./collide";
 import { field, FIELD_EDGE, groundAt, waterLevel } from "./field";
 import { FIND_CLEAR, finds } from "./finds";
@@ -107,34 +108,6 @@ describe("mundo", () => {
       expect(Math.abs(s.z)).toBeLessThan(HALF);
     }
   });
-
-  /**
-   * Busca em largura a pé, a partir da Estrada do Sul, numa grade de 2 m: anda se não bate em nada e a
-   * subida não é parede. Devolve se um ponto cai numa célula alcançada.
-   */
-  function reachFromRoad(): (x: number, z: number) => boolean {
-    const step = 2;
-    const n = Math.floor((2 * HALF) / step);
-    const idx = (x: number, z: number) => Math.round((z + HALF) / step) * n + Math.round((x + HALF) / step);
-    const seen = new Uint8Array(n * n);
-    const start = place("estrada");
-    const queue: [number, number][] = [[start.x, start.z - 20]];
-    seen[idx(start.x, start.z - 20)] = 1;
-    while (queue.length) {
-      const [x, z] = queue.shift() as [number, number];
-      for (const [dx, dz] of [[step, 0], [-step, 0], [0, step], [0, -step]] as const) {
-        const nx = x + dx;
-        const nz = z + dz;
-        if (Math.abs(nx) > HALF - 6 || Math.abs(nz) > HALF - 6) continue;
-        const k = idx(nx, nz);
-        if (seen[k]) continue;
-        if (Math.abs(groundAt(nx, nz) - groundAt(x, z)) > 2.2 || w.colliders.blocked(nx, nz, 0.4)) continue;
-        seen[k] = 1;
-        queue.push([nx, nz]);
-      }
-    }
-    return (x, z) => seen[idx(x, z)] === 1;
-  }
 
   /** Algum ponto alcançável a pé em volta de (x, z), nos raios dados. */
   const nearReach = (reach: (x: number, z: number) => boolean, x: number, z: number, radii: readonly number[]): boolean => {
