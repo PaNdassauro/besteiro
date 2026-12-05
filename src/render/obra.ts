@@ -352,7 +352,9 @@ void main() {
 
   float line = 0.0;
   // hachura: chão em tinta ganha curvas de nível em papel (ver HATCH)
+  bool hatched = false;
   if (hatch > 0.01 && v <= 0.0 && dist < hatchFar && groundAt(q)) {
+    hatched = true;
     float up = dot(camRot[1], nrm(q));
     if (up < hatchFlat) {
       float h = exp2(floor(log2(max(dist * hatchStep, 0.125))));
@@ -405,7 +407,8 @@ void main() {
     }
   }
   // alfa: 1 = de perto (todo glifo de traço), 0,5 = meia distância (meio-tom em xadrez), 0 = longe, céu e água
-  gl_FragColor = vec4(v, accent, line, water ? 0.0 : dist < simpleFar ? 1.0 : dist < (calmNear + calmFar) * 0.45 ? 0.5 : 0.0);
+  // (chão hachurado nunca conta como "de perto": curva de nível é traço simples, colchete ali vira texto solto)
+  gl_FragColor = vec4(v, accent, line, water ? 0.0 : dist < simpleFar && !hatched ? 1.0 : dist < (calmNear + calmFar) * 0.45 ? 0.5 : 0.0);
 }`;
 
 const MATCH = /* glsl */ `

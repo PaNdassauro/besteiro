@@ -62,3 +62,18 @@
   pronto, e retomar cada um com mensagem (o contexto deles fica guardado) em vez de lançar de novo.
 - **Mesmos críticos, rodada a rodada**: retomar o subagente da rodada anterior e pedir que confira, no print ou no
   código, cada ponto que a tabela diz ter feito. Eles desmentem a tabela (aconteceu em todas as rodadas).
+- **Mudou a curva de tom? Refazer o print de tudo o que foi desenhado na curva antiga.** A fumaça e a lona da
+  carroça foram desenhadas com a curva larga; com a curva dura do dia a fumaça virou um poste listrado (topo claro
+  e barriga escura de cada tufo) e a lona, na sombra da mata, virou tinta. Coisa pequena que precisa de um tom
+  certo vai numa malha sem luz, com o tom escolhido contra as duas curvas (e teste que diz isso).
+- **Com curva dura, a maior massa lisa de cada print é o primeiro defeito a procurar.** A encosta em sombra virava
+  meia tela preta e eu passei três rodadas ajustando glifo. O conserto foi dar forma à massa (curvas de nível
+  presas ao mundo), não clarear a cena.
+- **Padrão de tela preso ao mundo, e sem depender da normal.** A primeira ideia de hachura (riscos morro abaixo,
+  pela normal) quebrava com normal suave: a coordenada do risco depende da posição vezes a direção, e longe da
+  origem qualquer variação da normal embaralha tudo. Altura do mundo não tem esse problema e não nada com a câmera.
+- **Coisa com direção (fumaça no vento) se fotografa de lado.** Os dois primeiros prints da pluma foram tirados
+  quase na linha do vento: de ponta, qualquer pluma é uma coluna, e eu quase refiz a forma à toa. Calcular o ponto
+  de vista a partir do vento.
+- **A nota do `tools/vista.ts` é custo (menor é melhor) e não vê o fundo.** Ponto sem copa nem tronco pode olhar
+  pra uma parede de vale. Pra print de marco de beira, conferir o que há atrás do alvo.

@@ -20,7 +20,7 @@ npm run build
 
 Atalhos de URL do mundo (pra print e depuração): `?go` pula a abertura · `?new` ignora o jogo salvo ·
 `?at=x,z&yaw=&pitch=` põe o besteiro num ponto (sem passar pela colisão) · `?hour=` · `?pal=0..4` · `?cell=` ·
-`?tune=chave:valor,…` (parâmetros do filtro) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
+`?tune=chave:valor,…` (parâmetros do filtro: `loDay`, `hiDay`, `hatch`, `hatchStep`, `hatchFar`…) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
 `?panel=diario|bolsa|mapa` · `?mid` (jogo pelo meio: missões em curso, pistas, achados) · `?tour`. Em desenvolvimento a página expõe `window.__game`, `__view` e `__fps`.
 
 Teclas: WASD andar · mouse olhar · clique atirar · botão direito mirar · espaço pular · shift esquivar ·
@@ -54,13 +54,15 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     (atlas de glifos, paleta, moldura de dano/perigo/foco). **Regra de tom** (`TONE_DAY`/`TONE_NIGHT`): três tons e
     mais nada, tinta lisa, papel liso e uma marca leve entre os dois; de dia a curva é dura (mata em massa de
     tinta recortada por contorno, chão em papel), de noite é larga. Sem xadrez de polaridade nem mistura de glifos
-    vizinhos. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
+    vizinhos. **Hachura** (`HATCH`): de dia, o relevo que cai na tinta ganha curvas de nível em papel, presas
+    ao mundo, com passo em potência de 2 pela distância (`contourStep`); árvore, pedra e casa seguem massa de
+    tinta e se soltam da encosta. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
     malha: 0,25 água (tom liso, traços e margem), 0,5 gente e bicho (aro de papel), 0,6 inimigo em combate e
-    dragão (aro em acento), 0,75 a besta (só silhueta), 1 o resto. Os cortes entre as classes saem das constantes
+    dragão (aro em acento), 0,7 a besta (só silhueta), 0,85 o relevo (leva hachura), 1 o resto. Os cortes entre as classes saem das constantes
     (`GEO_CUTS`); material de marca é `transparent` + `NoBlending` + `forceSinglePass`, senão a marca some calada.
   - `worldView.ts` — a cena: relevo em ladrilhos, `world/propField.ts` (props instanciadas por pedaço, com
     modelo distante), `world/siteMeshes.ts`, `world/findSigns.ts` (o sinal de cada achado: fumaça, mastro,
-    menir…), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
+    menir…; fumaça e lona são malhas sem luz, senão a luz as estraga: poste listrado, lona preta na sombra), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
     `actorModels.ts` (gente e bicho articulados), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
     não entram no mapa de sombra (ele só se refaz por foco, sol ou cena: `shadowGate.ts`); cada um tem um disco no
     chão, numa instanciada só.
