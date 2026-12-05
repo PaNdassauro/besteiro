@@ -60,6 +60,8 @@ export type Story = {
   heardHints: number[];
   /** Notas lidas (ids de `lore.ts`), na ordem em que foram lidas. */
   notes: string[];
+  /** Escamas de dragão guardadas: um troféu por dragão da linhagem abatido (a bolsa mostra). */
+  scales: number;
 };
 
 export function createStory(): Story {
@@ -82,6 +84,7 @@ export function createStory(): Story {
     maxFlasks: T.flasks,
     heardHints: [],
     notes: [],
+    scales: 0,
   };
 }
 
@@ -289,18 +292,44 @@ const BOLT_BONUS_STEP = 4;
 const BESTA_MAX = 3;
 const BESTA_ORE = 3;
 /** Preço em ouro de cada rodada de reforço da besta (o minério vem à parte). */
-export const BESTA_PRICES: readonly number[] = [60, 120, 200];
+export const BESTA_PRICES: readonly number[] = [100, 220, 320];
 const bestaDone = (s: Story): number => Math.min(BESTA_MAX, Math.round(s.boltBonus / BOLT_BONUS_STEP));
 const bestaPrice = (s: Story): number => BESTA_PRICES[Math.min(BESTA_PRICES.length - 1, bestaDone(s))];
 /** Precisa de mais minério? (baú e loja só dão enquanto a besta ainda aceita reforço) */
 export const needsOre = (s: Story): boolean => bestaDone(s) < BESTA_MAX && s.items.minerio < BESTA_MAX * BESTA_ORE;
 
 /** Ouro que cada missão paga (a soma sai daqui, pro teste de economia). */
-export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 150, peles: 45, carta: 40, cartalida: 15 } as const;
+export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 190, peles: 45, carta: 40, cartalida: 15 } as const;
+/**
+ * A escolha do selo, na conta de quem compra M poções daqui pra frente: devolver a Sága rende 80 + duas
+ * poções e as outras saem a 20 (80 − 20·(M−2)); vender ao Dago rende 190 e as poções saem a 30 (190 − 30·M).
+ * Empatam em M = 7: com menos compras que isso o selo vendido rende mais, com mais compras a amizade de Sága vence.
+ */
+export const SEAL_BREAK_EVEN_POTIONS = 7;
+/** Ouro de cada dragão abatido (o primeiro e os da linhagem pagam o mesmo, sem escalar com a rodada). */
+export const DRAGON_GOLD = 120;
+/** Dano recebido com a Manopla do Guardião: −15%. */
+export const MANOPLA_MULT = 0.85;
+export const hasManopla = (s: Pick<Story, "flags">): boolean => s.flags.manopla === true;
+/** Quanto do dano o besteiro leva (1 sem troféu de defesa). */
+export const damageTakenMult = (s: Pick<Story, "flags">): number => (hasManopla(s) ? MANOPLA_MULT : 1);
+
+/** Troféus permanentes que a bolsa lista: o que vale, com nome e texto em português. */
+export type Trophy = { id: "manopla" | "escama"; name: string; desc: string; n: number };
+export function trophies(s: Pick<Story, "flags" | "scales">): Trophy[] {
+  const out: Trophy[] = [];
+  if (hasManopla(s)) {
+    out.push({ id: "manopla", name: "Manopla do Guardião", desc: "Ossos e ferro frio do fundo do túmulo. Você apanha 15% menos, em qualquer luta.", n: 1 });
+  }
+  if (s.scales > 0) {
+    out.push({ id: "escama", name: "Escama de dragão", desc: "Ainda quente. Cada dragão da linhagem deixa uma. Não paga nada: prova que você esteve lá.", n: s.scales });
+  }
+  return out;
+}
 /** Poção na loja de Sága: o preço base, o de quem devolveu o selo a ela e o de quem o vendeu pra outro. */
 export const POTION_PRICE = 25;
 export const POTION_PRICE_FRIEND = 20;
-export const POTION_PRICE_ANGRY = 35;
+export const POTION_PRICE_ANGRY = 30;
 /** Quanto a loja paga por uma moeda antiga. */
 export const COIN_VALUE = 20;
 
@@ -1136,7 +1165,7 @@ const DAGO: TalkTree = {
       say: `Selo de guilda? Pra quem não faz pergunta isso vale mais que pra taverna. Dou ${QUEST_GOLD.selovendido} de ouro e nunca vi você. Mas a Sága vai saber, e vai cobrar caro da sua poção.`,
       opts: [
         {
-          label: `vender o selo (${QUEST_GOLD.selovendido} ouro; Sága encarece a poção)`,
+          label: `vender o selo (${QUEST_GOLD.selovendido} ouro; Sága passa a cobrar ${POTION_PRICE_ANGRY} pela poção)`,
           show: (s) => s.items.selo > 0 && !s.quests.selo.done,
           run: (s, ev) => {
             grantItem(s, ev, "selo", -1);
@@ -1350,6 +1379,7 @@ const storySchema = z
     maxFlasks: z.number().int().min(1).default(T.flasks),
     heardHints: z.array(z.number().int()).default([]),
     notes: z.array(z.string()).default([]),
+    scales: count.default(0),
   })
   .refine((s) => s.items.virote <= s.maxBolts, { message: "mais virotes que a aljava" });
 

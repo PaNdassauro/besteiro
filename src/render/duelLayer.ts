@@ -24,6 +24,18 @@ function withInstanceColor(m: THREE.InstancedMesh, max: number): void {
 const set = (v: THREE.Vector3, a: V3): THREE.Vector3 => v.set(a.x, a.y, a.z);
 
 /**
+ * Fecha o quadro de uma malha instanciada com `n` instâncias vivas: sem nenhuma ela some (nada de
+ * desenho com `count = 0`) e o buffer não sobe; com alguma, marca o buffer pra subir.
+ */
+function commit(m: THREE.InstancedMesh, n: number): void {
+  m.count = n;
+  m.visible = n > 0;
+  if (n === 0) return;
+  m.instanceMatrix.needsUpdate = true;
+  if (m.instanceColor) m.instanceColor.needsUpdate = true;
+}
+
+/**
  * Os elementos da luta contra o dragão como um grupo reaproveitável (o chão, a luz e a câmera são
  * de quem usa). Tudo em coordenadas locais da arena: centro na origem, chão em y = 0.
  */
@@ -86,6 +98,7 @@ export class DuelLayer {
     for (const m of [this.bolts, this.fire, this.sparkMesh, this.burnMesh]) {
       m.frustumCulled = false;
       m.count = 0;
+      m.visible = false; // só aparece quando houver instância viva
       this.group.add(m);
     }
     for (const m of [this.fire, this.sparkMesh, this.burnMesh]) m.layers.set(NO_OUTLINE_LAYER);
@@ -123,12 +136,15 @@ export class DuelLayer {
     }
   }
 
-  /** Desenha o estado do duelo; `events` são os eventos deste quadro. */
-  update(s: State, events: readonly GameEvent[], dt: number, clock: number): void {
+  /**
+   * Desenha o estado do duelo; `events` são os eventos deste quadro. `camera` (opcional) é a posição da
+   * câmera, pra o acento do dragão crescer com a distância; sem ela o modelo usa a última câmera que o desenhou.
+   */
+  update(s: State, events: readonly GameEvent[], dt: number, clock: number, camera?: THREE.Vector3): void {
     this.react(events);
     this.shake = Math.max(0, this.shake - dt * 2.5);
     this.dragon.group.visible = true;
-    this.dragon.update(s.dragon, clock, dt);
+    this.dragon.update(s.dragon, clock, dt, camera);
 
     // virotes
     let n = 0;
@@ -141,9 +157,7 @@ export class DuelLayer {
       this.bolts.setMatrixAt(n, this.dummy.matrix);
       this.bolts.setColorAt(n++, b.focus ? FOCUS_COLOR : BOLT_COLOR);
     }
-    this.bolts.count = n;
-    this.bolts.instanceMatrix.needsUpdate = true;
-    if (this.bolts.instanceColor) this.bolts.instanceColor.needsUpdate = true;
+    commit(this.bolts, n);
 
     // chão em chamas: três línguas de fogo por foco
     n = 0;
@@ -160,8 +174,7 @@ export class DuelLayer {
         this.burnMesh.setMatrixAt(n++, this.dummy.matrix);
       }
     }
-    this.burnMesh.count = n;
-    this.burnMesh.instanceMatrix.needsUpdate = true;
+    commit(this.burnMesh, n);
 
     // bolas de fogo
     n = 0;
@@ -173,8 +186,7 @@ export class DuelLayer {
       this.dummy.updateMatrix();
       this.fire.setMatrixAt(n++, this.dummy.matrix);
     }
-    this.fire.count = n;
-    this.fire.instanceMatrix.needsUpdate = true;
+    commit(this.fire, n);
 
     // faíscas (só visuais, vivem aqui)
     n = 0;
@@ -198,9 +210,7 @@ export class DuelLayer {
       this.sparkMesh.setMatrixAt(n, this.dummy.matrix);
       this.sparkMesh.setColorAt(n++, k.color);
     }
-    this.sparkMesh.count = n;
-    this.sparkMesh.instanceMatrix.needsUpdate = true;
-    if (this.sparkMesh.instanceColor) this.sparkMesh.instanceColor.needsUpdate = true;
+    commit(this.sparkMesh, n);
 
     // ondas de choque
     for (let i = 0; i < this.waves.length; i++) {
@@ -217,7 +227,7 @@ export class DuelLayer {
   /** Esconde tudo (sem duelo). */
   clear(): void {
     this.dragon.group.visible = false;
-    for (const m of [this.bolts, this.fire, this.sparkMesh, this.burnMesh]) m.count = 0;
+    for (const m of [this.bolts, this.fire, this.sparkMesh, this.burnMesh]) commit(m, 0);
     for (const w of this.waves) w.visible = false;
     this.sparkN = 0;
     this.shake = 0;

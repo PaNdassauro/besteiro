@@ -21,7 +21,7 @@ npm run build
 Atalhos de URL do mundo (pra print e depuração): `?go` pula a abertura · `?new` ignora o jogo salvo ·
 `?at=x,z&yaw=&pitch=` põe o besteiro num ponto (sem passar pela colisão) · `?hour=` · `?pal=0..4` · `?cell=` ·
 `?tune=chave:valor,…` (parâmetros do filtro) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
-`?panel=diario|bolsa|mapa` · `?tour`. Em desenvolvimento a página expõe `window.__game`, `__view` e `__fps`.
+`?panel=diario|bolsa|mapa` · `?mid` (jogo pelo meio: missões em curso, pistas, achados) · `?tour`. Em desenvolvimento a página expõe `window.__game`, `__view` e `__fps`.
 
 Teclas: WASD andar · mouse olhar · clique atirar · botão direito mirar · espaço pular · shift esquivar ·
 E falar/abrir/pegar · Q poção · T esperar uma hora · J diário (N vira pra anotações) · I bolsa · M mapa ·

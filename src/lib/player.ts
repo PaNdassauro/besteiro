@@ -66,7 +66,19 @@ export type Env = {
   clampXZ(pos: { x: number; z: number }): void;
   /** Inclinação (tangente) acima da qual não se sobe andando. */
   maxSlope: number;
+  /** Regras de movimento só do mundo aberto (a arena e o duelo não têm). */
+  move?: MoveRules;
 };
+
+/** Andar de ré e recarregar custam velocidade, no mundo aberto. */
+export type MoveRules = {
+  /** Velocidade de quem anda de ré, em relação à de frente (1 = igual). */
+  backMult: number;
+  /** Enquanto a besta rearma, o besteiro anda na velocidade de mira. */
+  reloadSlow: boolean;
+};
+
+export const WORLD_MOVE: MoveRules = { backMult: 0.6, reloadSlow: true };
 
 export const ARENA_ENV: Env = {
   ground: () => 0,
@@ -120,7 +132,8 @@ export function bodyCenter(p: Player): V3 {
   return { x: p.pos.x, y: p.pos.y + T.bodyH, z: p.pos.z };
 }
 
-export function stepPlayer(p: Player, input: Input, dt: number, env: Env = ARENA_ENV): PlayerEvent[] {
+/** `reloading`: a besta está rearmando (só pesa onde `env.move.reloadSlow`). */
+export function stepPlayer(p: Player, input: Input, dt: number, env: Env = ARENA_ENV, reloading = false): PlayerEvent[] {
   const events: PlayerEvent[] = [];
   p.yaw = input.yaw;
   p.pitch = clamp(input.pitch, -1.5, 1.5);
@@ -179,7 +192,11 @@ export function stepPlayer(p: Player, input: Input, dt: number, env: Env = ARENA
     // n'água até a cintura anda-se devagar
     const wl0 = env.water(p.pos.x, p.pos.z);
     const wading = wl0 !== null && wl0 - p.pos.y > 0.45;
-    const speed = (input.aim || drinking ? T.aimSpeed : T.runSpeed) * (wading ? 0.55 : 1);
+    const slowed = input.aim || drinking || (reloading && env.move?.reloadSlow === true);
+    // de ré: a velocidade cai do inteiro (de lado ou de frente) até backMult (reto pra trás)
+    const along = wl > 0.01 ? (wx * fx + wz * fz) / wl : 0;
+    const back = env.move ? 1 - (1 - env.move.backMult) * Math.max(0, -along) : 1;
+    const speed = (slowed ? T.aimSpeed : T.runSpeed) * back * (wading ? 0.55 : 1);
     const dvx = wx * speed - p.vel.x;
     const dvz = wz * speed - p.vel.z;
     const dv = Math.hypot(dvx, dvz);

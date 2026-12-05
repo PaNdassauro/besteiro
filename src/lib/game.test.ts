@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { botInput } from "./bot";
-import { createDragon, damageMult, haste, SPACING, SPINE_N, spineRadius } from "./dragon";
+import { createDragon, damageMult, haste, SPACING, SPECIES, speciesOf, SPINE_N, spineRadius, type Species } from "./dragon";
 import { chooseUpgrade, createGame, hurtDragon, hurtPlayer, step, type GameEvent, type State } from "./game";
 import { lookDir, NO_INPUT, type Input } from "./player";
 import { T } from "./tuning";
@@ -544,5 +544,82 @@ describe("rodadas e melhorias", () => {
       if (s.status === "won") chooseUpgrade(s, 0);
     }
     expect({ round: s.round, status: s.status }).toMatchObject({ round: 3 });
+  });
+});
+
+describe("a linhagem: cada espécie luta de um jeito", () => {
+  /** Dragão do nível `level` com a espécie trocada (isola a espécie do resto da rodada). */
+  const dragonOf = (level: number, species: Species): State => {
+    const s = createGame(7);
+    s.dragon = createDragon(level);
+    s.dragon.species = species;
+    s.player.hp = Infinity;
+    return s;
+  };
+
+  it("o Rubro é o primeiro; depois alternam Cinzento e Negro; só o Rubro tem os números de antes", () => {
+    expect(speciesOf(1).id).toBe("rubro");
+    expect([2, 3, 4, 5, 6].map((l) => speciesOf(l).id)).toEqual(["cinzento", "negro", "cinzento", "negro", "cinzento"]);
+    expect(createDragon(3).species.id).toBe("negro");
+    expect(SPECIES[0]).toMatchObject({ fireRate: 1, swoopWeight: 1, tellMult: 1 });
+    expect(new Set(SPECIES.map((x) => x.name)).size).toBe(SPECIES.length);
+  });
+
+  it("o Cinzento sopra mais rápido: mais bolas de fogo no mesmo sopro", () => {
+    const fires = (sp: Species): number => {
+      const s = dragonOf(2, sp);
+      s.dragon.mode = "breath";
+      s.dragon.t = 0;
+      s.dragon.fireCd = 0;
+      return run(s, 2, idle).filter((e) => e.type === "fire").length;
+    };
+    const rubro = fires(SPECIES[0]);
+    const cinzento = fires(SPECIES[1]);
+    expect(cinzento).toBeGreaterThan(rubro * 1.2);
+  });
+
+  it("o Negro investe mais (o rasante sai mais vezes) e avisa menos (o aviso do rasante é mais curto)", () => {
+    const attacks = (sp: Species): { swoop: number; other: number } => {
+      const s = dragonOf(3, sp);
+      let last = s.dragon.mode;
+      let swoop = 0;
+      let other = 0;
+      for (let i = 0; i < Math.round(400 / DT); i++) {
+        step(s, NO_INPUT, DT);
+        const m = s.dragon.mode;
+        if (m !== last) {
+          if (m === "swoopTell") swoop++;
+          else if (m === "breathTell" || m === "slamDive") other++;
+          last = m;
+        }
+      }
+      return { swoop, other };
+    };
+    const rubro = attacks(SPECIES[0]);
+    const negro = attacks(SPECIES[2]);
+    expect(negro.swoop / (negro.swoop + negro.other)).toBeGreaterThan(rubro.swoop / (rubro.swoop + rubro.other) + 0.1);
+
+    const tellTime = (sp: Species): number => {
+      const s = dragonOf(3, sp);
+      s.dragon.mode = "swoopTell";
+      s.dragon.t = 0;
+      s.dragon.anchor = v3(s.dragon.spine[0].x, s.dragon.spine[0].y, s.dragon.spine[0].z);
+      let t = 0;
+      while (s.dragon.mode === "swoopTell" && t < 5) {
+        step(s, NO_INPUT, DT);
+        t += DT;
+      }
+      return t;
+    };
+    expect(tellTime(SPECIES[2])).toBeLessThan(tellTime(SPECIES[0]) * 0.9);
+  });
+
+  it("a espécie não mexe na vida nem no dano da rodada (isso segue sendo da rodada)", () => {
+    for (let level = 1; level < 8; level++) {
+      const d = createDragon(level);
+      const base = Math.round(T.dragonHp * (1 + T.roundHp * (level - 1)));
+      expect(d.maxHp).toBe(base);
+      expect(damageMult(d)).toBe(1 + T.roundDamage * (level - 1));
+    }
   });
 });

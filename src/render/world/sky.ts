@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { dayK, sunDir } from "../../lib/daylight";
+import { lightHours } from "../shadowGate";
 import { NO_OUTLINE_LAYER } from "../obra";
 
 const SKY_VERT = /* glsl */ `
@@ -207,7 +208,9 @@ export class Sky {
     // luzes: o sol acompanha o jogador pra sombra cobrir o que está perto
     this.sun.intensity = 2.4 * day;
     this.sun.color.copy(this.sunDay).lerp(this.sunDusk, dusk * 0.7);
-    this.lightDir.set(s.x, Math.max(0.05, s.y), s.z).multiplyScalar(220);
+    // a luz anda em degraus de ~1° (o disco no céu segue contínuo): senão o mapa de sombra se refaz sem parar
+    const ls = sunDir(lightHours(hours));
+    this.lightDir.set(ls.x, Math.max(0.05, ls.y), ls.z).multiplyScalar(220);
     this.snapFocus(focus);
     this.sun.position.copy(this.snapped).add(this.lightDir);
     this.sun.target.position.copy(this.snapped);

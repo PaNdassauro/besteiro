@@ -158,3 +158,64 @@ Triângulos e chamadas são exatos; os milissegundos são de renderizador por so
   material de cor (`ObraPass.normalFor`).
 - **Besta menor e mais baixa** (pedido da Lúcia na rodada 2): escala 0,7 → 0,56, descida pra borda da tela.
 - Pontos de vista dos prints agora saem de `tools/vista.ts` (clareira, sem tronco no caminho).
+
+## Rodada 3 — entrega E3 (combate no mundo, cripta e dragão)
+
+Galeria de 24 prints do commit `f9dc72a`, de uma cópia congelada. Notas: Ragnar 6 · Lúcia 5 · Dário 6 ·
+Kenji 6 · Marina 6. Todos conferiram a rodada 2; o que disseram que não conferia está marcado.
+Os números de antes/depois abaixo foram medidos no mesmo aparelho (renderizador por software).
+
+### Lúcia (direção de arte) — 5
+| Ponto | O que foi feito |
+|---|---|
+| O dragão não se lê: mancha sem cabeça, pescoço ou cauda; some no crepúsculo; nenhum ponto de acento | **feito**: modelo redesenhado (cabeça maior com chifres, pescoço fino, tronco, cauda em lança, asas com dedos e recorte); olhos e garganta em brasa que crescem com a distância; o aro agora depende do contraste e não da hora (no escuro, figura escura ganha aro de papel de uma célula) e o dragão, como todo inimigo em combate, tem o aro em acento. **Sobrou** (dito pelo próprio subagente): a membrana entre ombro e punho ainda é um bloco, e a cabeça é angulosa |
+| Xadrez de polaridade virou toalha de `+` no céu e ao longe | **feito**: além de ~60 m e no céu a polaridade não alterna mais; o tom troca de lado de uma vez (PREP marca meia distância no alfa, MATCH só alterna ali) |
+| A besta é a maior massa preta e ainda ganhou aro de papel | **feito**: o aro é só de figura (`mark()` não aceita mais o alfa da besta). **Não feito**: besta em meio-tom |
+| Mira fora da paleta (`mix-blend-mode: difference` dava azul-ardósia) | **feito**: papel com contorno de tinta, sem mistura |
+| A água não é água | **feito**: lago e rio têm marca própria no passe de geometria; o filtro os desenha em tom liso (papel de dia, tinta de noite) com fiadas de traços horizontais que correm e rareiam com a distância |
+| Mata fechada sem figura; farol sem luz; lobos que não se acham | **em parte**: farol feito (ver Ragnar); lobo e bandido em combate têm aro em acento. O tronco a 1,2 m da câmera continua sem leitura |
+| Rodada 2: dano com 10% de laranja no centro e aro desde 0,3 do raio | **corrigido agora**: zero no centro, moldura só de 0,5 do raio pra fora, mais forte do lado de onde veio o golpe |
+| Rodada 2: aro de papel em gente e bicho "não confere na tela" | **corrigido agora**: inimigo em combate tem aro em acento, de dia e de noite |
+
+### Ragnar (mundo aberto) — 6
+| Ponto | O que foi feito |
+|---|---|
+| O farol não brilha à noite | **feito**: lume próprio que cresce com a distância (de noite ~4 células a qualquer distância; de dia, um terço disso) |
+| O cume não vale a viagem: planície com dois postes, sem vale | **feito**: do alto a névoa recua (9 m por metro acima de 35 m): da borda do cume se vê a mata em mancha, as clareiras, a estrada e o farol. A arena continua no meio do platô |
+| A linhagem é o mesmo dragão com mais vida; prêmio é ouro | **feito**: três espécies (Rubro; Cinzento sopra 1,3× mais rápido; Negro investe o dobro e avisa 20% menos); 120 de ouro fixo e uma escama por dragão, guardada como troféu na bolsa |
+| Combate que não se vê nos prints | **feito** na galeria final: inimigo perto e em campo aberto |
+| A cripta dá o mesmo ouro que um achado | **feito**: o Guardião deixa a Manopla do Guardião (−15% de dano recebido, pra sempre) |
+| Galeria toda de jogo novo | **feito**: atalho `?mid` (missões em curso, pistas ouvidas, achados, lugares descobertos) |
+| Rodada 2: lago, farol e carroça legíveis: não confere | **em parte**: lago e farol feitos; a carroça a 10 m segue pequena |
+
+### Dário (sistemas) — 6
+| Ponto | O que foi feito |
+|---|---|
+| Andar de ré atirando vence quase tudo; mirar só tira velocidade | **em parte**: ré a 0,6×; rearmando anda na velocidade de mira; tiro sem mira sai com até 2° de erro e o mirado sai exato; bandido e chefe ganharam bote; a flecha adianta metade do movimento do alvo. Teste de propriedade: recuando e atirando de 5, 8 e 11 m, 0 vitórias limpas em 8 sementes (antes, 8 de 8). **Limite assumido**: de 12 m pra cima, um bandido sozinho ainda cai sem dano (é a vantagem da besta; há teste dizendo isso) |
+| Vencer no cansaço (sair da cripta, atirar de além da coleira) | **feito**: quem desiste da caça fica invulnerável e se cura até chegar em casa; sair da cripta devolve a vida a todos de lá |
+| Esmagão do Guardião sem aviso próprio | **feito**: preparo de 1,6 s, anel no chão que fecha até o golpe, faixa de aviso e som; o Guardião tem nome e barra |
+| Economia fecha no teste e não na prática | **feito**: santuário enche os frascos uma vez por dia; dragão paga 120 fixo; o teste conta só gasto que o design não anula e inclui a matilha que renasce: renda ÷ gasto 1,36 e 1,32 pelos dois caminhos do selo. Reforços de Bram 100/220/320; selo ao Dago 190; poção com raiva 30 |
+| O selo não é escolha | **feito**: as duas opções empatam em 7 poções compradas depois (teste) |
+| Saco na porta da cripta | **feito**: fica onde o besteiro caiu, dentro da cripta |
+| Rodada 1: "Guardião cai no cansaço" não confere | **corrigido agora** (item 2) |
+
+### Kenji (engenharia gráfica) — 6
+| Ponto | O que foi feito |
+|---|---|
+| O sol anula o portão da sombra (redesenho ~3,7×/s de dia, parado) | **feito**: a luz anda em degraus de ~1° (`lightHours`); teste com o relógio correndo: mais de 100 redesenhos por minuto antes, no máximo 26 depois |
+| Figura desenhada duas vezes no passe de geometria | **feito**: `forceSinglePass` nos materiais de marca |
+| Dragão com ~220 malhas e alocação por quadro | **feito**: ~40 malhas (três instanciadas pro corpo); duelo de 672 chamadas e 674 mil triângulos pra 224 e 298 mil; zero alocação por quadro no modelo; instanciadas vazias do duelo escondidas |
+| O aro custa em toda amostra de dia | **em parte**: desligado quando não há gente, bicho nem dragão à vista. A dilatação por célula no MATCH não foi feita |
+| Pré-compilação da cripta sem besta nem atores | **feito**: isca com um morto e a besta |
+| Menores (revisão a cada 4 m, corte de alcance fora do material de profundidade, `SHADOW_NEAR` horizontal) | **não feito** |
+| MRT num passe só; atores instanciados; `BatchedMesh` | **adiado**: redesenho do renderizador |
+
+### Marina (joga pouco) — 6
+| Ponto | O que foi feito |
+|---|---|
+| No duelo do crepúsculo não acho o dragão; a mira some | **feito** (aro, acento, mira nova) |
+| Na luta não sei quem me bate; o laranja parece incêndio | **feito**: todo inimigo em combate tem aro em acento; a moldura de dano acende do lado de onde veio o golpe |
+| Não entendo o que é o guardião | **feito**: nome e barra; aro em acento |
+| Na vila não aparece `!` e não sei qual figura é a Odila | **feito**: um `!` em acento em cima do alvo da missão quando ele está à vista (até 70 m) |
+| A missão dos prints não bate com o lugar | **feito** (`?mid`) |
+| Lago sem onda; farol sem luz; carroça e lobos que não achei | **em parte** (ver Lúcia e Ragnar) |

@@ -3,7 +3,7 @@
  * ASCII. Puro (sem three, sem DOM): grade, coisas, inimigos, tochas e colisão.
  * O jogador é levado pra dentro e pra fora pela escada.
  */
-import type { Env } from "../player";
+import { WORLD_MOVE, type Env } from "../player";
 import { ColliderGrid, type Shape } from "./collide";
 import { allSites } from "./sites";
 
@@ -286,6 +286,7 @@ export const CRYPT_ENV: Env = {
     pos.z = Math.max(-HALF_Z, Math.min(HALF_Z, pos.z));
   },
   maxSlope: Infinity,
+  move: WORLD_MOVE,
 };
 
 /** No mundo aberto: onde ficar pra entrar (diante da porta de pedra do túmulo). */

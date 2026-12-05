@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { newShadowInput, ShadowGate, SHADOW_MOVING_PERIOD, SHADOW_SUN_DEG } from "./shadowGate";
+import { DAY_SECONDS, sunDir } from "../lib/daylight";
+import { lightHours, newShadowInput, ShadowGate, SHADOW_MOVING_PERIOD, SHADOW_SUN_DEG } from "./shadowGate";
 
 const rad = (d: number): number => (d * Math.PI) / 180;
 
@@ -65,5 +66,28 @@ describe("ShadowGate", () => {
     i.moving = false;
     expect(g.due(i, t)).toBe(true);
     for (let k = 1; k < 120; k++) expect(g.due(i, t + k * dt)).toBe(false);
+  });
+
+  it("com o relógio do jogo correndo e o jogador parado, o sol em degraus refaz o mapa poucas vezes por minuto", () => {
+    // um minuto de jogo a 60 quadros por segundo, ao meio-dia; a luz usa lightHours (degrau de ~1°)
+    const run = (stepped: boolean): number => {
+      const g = new ShadowGate();
+      const i = { ...newShadowInput(), on: true };
+      let n = 0;
+      for (let f = 0; f < 3600; f++) {
+        const t = f / 60;
+        const hours = 12 + (t / DAY_SECONDS) * 24;
+        const d = sunDir(stepped ? lightHours(hours) : hours);
+        i.sx = d.x;
+        i.sy = Math.max(0.05, d.y);
+        i.sz = d.z;
+        if (g.due(i, t)) n++;
+      }
+      return n;
+    };
+    const smooth = run(false);
+    const stepped = run(true);
+    expect(smooth).toBeGreaterThan(100); // o defeito: o sol contínuo passa do limiar várias vezes por segundo
+    expect(stepped).toBeLessThanOrEqual(26); // 60 s ÷ ~2,7 s por degrau, mais o primeiro quadro
   });
 });

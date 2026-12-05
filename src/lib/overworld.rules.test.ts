@@ -15,14 +15,16 @@ import {
   respawnsAt,
   saveGame,
   shrines,
+  shrineUsedToday,
   stepOverworld,
+  type WorldEvent,
   summit,
   type Overworld,
 } from "./overworld";
 import { NO_INPUT, type Input } from "./player";
-import { startTalk, npcs } from "./rpg/story";
+import { DRAGON_GOLD, MANOPLA_MULT, startTalk, npcs, trophies } from "./rpg/story";
 import { baseStats, HEAVY_BONUS, UPGRADES } from "./upgrades";
-import { barrowDoor } from "./world/crypt";
+import { barrowDoor, crypt, CRYPT_Y } from "./world/crypt";
 import { groundAt } from "./world/field";
 import { finds, type FindKind } from "./world/finds";
 import { place } from "./world/layout";
@@ -96,20 +98,53 @@ describe("salvar não escapa da morte nem do duelo", () => {
     expect(back.story.gold + (back.sack?.gold ?? 0)).toBeLessThanOrEqual(100);
   });
 
-  it("morto na cripta: o saco fica na porta do túmulo, e quem já conheceu a vila acorda perto de Odila", () => {
+  it("morto na cripta: o saco fica onde ele caiu, dentro da cripta (com a zona no save), e quem já conheceu a vila acorda perto de Odila", () => {
     const s = createOverworld();
     calm(s);
     s.discovered.push("vau");
     s.story.gold = 80;
     s.zone = "cripta";
+    const c = crypt();
+    const spot = { x: c.altar.x, z: c.altar.z + c.altar.r + 2 }; // longe da escada de saída
+    s.player.pos = { x: spot.x, y: CRYPT_Y, z: spot.z };
     hurtWorld(s, 9999);
     const back = loadGame(saveGame(s));
     if (!back) throw new Error("o save não carregou");
-    const door = barrowDoor();
     expect(back.sack?.gold).toBe(20);
-    expect(Math.hypot((back.sack?.x ?? 0) - door.x, (back.sack?.z ?? 0) - door.z)).toBeLessThan(12);
+    expect(back.sack?.zone).toBe("cripta");
+    expect(Math.hypot((back.sack?.x ?? 0) - spot.x, (back.sack?.z ?? 0) - spot.z)).toBeLessThan(12);
+    expect(crypt().colliders.blocked(back.sack?.x ?? 0, back.sack?.z ?? 0, 0.6)).toBe(false);
     const odila = npcs().find((n) => n.id === "odila");
     expect(Math.hypot(back.player.pos.x - (odila?.x ?? 0), back.player.pos.z - (odila?.z ?? 0))).toBeLessThan(8);
+  });
+
+  it("o saco da cripta só aparece como prompt lá dentro, e a bolsa o recebe", () => {
+    const s = createOverworld();
+    calm(s);
+    s.story.gold = 80;
+    s.zone = "cripta";
+    const c = crypt();
+    s.player.pos = { x: c.altar.x, y: CRYPT_Y, z: c.altar.z + c.altar.r + 2 };
+    s.combat.actors = s.combat.actors.filter((a) => a.zone !== "cripta");
+    hurtWorld(s, 9999);
+    respawn(s);
+    expect(s.zone).toBe("mundo");
+    expect(s.sack?.zone).toBe("cripta");
+    const sack = s.sack;
+    if (!sack) throw new Error("sem saco");
+    // no vale, mesmo nas mesmas coordenadas, não há saco pra pegar
+    put(s, sack.x, sack.z);
+    run(s, 1);
+    expect(s.prompt?.kind).not.toBe("sack");
+    // dentro da cripta, ao lado dele, há
+    s.zone = "cripta";
+    s.player.pos = { x: sack.x, y: CRYPT_Y, z: sack.z };
+    run(s, 1);
+    expect(s.prompt?.kind).toBe("sack");
+    const before = s.story.gold;
+    interact(s);
+    expect(s.story.gold).toBe(before + sack.gold);
+    expect(s.sack).toBeNull();
   });
 
   it("salvar no meio do duelo (fechar a aba) vale como perder: mesma taxa e mesmo saco de uma derrota, longe do cume", () => {
@@ -155,10 +190,10 @@ describe("salvar não escapa da morte nem do duelo", () => {
 
   it("vivo no mundo, salvar não muda o ouro nem o saco", () => {
     const s = rich(100);
-    s.sack = { x: 1, z: 2, gold: 7 };
+    s.sack = { x: 1, z: 2, gold: 7, zone: "mundo" };
     const back = loadGame(saveGame(s));
     expect(back?.story.gold).toBe(100);
-    expect(back?.sack).toEqual({ x: 1, z: 2, gold: 7 });
+    expect(back?.sack).toEqual({ x: 1, z: 2, gold: 7, zone: "mundo" });
   });
 });
 
@@ -570,3 +605,305 @@ describe("cume: o duelo não começa sozinho", () => {
   });
 });
 
+
+describe("santuário: uma vez por dia de jogo, por santuário", () => {
+  const near = (s: Overworld, i: number): void => {
+    const sh = shrines()[i];
+    put(s, sh.x + 1.2, sh.z + 1.2);
+  };
+
+  it("o segundo gole no mesmo dia não enche nada; o prompt avisa que já se deu; no dia seguinte volta", () => {
+    const s = createOverworld();
+    calm(s);
+    near(s, 0);
+    s.story.items.pocao = 0;
+    run(s, 1);
+    expect(s.prompt).toMatchObject({ kind: "shrine", used: false });
+    interact(s);
+    expect(s.story.items.pocao).toBe(3);
+    expect(shrineUsedToday(s, 0)).toBe(true);
+    // bebe tudo e volta: a água não se deu de novo
+    s.story.items.pocao = 0;
+    run(s, 1);
+    expect(s.prompt).toMatchObject({ kind: "shrine", used: true });
+    expect(s.prompt?.label).toContain("amanhã");
+    interact(s);
+    expect(s.story.items.pocao).toBe(0);
+    // passa da meia-noite: outro dia
+    s.hours = 23.9995;
+    s.prevHours = 23.9995;
+    run(s, 10);
+    expect(s.day).toBe(1);
+    expect(shrineUsedToday(s, 0)).toBe(false);
+    expect(s.prompt).toMatchObject({ kind: "shrine", used: false });
+    interact(s);
+    expect(s.story.items.pocao).toBe(3);
+  });
+
+  it("esperar uma hora (T) através da meia-noite também vira o dia; esperar dentro do mesmo dia, não", () => {
+    const s = createOverworld();
+    calm(s);
+    s.hours = 10;
+    run(s, 1);
+    s.hours = (s.hours + 1) % 24; // o que a tecla T faz
+    run(s, 1);
+    expect(s.day).toBe(0);
+    s.hours = 23.4;
+    run(s, 1);
+    s.hours = (s.hours + 1) % 24;
+    run(s, 1);
+    expect(s.day).toBe(1);
+  });
+
+  it("cada santuário tem a sua água: beber num não gasta o outro", () => {
+    expect(shrines().length).toBeGreaterThanOrEqual(2);
+    const s = createOverworld();
+    calm(s);
+    near(s, 0);
+    s.story.items.pocao = 0;
+    run(s, 1);
+    interact(s);
+    expect(s.story.items.pocao).toBe(3);
+    s.story.items.pocao = 0;
+    near(s, 1);
+    run(s, 1);
+    expect(s.prompt).toMatchObject({ kind: "shrine", used: false });
+    interact(s);
+    expect(s.story.items.pocao).toBe(3);
+  });
+
+  it("o dia e a água usada sobrevivem ao salvar e carregar; save antigo (sem os campos) carrega com todos os santuários prontos", () => {
+    const s = createOverworld();
+    calm(s);
+    s.day = 4;
+    near(s, 0);
+    s.story.items.pocao = 0;
+    run(s, 1);
+    interact(s);
+    const back = loadGame(saveGame(s));
+    expect(back?.day).toBe(4);
+    expect(back?.shrineDay).toEqual({ "0": 4 });
+    const old = JSON.parse(saveGame(createOverworld())) as Record<string, unknown>;
+    delete old.day;
+    delete old.shrineDay;
+    const loaded = loadGame(JSON.stringify(old));
+    expect(loaded?.day).toBe(0);
+    expect(loaded?.shrineDay).toEqual({});
+  });
+});
+
+describe("a cripta: sair cura quem ficou, e o Guardião deixa a Manopla", () => {
+  const enterCrypt = (s: Overworld): void => {
+    const door = barrowDoor();
+    put(s, door.x, door.z);
+    run(s, 1);
+    interact(s);
+    if (s.zone !== "cripta") throw new Error("não desceu");
+    run(s, 1); // o combate troca de zona (e apaga os virotes no ar) neste passo
+  };
+
+  it("sair da cripta devolve a vida cheia a todo inimigo vivo de lá (o Guardião também); quem morreu fica morto", () => {
+    const s = createOverworld();
+    calm(s);
+    enterCrypt(s);
+    const inside = s.combat.actors.filter((a) => a.zone === "cripta");
+    expect(inside.some((a) => a.kind === "guardiao")).toBe(true);
+    const dead = inside.find((a) => a.kind !== "guardiao");
+    if (!dead) throw new Error("cripta sem mortos");
+    dead.state = "dead";
+    dead.hp = 0;
+    for (const a of inside) {
+      if (a === dead) continue;
+      a.hp = Math.max(1, Math.floor(a.maxHp * 0.1));
+      a.alerted = true;
+      a.state = "chase";
+    }
+    const c = crypt();
+    s.player.pos = { x: c.exit.x, y: CRYPT_Y, z: c.exit.z };
+    run(s, 1);
+    expect(s.prompt?.kind).toBe("exit");
+    interact(s);
+    expect(s.zone).toBe("mundo");
+    for (const a of inside) {
+      if (a === dead) {
+        expect(a.state).toBe("dead");
+        continue;
+      }
+      expect(a.hp).toBe(a.maxHp);
+      expect(a.alerted).toBe(false);
+      expect(a.state).toBe("idle");
+    }
+  });
+
+  it("matar o Guardião dá a Manopla uma vez: -15% de dano no mundo e no duelo, salva, com texto na bolsa", () => {
+    const s = createOverworld();
+    calm(s);
+    enterCrypt(s);
+    const g = s.combat.actors.find((a) => a.kind === "guardiao");
+    if (!g) throw new Error("sem Guardião");
+    for (const a of s.combat.actors) if (a.zone === "cripta" && a !== g) a.state = "dead";
+    expect(s.story.flags.manopla).toBeUndefined();
+    expect(trophies(s.story)).toEqual([]);
+    g.hp = 1;
+    g.pos = { x: g.pos.x, y: CRYPT_Y, z: g.pos.z };
+    s.player.pos = { x: g.pos.x, y: CRYPT_Y, z: g.pos.z + 8 };
+    s.combat.shots.push({ pos: { x: g.pos.x, y: CRYPT_Y + 1.5, z: g.pos.z + 3 }, vel: { x: 0, y: 0, z: -80 }, ttl: 4, stuck: false, dmg: 50, focus: false });
+    const ev: WorldEvent[] = [];
+    for (let i = 0; i < 6; i++) {
+      stepOverworld(s, { ...NO_INPUT, yaw: s.player.yaw }, DT);
+      ev.push(...s.events);
+    }
+    expect(g.state).toBe("dead");
+    expect(s.story.flags.manopla).toBe(true);
+    const prize = ev.find((e) => e.type === "prize");
+    expect(prize).toMatchObject({ type: "prize", id: "manopla", name: "Manopla do Guardião" });
+    expect(ev.filter((e) => e.type === "prize")).toHaveLength(1);
+    const t = trophies(s.story);
+    expect(t).toHaveLength(1);
+    expect(t[0].name).toBe("Manopla do Guardião");
+    expect(t[0].desc).toContain("15%");
+
+    // no mundo: um golpe de 20 vira 17
+    s.player.iframes = 0;
+    s.player.hp = 100;
+    expect(hurtWorld(s, 20)).toBe(true);
+    expect(s.player.hp).toBe(100 - Math.round(20 * MANOPLA_MULT));
+    expect(s.events.find((e) => e.type === "hurt")).toMatchObject({ dmg: 17 });
+    // nunca menos de 1
+    s.player.iframes = 0;
+    const before = s.player.hp;
+    hurtWorld(s, 1);
+    expect(s.player.hp).toBe(before - 1);
+
+    // sobrevive ao save
+    const back = loadGame(saveGame(s));
+    expect(back?.story.flags.manopla).toBe(true);
+    expect(trophies(back?.story ?? s.story)).toHaveLength(1);
+
+    // e vale no duelo com o dragão
+    if (!back) throw new Error("sem save");
+    calm(back);
+    startFirstDuel(back);
+    expect(back.duel?.dmgTaken).toBe(MANOPLA_MULT);
+    if (!back.duel) throw new Error("sem duelo");
+    back.duel.player.iframes = 0;
+    const hp0 = back.duel.player.hp;
+    hurtPlayer(back.duel, 20);
+    expect(hp0 - back.duel.player.hp).toBe(17);
+  });
+
+  it("sem a Manopla o dano é inteiro (e o duelo também)", () => {
+    const s = createOverworld();
+    calm(s);
+    hurtWorld(s, 20);
+    expect(s.player.hp).toBe(80);
+    startFirstDuel(createOverworld());
+    const d = createOverworld();
+    calm(d);
+    startFirstDuel(d);
+    expect(d.duel?.dmgTaken).toBe(1);
+  });
+});
+
+describe("dragão: 120 fixos e uma escama por dragão", () => {
+  const winDuel = (s: Overworld): void => {
+    startFirstDuel(s);
+    if (!s.duel) throw new Error("sem duelo");
+    hurtDragon(s.duel, 1e9);
+    run(s, 2);
+    run(s, Math.ceil(6.2 / DT));
+    if (s.zone !== "mundo") throw new Error("o duelo não acabou");
+  };
+
+  it("o primeiro e os da linhagem pagam os mesmos 120 (não × rodada), e cada um deixa uma escama que a bolsa lista", () => {
+    const s = createOverworld();
+    calm(s);
+    s.story.gold = 0;
+    expect(s.story.scales).toBe(0);
+    winDuel(s);
+    expect(s.dragons).toBe(1);
+    expect(s.story.gold).toBe(DRAGON_GOLD);
+    expect(s.story.scales).toBe(1);
+    winDuel(s);
+    expect(s.dragons).toBe(2);
+    expect(s.story.gold).toBe(2 * DRAGON_GOLD); // 120 + 120, não 120 + 240
+    expect(s.story.scales).toBe(2);
+    expect(DRAGON_GOLD).toBe(120);
+    const t = trophies(s.story).find((x) => x.id === "escama");
+    expect(t).toMatchObject({ name: "Escama de dragão", n: 2 });
+    // o aviso da escama vem como evento
+    s.story.gold = 0;
+    startFirstDuel(s);
+    if (!s.duel) throw new Error("sem duelo");
+    hurtDragon(s.duel, 1e9);
+    const ev: WorldEvent[] = [];
+    for (let i = 0; i < 4; i++) {
+      stepOverworld(s, { ...NO_INPUT }, DT);
+      ev.push(...s.events);
+    }
+    expect(ev.find((e) => e.type === "prize")).toMatchObject({ id: "escama", n: 3 });
+  });
+
+  it("as escamas sobrevivem ao save; save antigo com dragões abatidos ganha uma escama por dragão", () => {
+    const s = createOverworld();
+    calm(s);
+    winDuel(s);
+    const back = loadGame(saveGame(s));
+    expect(back?.story.scales).toBe(1);
+    const old = JSON.parse(saveGame(s)) as { story: string } & Record<string, unknown>;
+    const story = JSON.parse(old.story) as Record<string, unknown>;
+    delete story.scales;
+    old.story = JSON.stringify(story);
+    old.dragons = 3;
+    const loaded = loadGame(JSON.stringify(old));
+    expect(loaded?.story.scales).toBe(3);
+  });
+});
+
+describe("andar no mundo: ré e recarga custam velocidade (a arena não)", () => {
+  /** Como `run`, mas com uma entrada (o olhar fica onde está). */
+  const runIn = (s: Overworld, n: number, input: Partial<Input>): void => {
+    const inp: Input = { ...NO_INPUT, yaw: s.player.yaw, pitch: s.player.pitch, ...input };
+    for (let i = 0; i < n; i++) stepOverworld(s, inp, DT);
+  };
+
+  /** Velocidade horizontal depois de 1 s com a entrada dada, no mesmo trecho aberto da estrada. */
+  const speedAfter = (input: Partial<Input>, reloading = false): number => {
+    const s = createOverworld();
+    calm(s);
+    put(s, 30, 250);
+    s.player.yaw = 0;
+    if (reloading) s.combat.bow = { loaded: false, reloadT: 10, kick: 0 };
+    runIn(s, 120, input);
+    return Math.hypot(s.player.vel.x, s.player.vel.z);
+  };
+
+  it("de ré, 0,6x; de frente e de lado, inteiro", () => {
+    const front = speedAfter({ moveZ: 1 });
+    expect(front).toBeCloseTo(7.5, 1);
+    expect(speedAfter({ moveX: 1 })).toBeCloseTo(7.5, 1);
+    expect(speedAfter({ moveZ: -1 })).toBeCloseTo(7.5 * 0.6, 1);
+  });
+
+  it("enquanto a besta rearma, anda na velocidade de mira (de ré, 0,6x dela); com a besta armada volta a correr", () => {
+    expect(speedAfter({ moveZ: 1 }, true)).toBeCloseTo(3.6, 1);
+    expect(speedAfter({ moveZ: -1 }, true)).toBeCloseTo(3.6 * 0.6, 1);
+    expect(speedAfter({ moveZ: 1 }, false)).toBeCloseTo(7.5, 1);
+  });
+
+  it("atirando de verdade no mundo, a besta rearma e o besteiro desacelera sozinho", () => {
+    const s = createOverworld();
+    calm(s);
+    put(s, 30, 250);
+    s.story.items.virote = 30;
+    runIn(s, 60, { moveZ: 1 }); // correndo
+    expect(Math.hypot(s.player.vel.x, s.player.vel.z)).toBeCloseTo(7.5, 1);
+    runIn(s, 2, { moveZ: 1, fire: true });
+    expect(s.combat.bow.loaded).toBe(false);
+    runIn(s, 40, { moveZ: 1 });
+    expect(Math.hypot(s.player.vel.x, s.player.vel.z)).toBeCloseTo(3.6, 1);
+    runIn(s, 120, { moveZ: 1 }); // recarregou: volta a correr
+    expect(s.combat.bow.loaded).toBe(true);
+    expect(Math.hypot(s.player.vel.x, s.player.vel.z)).toBeCloseTo(7.5, 1);
+  });
+});

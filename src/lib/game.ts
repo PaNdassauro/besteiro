@@ -57,6 +57,8 @@ export type State = {
   burns: Burn[];
   /** Eventos do último passo (limpos a cada `step`). */
   events: GameEvent[];
+  /** Fração do dano que o besteiro leva (só o mundo aberto muda, com a Manopla do Guardião; ausente = 1). */
+  dmgTaken?: number;
 };
 
 export function createGame(seed = 1): State {
@@ -102,6 +104,7 @@ export function hurtPlayer(s: State, dmg: number): boolean {
     return false;
   }
   if (p.iframes > 0) return false;
+  if (s.dmgTaken !== undefined && s.dmgTaken !== 1) dmg = Math.max(1, Math.round(dmg * s.dmgTaken));
   p.hp = Math.max(0, p.hp - dmg);
   p.hurtT = 0.4;
   p.iframes = T.hurtIframes;

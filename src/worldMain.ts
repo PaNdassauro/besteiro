@@ -19,7 +19,7 @@ import {
 import type { Input } from "./lib/player";
 import { ACTOR } from "./lib/rpg/actors";
 import { cellOf, mapLegend, renderMap, type MapMarker } from "./lib/rpg/map";
-import { ITEMS, journal, journalNotes, npcs, viewTalk, xpForLevel, type ItemId, type StoryEvent } from "./lib/rpg/story";
+import { ITEMS, journal, journalNotes, npcs, trophies, viewTalk, xpForLevel, type ItemId, type StoryEvent } from "./lib/rpg/story";
 import { upgradeById } from "./lib/upgrades";
 import { crypt, CRYPT_Y } from "./lib/world/crypt";
 import { groundAt } from "./lib/world/field";
@@ -47,6 +47,10 @@ const questEl = el("quest");
 const vitalsEl = el("vitals");
 const bowEl = el("bow");
 const bossEl = el("boss");
+const markEl = el("mark");
+const markAt = { x: 0, y: 0 };
+/** Até que distância o `!` aparece em cima do alvo da missão (além disso, só na bússola). */
+const MARK_RANGE = 70;
 const promptEl = el("prompt");
 const toastsEl = el("toasts");
 const crossEl = el("cross");
@@ -124,6 +128,22 @@ let panel: Panel = "none";
 const modal = (): boolean => panel !== "none" || game.talk !== null || game.perkOffers.length > 0 || game.dead;
 
 // atalhos de print: `?crypt` (dentro da cripta), `?duel` (no cume, pedra acordada), `?talk=odila`, `?panel=mapa`
+// `?mid`: um jogo pelo meio, pra print e depuração (missões em curso, pistas, achados, lugares descobertos)
+if (params.has("mid")) {
+  const st = game.story;
+  st.quests.linhagem.stage = 2;
+  st.quests.peles.stage = 1;
+  st.quests.selo.stage = 1;
+  st.items.pele = 3;
+  st.items.virote = 34;
+  st.gold = 140;
+  const all = finds();
+  for (const f of all.slice(0, 4)) if (!game.found.includes(f.id)) game.found.push(f.id);
+  for (const f of all.slice(4, 10)) if (!st.heardHints.includes(f.id)) st.heardHints.push(f.id);
+  for (const id of ["vau", "encruzilhada", "pedras", "lago", "acampamento", "tumulo"] as const) {
+    if (!game.discovered.includes(id)) game.discovered.push(id);
+  }
+}
 if (params.has("crypt")) {
   const c = crypt();
   game.zone = "cripta";
@@ -500,6 +520,22 @@ function activeTarget(): { x: number; z: number } | null {
   return null;
 }
 
+/** O `!` em cima do alvo da missão, preso à grade de células: "qual dessas figuras é a Odila?". */
+function drawMark(): void {
+  const t = game.zone === "mundo" && !modal() ? activeTarget() : null;
+  const p = game.player.pos;
+  const d = t ? Math.hypot(t.x - p.x, t.z - p.z) : Infinity;
+  const on = t !== null && d < MARK_RANGE && d > 1.5 && view.screenOf(t.x, groundAt(t.x, t.z) + 2.5, t.z, markAt);
+  markEl.style.display = on ? "block" : "none";
+  if (!on) return;
+  const { cols, rows } = gridFor(window.innerWidth, window.innerHeight, view.cellH);
+  const cw = window.innerWidth / cols;
+  const ch = window.innerHeight / rows;
+  markEl.style.width = `${cw}px`;
+  markEl.style.left = `${Math.floor(markAt.x / cw) * cw}px`;
+  markEl.style.top = `${Math.floor(markAt.y / ch) * ch}px`;
+}
+
 /** As duas linhas do canto: a missão em curso, ou o primeiro passo antes de haver missão. */
 function questText(): string {
   const list = journal(game.story);
@@ -561,8 +597,10 @@ function drawPanels(): void {
       ? have.map((id) => `  ${String(st.items[id]).padStart(3)} × ${ITEMS[id].name}${id === "virote" ? ` (cabem ${st.maxBolts})` : id === "pocao" ? ` (cabem ${st.maxFlasks})` : ""}\n        ${ITEMS[id].desc}`).join("\n")
       : "  bolsa vazia.";
     const next = xpForLevel(st.level + 1);
+    const won = trophies(st);
+    const prizes = won.length ? `  troféus\n${won.map((t) => `  ${String(t.n).padStart(3)} × ${t.name}\n        ${t.desc}`).join("\n")}\n\n` : "";
     const body =
-      `${items}\n\n  ouro   ${st.gold}\n\n` +
+      `${items}\n\n  ouro   ${st.gold}\n\n${prizes}` +
       `  nível ${st.level}   experiência ${st.xp} de ${next}\n` +
       `  dano do virote ${Math.round(game.stats.boltDamage + st.boltBonus)}   tempo pra rearmar ${num(game.stats.reload)} s   tiro na cabeça ×${num(game.stats.headMult)}\n` +
       `  vida ${Math.round(game.player.hp)} de ${game.player.maxHp}   fôlego ${game.player.maxStamina}`;
@@ -635,21 +673,31 @@ function drawHud(): void {
   setText(bowEl, `${state}\n${ammo}\npoções ${st.items.pocao}/${st.maxFlasks} [Q]   ouro ${st.gold}`);
   bowEl.classList.toggle("focus", p.focus > 0);
   crossEl.classList.toggle("focus", p.focus > 0);
+  // sem mirar o tiro sai com erro: a mira abre; com o botão direito ela fecha num ponto só
+  setText(crossEl, aim || game.zone === "duelo" ? "+" : "- + -");
 
   // alvo: o dragão no duelo; fora dele, o último bicho ferido
   let boss = "";
   let enraged = false;
   if (game.duel) {
     const d = game.duel.dragon;
-    const name = game.duel.round === 1 ? "DRAGÃO RUBRO" : `DRAGÃO DA LINHAGEM · ${game.duel.round}º`;
+    const name = game.duel.round === 1 ? "DRAGÃO RUBRO" : `${d.species.name.toUpperCase()} · ${game.duel.round}º DA LINHAGEM`;
     boss = `${name}\n${bar(d.hp / d.maxHp, 40, "=", " ")}`;
     enraged = d.enraged;
-  } else if (targetT > 0) {
-    const a = game.combat.actors.find((x) => x.id === targetId);
-    if (a && a.state !== "dead") boss = `${ACTOR[a.kind].name}\n${bar(a.hp / a.maxHp, 24, "=", " ")}`;
+  } else {
+    // o guardião tem nome e barra como o dragão, assim que acorda ou se chega perto
+    const g = game.zone === "cripta" ? game.combat.actors.find((x) => x.kind === "guardiao" && x.zone === "cripta" && x.state !== "dead") : undefined;
+    const near = g && (g.state !== "idle" || Math.hypot(g.pos.x - p.pos.x, g.pos.z - p.pos.z) < 22);
+    if (g && near) boss = `${ACTOR.guardiao.name.toUpperCase()}\n${bar(g.hp / g.maxHp, 40, "=", " ")}`;
+    else if (targetT > 0) {
+      const a = game.combat.actors.find((x) => x.id === targetId);
+      if (a && a.state !== "dead") boss = `${ACTOR[a.kind].name}\n${bar(a.hp / a.maxHp, 24, "=", " ")}`;
+    }
   }
   setText(bossEl, boss);
   bossEl.classList.toggle("enraged", enraged);
+
+  drawMark();
 
   const pr = game.prompt;
   setText(promptEl, pr && !modal() ? `[E] ${pr.label}` : "");
@@ -754,6 +802,12 @@ function react(e: WorldEvent): void {
     case "toast":
       toast(e.text);
       break;
+    case "prize":
+      banner(e.name.toUpperCase());
+      toast(e.text);
+      sfx.play({ type: "round" });
+      save();
+      break;
     case "duel":
       duelEvents.push(e.e);
       sfx.play(e.e);
@@ -766,6 +820,13 @@ function react(e: WorldEvent): void {
     case "combat": {
       const c = e.e;
       if (c.type === "shot") sfx.play({ type: "shot", focus: c.focus });
+      else if (c.type === "windup") {
+        // o esmagão pega tudo em volta: avisa por escrito e por som (o anel no chão é do desenho)
+        if (c.blow === "esmagao") {
+          banner("O GUARDIÃO ERGUE A MAÇA · SAIA DE PERTO");
+          sfx.play({ type: "roar" });
+        }
+      }
       else if (c.type === "reloaded") sfx.play({ type: "reloaded" });
       else if (c.type === "noAmmo") toast("aljava vazia. o ferreiro de Vau do Corvo vende virotes.");
       else if (c.type === "hit") {

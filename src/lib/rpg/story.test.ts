@@ -8,10 +8,13 @@ import {
   COIN_VALUE,
   ITEMS,
   NPC_HINTS,
+  damageTakenMult,
+  MANOPLA_MULT,
   POTION_PRICE,
   POTION_PRICE_ANGRY,
   POTION_PRICE_FRIEND,
   QUEST_GOLD,
+  trophies,
   TREES,
   addItem,
   addNote,
@@ -336,7 +339,7 @@ describe("missões paralelas", () => {
     expect(s.quests.selo.done).toBe(true);
   });
 
-  it("besta nova: três melhorias, preço sobe, depois não tem mais", () => {
+  it("besta nova: três melhorias (100, 220 e 320 de ouro), preço sobe, depois não tem mais", () => {
     const s = createStory();
     s.gold = 1000;
     say(s, "bram", "falar da besta");
@@ -349,7 +352,7 @@ describe("missões paralelas", () => {
       prices.push(before - s.gold);
       expect(s.boltBonus).toBe(4 * (n + 1));
     }
-    expect(prices).toEqual([60, 120, 200]);
+    expect(prices).toEqual([100, 220, 320]);
     expect(s.quests.besta.done).toBe(true);
     expect(s.items.minerio).toBe(0);
     const t: Talk = { npc: "bram", node: "besta" };
@@ -607,6 +610,30 @@ describe("bolsa de poções", () => {
     expect(s.gold).toBe(gold + QUEST_GOLD.selo + 2 * POTION_PRICE);
   });
 
+  it("save antigo sem o contador de escamas carrega com 0, e as escamas salvas voltam", () => {
+    const old = JSON.parse(saveStory(createStory())) as Record<string, unknown>;
+    delete old.scales;
+    expect(loadStory(JSON.stringify(old))?.scales).toBe(0);
+    const s = createStory();
+    s.scales = 4;
+    expect(loadStory(saveStory(s))?.scales).toBe(4);
+  });
+
+  it("troféus da bolsa: nada no começo; a Manopla e as escamas aparecem com nome e texto em português", () => {
+    const s = createStory();
+    expect(trophies(s)).toEqual([]);
+    expect(damageTakenMult(s)).toBe(1);
+    s.flags.manopla = true;
+    s.scales = 2;
+    expect(damageTakenMult(s)).toBe(MANOPLA_MULT);
+    expect(MANOPLA_MULT).toBe(0.85);
+    const t = trophies(s);
+    expect(t.map((x) => x.id)).toEqual(["manopla", "escama"]);
+    expect(t[0].name).toBe("Manopla do Guardião");
+    expect(t[1]).toMatchObject({ name: "Escama de dragão", n: 2 });
+    for (const x of t) expect(x.desc.length).toBeGreaterThan(20);
+  });
+
   it("save antigo (sem os campos novos) carrega com bolsa de 3, sem pistas, sem notas, e corta poção demais", () => {
     const old = JSON.parse(saveStory(createStory())) as Record<string, unknown>;
     delete old.maxFlasks;
@@ -640,7 +667,7 @@ describe("Sága: preço da poção depende do que você fez com o selo", () => {
     return Number(/\((\d+) ouro\)/.exec(label)?.[1]);
   };
 
-  it("25 de início, 20 pra quem devolveu o selo, 35 pra quem o vendeu ao Dago", () => {
+  it("25 de início, 20 pra quem devolveu o selo, 30 pra quem o vendeu ao Dago", () => {
     const base = createStory();
     expect(price(base)).toBe(POTION_PRICE);
 

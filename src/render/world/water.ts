@@ -1,15 +1,19 @@
 import * as THREE from "three";
 import { LAKE, RIVER_W } from "../../lib/world/layout";
 import { lakeRadius, river } from "../../lib/world/terrain";
+import { WATER_GEO_MATERIAL } from "../obra";
 import { canvasTexture } from "../textures";
 
-/** Ondinhas: base escura com riscos claros quebrados, que correm com o tempo. */
+/**
+ * Ondinhas: base clara (a água espelha o céu) com riscos mais claros, que correm com o tempo. Quem desenha a
+ * onda de verdade é o filtro (tom liso + traços, pela marca `WATER_GEO_MATERIAL`); isto só dá o tom.
+ */
 function rippleTexture(): THREE.CanvasTexture {
   const tex = canvasTexture(256, (g, n, rnd) => {
-    g.fillStyle = "#3a3a3a";
+    g.fillStyle = "#c4c4c4";
     g.fillRect(0, 0, n, n);
     for (let i = 0; i < 160; i++) {
-      const v = 150 + Math.floor(rnd() * 105);
+      const v = 215 + Math.floor(rnd() * 40);
       g.strokeStyle = `rgb(${v},${v},${v})`;
       g.lineWidth = 2 + rnd() * 2;
       const x = rnd() * n;
@@ -33,7 +37,7 @@ export class Water {
 
   constructor() {
     const mat = (map: THREE.Texture) =>
-      new THREE.MeshLambertMaterial({ map, color: 0xb8b8b8, transparent: false, side: THREE.DoubleSide });
+      new THREE.MeshLambertMaterial({ map, color: 0xffffff, transparent: false, side: THREE.DoubleSide });
 
     // lago: leque com a margem irregular, um pouco além da borda pra encostar no barranco
     const segs = 96;
@@ -93,7 +97,10 @@ export class Water {
     rg.setIndex(ri);
     rg.computeVertexNormals();
     this.group.add(new THREE.Mesh(rg, mat(this.riverTex)));
-    for (const m of this.group.children) m.receiveShadow = true;
+    for (const m of this.group.children) {
+      m.receiveShadow = true;
+      m.userData.geoMaterial = WATER_GEO_MATERIAL;
+    }
   }
 
   update(time: number): void {

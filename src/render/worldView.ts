@@ -14,7 +14,7 @@ import { world } from "../lib/world/world";
 import { ActorModel, REST, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
 import { DuelLayer } from "./duelLayer";
-import { NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
+import { FIGURE_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
 import { newShadowInput, ShadowGate } from "./shadowGate";
 import { buildCrypt } from "./world/cryptMesh";
 import { PropField } from "./world/propField";
@@ -29,11 +29,16 @@ const MAX_SHOTS = 96;
 const TORCHES = 4; // luzes de tocha acesas ao mesmo tempo (as mais próximas)
 const FOG_NEAR = 25;
 const FOG_FAR = 300;
+/** Acima desta altura (m) a névoa recua `FOG_HIGH_GAIN` metros por metro subido. */
+const FOG_HIGH_FROM = 35;
+const FOG_HIGH_GAIN = 9;
+/** Até aqui o fogo do farol tem o tamanho real; além, cresce junto com a distância (~4 células na tela). */
+const BEACON_FULL = 20;
 const SHADOW_NEAR = 90; // bicho mais longe que isto não aparece no mapa de sombra
 const RESIZE_MS = 120; // o redimensionar espera o ritmo da janela assentar
 
 /** `seen`: número do quadro em que o bicho foi visto (quem ficou pra trás perde o modelo). */
-type Body = { model: ActorModel; pose: Pose; seen: number };
+type Body = { model: ActorModel; pose: Pose; seen: number; hostile: boolean };
 
 /** Desenha o mundo aberto: relevo, mato, construções, gente, bichos, cripta e duelo → filtro Obra Dinn. */
 export class WorldView {
@@ -50,6 +55,7 @@ export class WorldView {
   private cryptGroup = new THREE.Group();
   private torches: THREE.PointLight[] = [];
   private runes: THREE.Object3D[] = [];
+  private beacons: THREE.Mesh[] = [];
   private duel = new DuelLayer();
   private actors = new Map<number, Body>();
   private folk = new Map<string, Body>();
@@ -66,6 +72,19 @@ export class WorldView {
   private lastSack = false;
   /** Há bicho se mexendo dentro do alcance do mapa de sombra neste quadro. */
   private shadowMoving = false;
+  private scratch = new THREE.Vector3();
+  private slam = new THREE.Group();
+  private slamFill = new THREE.Mesh();
+  private figures = false;
+  private foeD = Infinity;
+  private foeX = 0;
+  private foeZ = 0;
+  private hurtFrom: number | null = null;
+  private lastHurtT = 0;
+  private geoSwap: THREE.Material = FIGURE_GEO_MATERIAL;
+  private setGeo = (o: THREE.Object3D): void => {
+    if ((o as THREE.Mesh).isMesh && o.userData.geoMaterial) o.userData.geoMaterial = this.geoSwap;
+  };
   // as tochas mais próximas (rascunho: nada de ordenar cópia da lista por quadro)
   private torchDist = new Float64Array(TORCHES);
   private torchPick = new Int32Array(TORCHES);
@@ -111,6 +130,18 @@ export class WorldView {
     this.props = new PropField(w);
     const sites = buildSites(w.sites);
     for (const o of sites.children) if (o.name === RUNE_GLOW) this.runes.push(o);
+    // o fogo de cada farol: um lume que cresce com a distância pra nunca caber em menos de umas células
+    // (de longe a chama de verdade tem um pixel e perde o acento na média)
+    const beaconMat = new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false });
+    const beaconGeo = new THREE.OctahedronGeometry(0.8);
+    for (const st of w.sites) {
+      if (st.kind !== "beacon") continue;
+      const fire = new THREE.Mesh(beaconGeo, beaconMat);
+      fire.position.set(st.x, st.y + st.h + 0.5, st.z);
+      fire.layers.set(NO_OUTLINE_LAYER);
+      this.beacons.push(fire);
+      sites.add(fire);
+    }
     this.outdoors.add(ground, far, this.props.group, sites, this.water.group, this.sky.group);
     this.scene.add(this.outdoors, ...this.sky.lights());
 
@@ -153,6 +184,18 @@ export class WorldView {
       new THREE.MeshLambertMaterial({ color: 0xc8c8c8, flatShading: true }),
     );
     this.sack.castShadow = true;
+    // anel do esmagão: borda no raio do golpe e um disco que cresce com o preparo (raio 1; a escala dá o tamanho)
+    const slamMat = new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false, side: THREE.DoubleSide });
+    const rim = new THREE.Mesh(new THREE.RingGeometry(0.93, 1, 40), slamMat);
+    this.slamFill.geometry = new THREE.RingGeometry(0.86, 1, 40);
+    this.slamFill.material = slamMat;
+    for (const m of [rim, this.slamFill]) {
+      m.rotation.x = -Math.PI / 2;
+      m.layers.set(NO_OUTLINE_LAYER);
+    }
+    this.slam.add(rim, this.slamFill);
+    this.slam.visible = false;
+    this.scene.add(this.slam);
     this.sack.visible = false;
     this.scene.add(this.sack);
 
@@ -184,11 +227,14 @@ export class WorldView {
    * Com as tochas no grupo da cripta, os shaders dela têm mais luzes de ponto que os de fora. Compila-os agora
    * (com o grupo ligado por um instante, pras luzes contarem) pra a primeira descida não travar.
    */
-  private precompileCrypt(...parts: THREE.Mesh[]): void {
+  private precompileCrypt(...parts: THREE.Object3D[]): void {
     this.cryptGroup.visible = true;
-    for (const m of parts) {
+    // isca: um morto (o material dos atores) e a besta, que também mudam de programa com as tochas
+    const bait = new ActorModel("morto");
+    for (const m of [...parts, bait.group, this.bow.group]) {
       this.obra.precompile(this.renderer, m, this.camera, this.scene).catch((e: unknown) => console.error("precompile da cripta", e));
     }
+    bait.dispose();
     this.cryptGroup.visible = false;
   }
 
@@ -276,7 +322,7 @@ export class WorldView {
   private body(a: Actor): Body {
     let b = this.actors.get(a.id);
     if (!b) {
-      b = { model: new ActorModel(a.kind), pose: { ...REST }, seen: this.frameNo };
+      b = { model: new ActorModel(a.kind), pose: { ...REST }, seen: this.frameNo, hostile: false };
       this.actors.set(a.id, b);
       this.scene.add(b.model.group);
       this.shadowEpoch++;
@@ -284,11 +330,22 @@ export class WorldView {
     return b;
   }
 
+  /** Onde um ponto do mundo cai na tela, em pixels CSS. `false` se está atrás da câmera ou fora do quadro. */
+  screenOf(x: number, y: number, z: number, out: { x: number; y: number }): boolean {
+    const v = this.scratch.set(x, y, z).project(this.camera);
+    if (v.z > 1 || v.z < -1 || Math.abs(v.x) > 1 || Math.abs(v.y) > 1) return false;
+    out.x = (v.x * 0.5 + 0.5) * this.width;
+    out.y = (0.5 - v.y * 0.5) * this.height;
+    return true;
+  }
+
   private drawActors(s: Overworld): void {
     const p = s.player.pos;
     const zone = s.zone === "duelo" ? "mundo" : s.zone;
     const frame = ++this.frameNo;
     let seen = 0;
+    this.foeD = Infinity;
+    this.slam.visible = false;
     for (const a of s.combat.actors) {
       if (a.zone !== zone) continue;
       const d = Math.hypot(a.pos.x - p.x, a.pos.z - p.z);
@@ -297,6 +354,25 @@ export class WorldView {
       const b = this.body(a);
       b.seen = frame;
       const def = ACTOR[a.kind];
+      // em combate: o aro da figura passa a acento (e é de quem está em combate que vem o golpe)
+      const hostile = a.state !== "idle" && a.state !== "wander" && a.state !== "dead" && !a.returning;
+      // o esmagão do guardião: anel no chão que fecha até o golpe cair
+      if (a.blow === "esmagao" && a.state === "windup") {
+        this.slam.visible = true;
+        this.slam.position.set(a.pos.x, a.pos.y + 0.06, a.pos.z);
+        this.slam.scale.setScalar(a.blowR);
+        this.slamFill.scale.setScalar(Math.max(0.05, a.attack));
+      }
+      if (hostile !== b.hostile) {
+        b.hostile = hostile;
+        this.geoSwap = hostile ? HOSTILE_GEO_MATERIAL : FIGURE_GEO_MATERIAL;
+        b.model.group.traverse(this.setGeo);
+      }
+      if (hostile && d < this.foeD) {
+        this.foeD = d;
+        this.foeX = a.pos.x;
+        this.foeZ = a.pos.z;
+      }
       if (d < SHADOW_NEAR && (a.speed > 0.05 || a.attack > 0 || a.hurtT > 0 || (a.state === "dead" && a.deadT < 0.8))) this.shadowMoving = true;
       b.pose.stride = a.stride;
       b.pose.moving = Math.min(1, a.speed / Math.max(0.1, def.speed * 0.6));
@@ -309,6 +385,7 @@ export class WorldView {
       b.model.group.position.set(a.pos.x, a.pos.y, a.pos.z);
       b.model.group.rotation.y = a.yaw;
     }
+    if (seen > 0) this.figures = true;
     if (seen === this.actors.size) return;
     for (const [id, b] of this.actors) {
       if (b.seen === frame) continue;
@@ -332,7 +409,7 @@ export class WorldView {
         continue;
       }
       if (!b) {
-        b = { model: new ActorModel(n.look), pose: { ...REST }, seen: 0 };
+        b = { model: new ActorModel(n.look), pose: { ...REST }, seen: 0, hostile: false };
         this.folk.set(n.id, b);
         this.scene.add(b.model.group);
         b.model.group.position.set(n.x, groundAt(n.x, n.z), n.z);
@@ -341,6 +418,7 @@ export class WorldView {
       }
       if (!b.model.group.visible) this.shadowEpoch++;
       b.model.group.visible = true;
+      this.figures = true;
       if (d < 7) this.shadowMoving = true; // de perto, o povo vira pro besteiro e fala
       this.poseNpc(b, n, s, d);
     }
@@ -472,11 +550,17 @@ export class WorldView {
     } else {
       this.sky.update(s.hours, this.clock, this.camera.position, this.focusV.set(p.pos.x, p.pos.y, p.pos.z));
       this.fog.color.copy(this.sky.horizon);
-      this.fog.near = FOG_NEAR;
-      this.fog.far = FOG_FAR;
+      // do alto a névoa recua: do cume tem de dar pra ver o vale (mata em mancha escura, lago, estrada)
+      const high = Math.max(0, this.camera.position.y - FOG_HIGH_FROM);
+      this.fog.near = FOG_NEAR + high * 2;
+      this.fog.far = FOG_FAR + high * FOG_HIGH_GAIN;
       this.props.update(p.pos.x, p.pos.z, this.clock);
       this.terrain?.update(this.camera.position.x, this.camera.position.z);
       this.water.update(this.clock);
+      for (const f of this.beacons) {
+        const d = f.position.distanceTo(this.camera.position);
+        f.scale.setScalar(Math.max(1, d / (BEACON_FULL * (1 + 2 * day))) * (1 + 0.12 * Math.sin(this.clock * 9 + f.position.x)));
+      }
       // os sulcos das pedras rúnicas só acendem de noite; a das Pedras de Pé apaga depois do toque
       const night = isNight(s.hours);
       const stones = place("pedras");
@@ -490,11 +574,13 @@ export class WorldView {
     this.lightCrypt(s, under);
 
     this.shadowMoving = false;
+    this.figures = s.duel !== null;
     this.drawActors(s);
     this.drawFolk(s);
     this.drawShots(s);
-    this.sack.visible = s.sack !== null && !under;
-    if (s.sack) this.sack.position.set(s.sack.x, groundAt(s.sack.x, s.sack.z) + 0.3, s.sack.z);
+    // o saco fica onde o besteiro caiu: no vale ou dentro da cripta
+    this.sack.visible = s.sack !== null && (s.sack.zone === "cripta") === under;
+    if (s.sack) this.sack.position.set(s.sack.x, (s.sack.zone === "cripta" ? CRYPT_Y : groundAt(s.sack.x, s.sack.z)) + 0.3, s.sack.z);
     if (s.zone !== this.lastZone || (s.duel !== null) !== this.lastDuel || this.sack.visible !== this.lastSack) this.shadowEpoch++;
     this.lastZone = s.zone;
     this.lastDuel = s.duel !== null;
@@ -512,8 +598,21 @@ export class WorldView {
     si.epoch = this.shadowEpoch + this.props.revision;
     si.moving = this.shadowMoving;
 
+    // de que lado veio o golpe: na hora em que o dano sobe, guarda o rumo do inimigo em combate mais perto
+    if (p.hurtT > this.lastHurtT) this.hurtFrom = this.foeD < 40 && !s.duel ? Math.atan2(this.foeZ - p.pos.z, this.foeX - p.pos.x) : null;
+    this.lastHurtT = p.hurtT;
+    let hurtDir: number | undefined;
+    if (this.hurtFrom !== null && p.hurtT > 0) {
+      // rumo no mundo → na tela: x pra direita da câmera, y pra frente dela (yaw 0 olha pra −z)
+      const dx = Math.cos(this.hurtFrom);
+      const dz = Math.sin(this.hurtFrom);
+      const yaw = p.yaw;
+      hurtDir = Math.atan2(-dx * Math.sin(yaw) - dz * Math.cos(yaw), dx * Math.cos(yaw) - dz * Math.sin(yaw));
+    }
     this.obra.render(this.renderer, this.scene, this.camera, {
       hurt: Math.min(1, p.hurtT * 2.5),
+      hurtDir,
+      figures: this.figures,
       danger: !s.dead && p.hp < p.maxHp * 0.3 ? 1 : 0,
       focus: Math.min(1, p.focus),
       time: this.clock,

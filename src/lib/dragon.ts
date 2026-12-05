@@ -23,8 +23,33 @@ export type DragonMode =
 
 type Attack = "breath" | "swoop" | "slam";
 
+/** Espécie da linhagem: o jeito de lutar muda, não só a vida (os botões vêm de `tuning.ts` e deste arquivo). */
+export type SpeciesId = "rubro" | "cinzento" | "negro";
+export type Species = {
+  id: SpeciesId;
+  name: string;
+  /** Multiplica o ritmo do sopro (bolas de fogo por segundo). */
+  fireRate: number;
+  /** Peso do rasante na hora de escolher o ataque (1 = igual aos outros). */
+  swoopWeight: number;
+  /** Multiplica o aviso do rasante (menor = avisa menos). */
+  tellMult: number;
+};
+
+export const SPECIES: readonly Species[] = [
+  { id: "rubro", name: "Dragão Rubro", fireRate: 1, swoopWeight: 1, tellMult: 1 },
+  { id: "cinzento", name: "Dragão Cinzento", fireRate: 1.3, swoopWeight: 1, tellMult: 1 }, // sopro mais rápido
+  { id: "negro", name: "Dragão Negro", fireRate: 1, swoopWeight: 2, tellMult: 0.8 }, // investe mais, avisa menos
+];
+
+/** O Rubro é o primeiro; dali em diante a linhagem alterna Cinzento e Negro. */
+export function speciesOf(level: number): Species {
+  return level <= 1 ? SPECIES[0] : SPECIES[1 + ((level - 2) % 2)];
+}
+
 export type Dragon = {
   level: number; // rodada: 1 é o primeiro dragão
+  species: Species;
   hp: number;
   maxHp: number;
   enraged: boolean;
@@ -94,6 +119,7 @@ export function createDragon(level = 1): Dragon {
   for (let i = 0; i < SPINE_N; i++) spine.push(v3(T.orbitR, T.orbitH, -i * SPACING));
   return {
     level,
+    species: speciesOf(level),
     hp,
     maxHp: hp,
     enraged: false,
@@ -160,7 +186,9 @@ function startAttack(s: State): void {
   const d = s.dragon;
   // o pouso é ataque de fúria; do terceiro dragão em diante, já vem desde o começo
   const all: Attack[] = d.enraged || d.level >= 3 ? ["breath", "swoop", "slam"] : ["breath", "swoop"];
-  const options = all.filter((a) => a !== d.lastAttack);
+  // o rasante pesa mais nas espécies que investem (a mesma rolagem escolhe: o sorteio do Rubro não muda)
+  const weighted = all.flatMap((a) => (a === "swoop" ? Array<Attack>(d.species.swoopWeight).fill(a) : [a]));
+  const options = weighted.filter((a) => a !== d.lastAttack);
   const pick = options[Math.floor(roll(s) * options.length)] ?? "breath";
   d.lastAttack = pick;
   d.struck = false;
@@ -248,7 +276,7 @@ export function stepDragon(s: State, dt: number): void {
       d.fireCd -= dt;
       while (d.fireCd <= 0) {
         spitFire(s);
-        d.fireCd += (d.enraged ? 0.22 : 0.13) / haste(d);
+        d.fireCd += (d.enraged ? 0.22 : 0.13) / (haste(d) * d.species.fireRate);
       }
       if (d.t > 2.2) setMode(d, "recover");
       break;
@@ -257,7 +285,7 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, d.anchor, 6, 20, dt);
       turnFace(d, toPlayer, 8, dt);
       mouthGoal = 0.6;
-      if (d.t > (d.enraged ? 0.6 : 0.8)) {
+      if (d.t > (d.enraged ? 0.6 : 0.8) * d.species.tellMult) {
         // trava a linha do rasante, antecipando um pouco o jogador
         const aim = v3(p.pos.x + p.vel.x * 0.35, 1.5, p.pos.z + p.vel.z * 0.35);
         const dir = norm(sub(aim, d.spine[0]));

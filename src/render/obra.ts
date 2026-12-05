@@ -35,6 +35,26 @@ export const SILHOUETTE_LAYER = 2;
 /** Alfa que marca, no passe de geometria, quem é figura (gente e bicho) e quem só tem silhueta (a besta). */
 const FIGURE_ALPHA = 0.5;
 const HELD_ALPHA = 0.75;
+/** Alfa de figura hostil (inimigo em combate): o aro dela sai em cor de acento. */
+const HOSTILE_ALPHA = 0.6;
+/** Alfa que marca a água: o filtro a desenha em tom liso com traços horizontais (não em pontilhado). */
+const WATER_ALPHA = 0.25;
+/** Material de geometria de inimigo em combate e do dragão: figura com aro em acento. */
+export const HOSTILE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
+  side: THREE.DoubleSide,
+  transparent: true,
+  forceSinglePass: true,
+  opacity: HOSTILE_ALPHA,
+  blending: THREE.NoBlending,
+});
+/** Material de geometria da água (`userData.geoMaterial` do lago e do rio). */
+export const WATER_GEO_MATERIAL = new THREE.MeshNormalMaterial({
+  side: THREE.DoubleSide,
+  transparent: true,
+  forceSinglePass: true,
+  opacity: WATER_ALPHA,
+  blending: THREE.NoBlending,
+});
 /**
  * Material de geometria de gente e bicho (`userData.geoMaterial`): a normal de sempre, com a marca
  * de figura no alfa. "Transparente" sem mistura, só pra o alfa chegar ao alvo.
@@ -42,6 +62,7 @@ const HELD_ALPHA = 0.75;
 export const FIGURE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
   side: THREE.DoubleSide,
   transparent: true,
+  forceSinglePass: true, // sem isto o three desenha costas e frente em duas chamadas
   opacity: FIGURE_ALPHA,
   blending: THREE.NoBlending,
 });
@@ -147,7 +168,10 @@ uniform float calmNear; // o pontilhado some entre calmNear e calmFar (ao longe,
 uniform float calmFar;
 uniform float simpleFar; // além disto o contorno só usa traço simples
 uniform float nearFloor; // de perto, o escuro não cai abaixo disto: parede na sombra mostra grão, não breu
-uniform float halo; // 1: quem é "figura" (gente, bicho, a besta) ganha um aro de papel por fora
+// aro de papel por fora de quem é "figura": 2 = de dia (gente, bicho e a besta, dois passos de célula);
+// 1 = no escuro (só figura escura, um passo: dragão contra o céu do crepúsculo, lobo à noite); 0 = sem aro
+uniform float halo;
+uniform float day; // 0 noite .. 1 dia (a água troca de papel pra tinta)
 uniform float time;
 
 float invDepth(ivec2 p) {
@@ -165,21 +189,36 @@ float bayer4(ivec2 p) {
   return (float(b[i]) + 0.5) / 16.0;
 }
 // marca no alfa do passe de geometria: ${FIGURE_ALPHA} gente e bicho, ${HELD_ALPHA} o que só tem silhueta (a besta)
+float hash21(vec2 v) {
+  return fract(sin(dot(v, vec2(127.1, 311.7))) * 43758.5453);
+}
+bool waterAt(ivec2 q) {
+  float a = texelFetch(tNormal, q, 0).a;
+  return a > 0.15 && a < 0.35;
+}
+// (só a figura ganha aro: a besta na mão já é a maior massa da tela)
 float mark(ivec2 q) {
   float a = texelFetch(tNormal, q, 0).a;
-  return a > 0.4 && a < 0.85 ? 1.0 : 0.0;
+  return a > 0.4 && a < 0.65 ? 1.0 : 0.0;
 }
 // há uma figura a até ~1 célula daqui, e na frente deste ponto? (o aro que a destaca do fundo)
-bool haloAt(ivec2 q, float w) {
+// 0: nada; 1: aro de papel; 2: aro em acento (figura hostil, sempre, um passo de célula)
+float haloAt(ivec2 q, float w) {
+  bool dark = halo < 1.5;
+  float found = 0.0;
   for (int i = 0; i < 8; i++) {
     float a = float(i) * 0.7853982;
     vec2 d = vec2(cos(a), sin(a));
     for (int k = 1; k <= 2; k++) {
       ivec2 o = q + ivec2(d * vec2(${SUB_X}.0, ${SUB_Y}.0) * float(k));
-      if (mark(o) > 0.5 && invDepth(o) > w * 1.04) return true;
+      if (mark(o) < 0.5 || invDepth(o) <= w * 1.04) continue;
+      if (k == 1 && texelFetch(tNormal, o, 0).a > 0.55) return 2.0;
+      if (!dark) found = 1.0;
+      // no escuro: um passo só, e só se a figura mesma é escura; osso claro já se destaca sozinho
+      else if (k == 1 && dot(texelFetch(tScene, o, 0).rgb, vec3(0.299, 0.587, 0.114)) * exposure < 0.3) found = 1.0;
     }
   }
-  return false;
+  return found;
 }
 // contorno num texel do alvo grande: silhueta (profundidade) ou quina (normal)
 bool edgeAt(ivec2 q) {
@@ -234,12 +273,32 @@ void main() {
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
     line = 1.0;
   }
-  if (halo > 0.5 && mark(q) < 0.5 && haloAt(q, invDepth(q))) {
-    v = 1.0;
-    line = 0.0;
+  // água: tom liso (papel de dia, tinta de noite) e traços horizontais que correm e rareiam com a distância
+  bool water = waterAt(q);
+  if (water) {
+    v = day > 0.45 ? 1.0 : 0.0;
     accent = 0.0;
+    ivec2 cw = ivec2(p.x / ${SUB_X}, p.y / ${SUB_Y});
+    int sub = p.y - cw.y * ${SUB_Y};
+    // ondas em fiadas de 2 a 3 células que correm de lado, cada linha pro seu lado
+    float dir = (cw.y & 1) == 0 ? 1.0 : -1.0;
+    float x = float(cw.x) + floor(time * 1.3 + float(cw.y) * 0.37) * dir + hash21(vec2(float(cw.y), 7.0)) * 9.0;
+    float run = floor(x / 4.0);
+    float h = hash21(vec2(run, float(cw.y)));
+    float density = mix(0.34, 0.05, smoothstep(6.0, 120.0, dist));
+    bool gap = x - run * 4.0 > 2.5 - h * 4.0;
+    line = (h < density && !gap && (sub == 2 || sub == 3)) ? 1.0 : 0.0;
   }
-  gl_FragColor = vec4(v, accent, line, dist < simpleFar ? 1.0 : 0.0);
+  if (halo > 0.5 && held < 0.5 && mark(q) < 0.5) {
+    float ring = haloAt(q, invDepth(q));
+    if (ring > 0.5) {
+      v = 1.0;
+      line = 0.0;
+      accent = ring > 1.5 ? 1.0 : 0.0;
+    }
+  }
+  // alfa: 1 = de perto (todo glifo de traço), 0,5 = meia distância (meio-tom em xadrez), 0 = longe, céu e água
+  gl_FragColor = vec4(v, accent, line, water ? 0.0 : dist < simpleFar ? 1.0 : dist < (calmNear + calmFar) * 0.45 ? 0.5 : 0.0);
 }`;
 
 const MATCH = /* glsl */ `
@@ -261,6 +320,7 @@ void main() {
   float mean = 0.0;
   float lines = 0.0;
   float near = 0.0;
+  float midN = 0.0;
   for (int r = 0; r < ${SUB_Y}; r++) {
     // linha r do glifo (de cima) = linha ${SUB_Y - 1} - r do alvo (que cresce pra cima)
     int y = cell.y * ${SUB_Y} + ${SUB_Y - 1} - r;
@@ -271,7 +331,8 @@ void main() {
       row[k] = t.r;
       lrow[k] = t.b;
       acc += t.g;
-      near += t.a;
+      near += step(0.75, t.a);
+      midN += step(0.25, t.a);
     }
     p[r] = row;
     l[r] = lrow;
@@ -286,7 +347,9 @@ void main() {
   // de tinta, já que a marca mais pesada da rampa cobre uns 20% da célula
   int bm[16] = int[16](0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5);
   float th = (float(bm[(cell.x & 3) + ((cell.y & 3) << 2)]) + 0.5) / 16.0 - 0.5;
-  float inv = mean + th * polDither >= 0.5 && acc < 0.12 ? 1.0 : 0.0;
+  // longe e no céu não há xadrez: lá ele vira uma toalha de "+"; o tom troca de lado de uma vez
+  float pol = midN > ${SUB_X * SUB_Y}.0 * 0.5 ? polDither : 0.0;
+  float inv = mean + th * pol >= 0.5 && acc < 0.12 ? 1.0 : 0.0;
   // sem contorno na célula (ou contorno demais, um borrão de detalhe): tom pela rampa
   if (lines < 1.5 || lines > ${SUB_X * SUB_Y}.0 * flatness) {
     // densidade de marca: 0 no tom liso (preto ou branco), 1 no meio-tom
@@ -328,6 +391,7 @@ uniform vec3 ink;
 uniform vec3 paper;
 uniform vec3 accentColor;
 uniform float hurt;
+uniform vec2 hurtDir; // de que lado veio o golpe (x direita, y cima); zero = por igual
 uniform float danger;
 uniform float focus;
 uniform float fade;
@@ -355,7 +419,10 @@ void main() {
   float rim = smoothstep(0.3, 0.78, length(q * vec2(1.0, 1.25)));
   fg = mix(fg, accentColor, rim * danger * (0.55 + 0.45 * sin(time * 7.0)));
   fg = mix(fg, accentColor, rim * focus * 0.7);
-  fg = mix(fg, accentColor, hurt * (0.1 + 0.75 * rim));
+  // o dano fica nos cantos e nas bordas: no meio da tela é onde está quem bateu
+  vec2 qe = q * vec2(1.0, 1.25);
+  float side = dot(hurtDir, hurtDir) > 0.01 ? 0.25 + 0.75 * smoothstep(-0.1, 0.9, dot(normalize(qe + 1e-5), hurtDir)) : 1.0;
+  fg = mix(fg, accentColor, hurt * 0.85 * side * smoothstep(0.5, 0.86, length(qe)));
   // duas cores e mais nada: tinta com marca de papel, ou (célula clara) papel com marca de tinta
   vec3 col = cs.a > 0.5 ? mix(fg, ink, m) : mix(ink, fg, m);
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);
@@ -371,6 +438,10 @@ export type Frame = {
   day: number;
   /** Redesenha o mapa de sombra neste quadro (omitido = sim). Quem decide é o `ShadowGate`. */
   shadow?: boolean;
+  /** Há gente, bicho ou dragão à vista? `false` desliga o aro (16 leituras por amostra à toa). */
+  figures?: boolean;
+  /** De que lado veio o golpe, em radianos na tela (0 = direita, π/2 = cima); omitido = moldura por igual. */
+  hurtDir?: number;
 };
 
 type TuneKey =
@@ -414,6 +485,7 @@ export class ObraPass {
     fog: false,
     // "transparente" sem mistura: é só pra o alfa (a marca de quem só tem silhueta) chegar ao alvo
     transparent: true,
+    forceSinglePass: true,
     opacity: HELD_ALPHA,
     blending: THREE.NoBlending,
   });
@@ -470,6 +542,7 @@ export class ObraPass {
         simpleFar: { value: 8 },
         nearFloor: { value: 0 },
         halo: { value: 0 },
+        day: { value: 1 },
         time: { value: 0 },
       },
     });
@@ -503,6 +576,7 @@ export class ObraPass {
         paper: { value: new THREE.Color() },
         accentColor: { value: new THREE.Color() },
         hurt: { value: 0 },
+        hurtDir: { value: new THREE.Vector2() },
         danger: { value: 0 },
         focus: { value: 0 },
         fade: { value: 0 },
@@ -601,9 +675,13 @@ export class ObraPass {
     (pu.clip.value as THREE.Vector2).set(camera.near, camera.far);
     pu.time.value = frame.time;
     pu.nearFloor.value = this.nearFloorDay * frame.day;
-    pu.halo.value = frame.day > 0.45 ? 1 : 0;
+    pu.halo.value = frame.figures === false ? 0 : frame.day > 0.45 ? 2 : 1;
+    pu.day.value = frame.day;
     const fu = this.finalMat.uniforms;
     fu.hurt.value = frame.hurt;
+    const hd = fu.hurtDir.value as THREE.Vector2;
+    if (frame.hurtDir === undefined) hd.set(0, 0);
+    else hd.set(Math.cos(frame.hurtDir), Math.sin(frame.hurtDir));
     fu.danger.value = frame.danger;
     fu.focus.value = frame.focus;
     fu.fade.value = frame.fade;

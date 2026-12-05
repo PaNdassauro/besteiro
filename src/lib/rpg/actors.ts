@@ -15,6 +15,8 @@ import { world } from "../world/world";
 export type Zone = "mundo" | "cripta";
 export type ActorKind = "lobo" | "bandido" | "arqueiro" | "chefe" | "morto" | "guardiao";
 export type ActorState = "idle" | "wander" | "chase" | "windup" | "strike" | "recover" | "aim" | "dead";
+/** O tipo do golpe em preparo ou em curso: o golpe comum, o bote (investida curta) e o esmagão do guardião. */
+export type Blow = "golpe" | "bote" | "esmagao";
 
 export type Actor = {
   id: number;
@@ -38,6 +40,16 @@ export type Actor = {
   seed: number;
   /** Golpes já dados: a cada terceiro, o guardião esmaga o chão. */
   swings?: number;
+  /** Desistiu da caça: invulnerável e se curando até chegar em casa (o desenho pode mostrar pálido). */
+  returning: boolean;
+  /** Tipo do golpe enquanto `state` é windup ou strike (null fora disso): o desenho lê pra mostrar o aviso. */
+  blow: Blow | null;
+  /** Raio (m) da área do golpe em preparo: SLAM_R no esmagão, 0 nos outros. */
+  blowR: number;
+  /** O golpe em curso é um bote (investida). */
+  lunge: boolean;
+  /** Segundos até o bandido ou o chefe poder dar outro bote. */
+  lungeCd: number;
 };
 
 export type ActorDef = {
@@ -90,13 +102,14 @@ export type Arena = {
 };
 
 export type CombatEvent =
-  | { type: "shot"; focus: boolean }
+  | { type: "shot"; focus: boolean; /** com mira: o virote sai exato */ aimed: boolean }
   | { type: "reloaded" }
   | { type: "noAmmo" }
   | { type: "hit"; pos: V3; dmg: number; crit: boolean; kind: ActorKind; id: number; /** o virote fica no corpo e volta no saque (lasca não) */ back: boolean }
   | { type: "kill"; kind: ActorKind; pos: V3; id: number }
   | { type: "alert"; kind: ActorKind }
-  | { type: "swing"; kind: ActorKind }
+  | { type: "windup"; kind: ActorKind; blow: Blow; /** raio da área (esmagão) ou 0 */ r: number; /** duração do preparo, em s */ dur: number }
+  | { type: "swing"; kind: ActorKind; blow: Blow; r: number }
   | { type: "arrow" }
   | { type: "boltPickup"; n: number };
 
@@ -136,7 +149,23 @@ const ARROW_G = 9;
 const ARROW_TTL = 4;
 const PICKUP_R = 1.2;
 const CRIT_FRAC = 0.78; // os 22% de cima do corpo
-const SLAM_R = 5;
+/** Raio do esmagão do guardião (m). */
+export const SLAM_R = 5;
+/** Preparo do esmagão: mais longo que o do golpe comum, pra dar tempo de sair do raio. */
+export const SLAM_WINDUP = 1.6;
+/** Erro angular máximo (rad, por eixo) do tiro sem mira; com mira o virote sai exato. */
+export const HIP_SPREAD = 0.035;
+/** Quem desiste da caça se cura nesta fração da vida por segundo, voltando pra casa. */
+const RETURN_HEAL = 0.125;
+const HOME_R = 3; // "em casa": a esta distância do lar acaba a invulnerabilidade
+const RETURN_MAX_T = 45; // passou disso preso no caminho, a invulnerabilidade acaba
+/** A flecha do arqueiro adianta esta fração do movimento do alvo. */
+const ARROW_LEAD = 0.5;
+/** O bote de bandido e chefe: alcance extra além do golpe, distância andada, preparo, duração, descanso extra e espera. */
+const BOTE: Partial<Record<ActorKind, { range: number; dist: number; windup: number; t: number; recover: number; cooldown: number }>> = {
+  bandido: { range: 3.5, dist: 5, windup: 0.5, t: 0.28, recover: 0.4, cooldown: 4 },
+  chefe: { range: 4, dist: 5.5, windup: 0.6, t: 0.3, recover: 0.4, cooldown: 4.5 },
+};
 const LUNGE_DIST = 3; // o bote do lobo anda ~3 m durante o golpe
 const LUNGE_T = 0.3;
 const STRIKE_T = 0.12;
@@ -195,6 +224,11 @@ export function spawn(c: Combat, kind: ActorKind, zone: Zone, x: number, z: numb
     deadT: 0,
     seed: Math.floor(rnd(c) * 1e6),
     swings: 0,
+    returning: false,
+    blow: null,
+    blowR: 0,
+    lunge: false,
+    lungeCd: 0,
   };
   c.actors.push(a);
   return a;
@@ -313,7 +347,7 @@ const calm = (a: Actor): boolean => a.state === "idle" || a.state === "wander";
 /** Avisa o bando (mesma facção, até PACK_R de distância): ficam alertas e partem pra caça. */
 function alertMates(c: Combat, a: Actor): void {
   for (const m of c.actors) {
-    if (m === a || m.zone !== a.zone || m.state === "dead" || FACTION[m.kind] !== FACTION[a.kind]) continue;
+    if (m === a || m.zone !== a.zone || m.state === "dead" || m.returning || FACTION[m.kind] !== FACTION[a.kind]) continue;
     if (hdist(m.pos.x, m.pos.z, a.pos.x, a.pos.z) > PACK_R) continue;
     m.alerted = true;
     if (calm(m)) {
@@ -325,6 +359,7 @@ function alertMates(c: Combat, a: Actor): void {
 
 /** Reparou no besteiro (ou apanhou): caça, e avisa o bando. */
 function provoke(c: Combat, a: Actor, ev: CombatEvent[]): void {
+  if (a.returning) return; // voltando pra casa não repara em ninguém
   a.alerted = true;
   if (calm(a)) {
     a.state = "chase";
@@ -335,7 +370,7 @@ function provoke(c: Combat, a: Actor, ev: CombatEvent[]): void {
 }
 
 function damageActor(c: Combat, a: Actor, dmg: number, ev: CombatEvent[]): void {
-  if (a.state === "dead") return;
+  if (a.state === "dead" || a.returning) return;
   a.hp -= dmg;
   a.hurtT = HURT_T;
   if (a.hp <= 0) {
@@ -384,11 +419,15 @@ function stepBow(c: Combat, ctx: CombatCtx, out: Out): void {
   p.focus = 0;
   // o leque sai de um virote só (os extras são lascas): com munição contada, não pode custar o dobro
   const n = ctx.stats.bolts;
+  // sem mira o tiro sai com um erro pequeno (sorteado pela semente, um só pro disparo inteiro); com mira, exato
+  const aimed = ctx.input.aim;
+  const errYaw = aimed ? 0 : (rnd(c) * 2 - 1) * HIP_SPREAD;
+  const errPitch = aimed ? 0 : (rnd(c) * 2 - 1) * HIP_SPREAD;
   const base = (ctx.stats.boltDamage + ctx.boltBonus) * (focus ? T.focusMult : 1);
   for (let i = 0; i < n; i++) {
     // o primeiro vai reto; os extras abrem em leque, alternando os lados
     const fan = i === 0 ? 0 : Math.ceil(i / 2) * 0.035 * (i % 2 ? 1 : -1);
-    const dir = lookDir(p.yaw + fan, p.pitch);
+    const dir = lookDir(p.yaw + fan + errYaw, p.pitch + errPitch);
     c.shots.push({
       pos: add(eyePos(p), scale(dir, 0.5)),
       vel: scale(dir, T.boltSpeed),
@@ -400,7 +439,7 @@ function stepBow(c: Combat, ctx: CombatCtx, out: Out): void {
     });
   }
   out.ammoUsed += 1;
-  out.events.push({ type: "shot", focus });
+  out.events.push({ type: "shot", focus, aimed });
 }
 
 /** Primeiro ponto do passo a→b que cai em algo sólido (a árvore e a parede, até 6 m acima do chão). */
@@ -434,7 +473,7 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
     let best: number | null = null;
     let target: Actor | null = null;
     for (const a of c.actors) {
-      if (a.zone !== ctx.zone || a.state === "dead") continue;
+      if (a.zone !== ctx.zone || a.state === "dead" || a.returning) continue; // quem volta pra casa é invulnerável: o virote passa
       const def = ACTOR[a.kind];
       const reach = def.height + def.radius + 1.5 + Math.hypot(next.x - s.pos.x, next.z - s.pos.z);
       if (hdist(a.pos.x, a.pos.z, s.pos.x, s.pos.z) > reach) continue;
@@ -505,18 +544,55 @@ function walk(a: Actor, mx: number, mz: number, speed: number, ctx: CombatCtx): 
   a.stride += moved;
 }
 
+/** Desistiu da caça: volta pra casa invulnerável e se curando (ver `returnHome`). */
 function giveUp(a: Actor): void {
   a.state = "wander";
   a.t = 0;
   a.alerted = false;
   a.attack = 0;
+  a.returning = true;
+  a.lunge = false;
 }
 
-function startWindup(a: Actor): void {
+/** O tipo do golpe que o ator dá agora: o terceiro do guardião é o esmagão; o salto do lobo e a investida são botes. */
+function blowOf(a: Actor): Blow {
+  if (a.kind === "guardiao" && (a.swings ?? 0) % 3 === 2) return "esmagao";
+  return a.lunge || a.kind === "lobo" ? "bote" : "golpe";
+}
+
+/** Duração do preparo do golpe em curso. */
+function windupOf(a: Actor): number {
+  const blow = blowOf(a);
+  if (blow === "esmagao") return SLAM_WINDUP;
+  return (blow === "bote" ? BOTE[a.kind]?.windup : undefined) ?? ACTOR[a.kind].windup;
+}
+
+function startWindup(a: Actor, ev: CombatEvent[]): void {
   a.state = "windup";
   a.t = 0;
   a.attack = 0;
   a.struck = false;
+  const blow = blowOf(a);
+  a.blow = blow;
+  a.blowR = blow === "esmagao" ? SLAM_R : 0;
+  ev.push({ type: "windup", kind: a.kind, blow, r: a.blowR, dur: windupOf(a) });
+}
+
+/** Voltando pra casa: ninguém o fere, ele não repara em ninguém e se cura; em casa (ou preso), volta ao normal. */
+function returnHome(a: Actor, v: View, ctx: CombatCtx): void {
+  const dt = ctx.dt;
+  a.attack = 0;
+  a.hp = Math.min(a.maxHp, a.hp + a.maxHp * RETURN_HEAL * dt);
+  if (v.homeD <= HOME_R || a.t > RETURN_MAX_T) {
+    a.returning = false;
+    a.hp = a.maxHp;
+    a.state = "idle";
+    a.t = 0;
+    return;
+  }
+  a.state = "wander";
+  turn(a, yawTo(a.pos.x, a.pos.z, a.home.x, a.home.z), dt);
+  walk(a, -Math.sin(a.yaw), -Math.cos(a.yaw), ACTOR[a.kind].speed, ctx);
 }
 
 function looseArrow(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
@@ -525,15 +601,26 @@ function looseArrow(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): voi
   const fz = -Math.cos(a.yaw);
   const muzzle = v3(a.pos.x + fx * 0.6, a.pos.y + def.height * 0.8, a.pos.z + fz * 0.6);
   const tc = bodyCenter(ctx.player);
-  const hd = Math.max(0.5, hdist(tc.x, tc.z, muzzle.x, muzzle.z));
-  // compensa a queda da flecha pelo tempo de voo (duas voltas bastam)
+  const pv = ctx.player.vel;
   const dy0 = tc.y - muzzle.y;
-  let pitch = Math.atan2(dy0, hd);
-  for (let i = 0; i < 2; i++) {
-    const tf = hd / (ARROW_SPEED * Math.cos(pitch));
+  // o ponto de mira adianta ARROW_LEAD do que o alvo andaria no tempo de voo; a queda da flecha também é
+  // compensada (o tempo de voo, o ponto adiantado e a distância se acertam em poucas voltas)
+  let tf = Math.max(0.5, hdist(tc.x, tc.z, muzzle.x, muzzle.z)) / ARROW_SPEED;
+  let ax = tc.x;
+  let az = tc.z;
+  let pitch = 0;
+  for (let i = 0; i < 3; i++) {
+    ax = tc.x + pv.x * tf * ARROW_LEAD;
+    az = tc.z + pv.z * tf * ARROW_LEAD;
+    const hd = Math.max(0.5, hdist(ax, az, muzzle.x, muzzle.z));
+    pitch = Math.atan2(dy0, hd);
+    tf = hd / (ARROW_SPEED * Math.cos(pitch));
     pitch = Math.atan2(dy0 + 0.5 * ARROW_G * tf * tf, hd);
+    tf = hd / (ARROW_SPEED * Math.cos(pitch));
   }
-  const yaw = a.yaw + (rnd(c) - 0.5) * 0.04;
+  // a flecha sai pra onde o arqueiro olha (a mira travou no preparo), mais o desvio do adiantamento
+  const lead = wrapAngle(yawTo(muzzle.x, muzzle.z, ax, az) - yawTo(muzzle.x, muzzle.z, tc.x, tc.z));
+  const yaw = a.yaw + lead + (rnd(c) - 0.5) * 0.04;
   pitch += (rnd(c) - 0.5) * 0.03;
   c.arrows.push({ pos: muzzle, vel: scale(lookDir(yaw, pitch), ARROW_SPEED), ttl: ARROW_TTL, dmg: def.damage });
   ev.push({ type: "arrow" });
@@ -544,15 +631,17 @@ type View = { dx: number; dz: number; d: number; want: number; homeD: number; al
 /** O golpe: um só teste de acerto por ataque (`struck`). */
 function strikeStep(a: Actor, ctx: CombatCtx, v: View): void {
   const def = ACTOR[a.kind];
-  if (a.kind === "lobo" && v.d > 1) {
-    // o bote: ~3 m em LUNGE_T, parando rente ao besteiro
-    const step = Math.min((LUNGE_DIST / LUNGE_T) * ctx.dt, v.d - 1);
+  const bote = a.lunge ? BOTE[a.kind] : undefined;
+  if ((a.kind === "lobo" || bote) && v.d > 1) {
+    // o bote: anda a distância dele no tempo dele, parando rente ao besteiro
+    const [dist, dur] = bote ? [bote.dist, bote.t] : [LUNGE_DIST, LUNGE_T];
+    const step = Math.min((dist / dur) * ctx.dt, v.d - 1);
     walk(a, -Math.sin(a.yaw), -Math.cos(a.yaw), step / ctx.dt, ctx);
   }
   if (a.struck || !v.alive) return;
   const p = ctx.player;
   let hit: boolean;
-  if (a.kind === "guardiao" && (a.swings ?? 0) % 3 === 2) {
+  if (blowOf(a) === "esmagao") {
     // o esmagão: tudo até SLAM_R, a não ser quem está no ar
     hit = v.d <= SLAM_R && p.grounded;
   } else {
@@ -571,7 +660,12 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
   const p = ctx.player;
   a.t += dt;
   a.hurtT = Math.max(0, a.hurtT - dt);
+  a.lungeCd = Math.max(0, a.lungeCd - dt);
   a.speed = 0;
+  if (a.state !== "windup" && a.state !== "strike") {
+    a.blow = null;
+    a.blowR = 0;
+  }
   const dx = p.pos.x - a.pos.x;
   const dz = p.pos.z - a.pos.z;
   const d = Math.hypot(dx, dz);
@@ -583,6 +677,11 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
     homeD: hdist(a.pos.x, a.pos.z, a.home.x, a.home.z),
     alive: p.hp > 0,
   };
+
+  if (a.returning) {
+    returnHome(a, v, ctx);
+    return;
+  }
 
   switch (a.state) {
     case "idle":
@@ -643,8 +742,18 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
         }
         break;
       }
-      if (d <= def.reach && Math.abs(p.pos.y - a.pos.y) <= MAX_VERTICAL) {
-        startWindup(a);
+      const level = Math.abs(p.pos.y - a.pos.y) <= MAX_VERTICAL;
+      if (d <= def.reach && level) {
+        a.lunge = false;
+        startWindup(a, ev);
+        break;
+      }
+      // o alvo logo além do golpe: em vez de só andar, bandido e chefe preparam um bote (investida curta)
+      const bote = BOTE[a.kind];
+      if (bote && a.lungeCd <= 0 && level && d <= def.reach + bote.range && Math.abs(wrapAngle(v.want - a.yaw)) <= CONE) {
+        a.lunge = true;
+        a.lungeCd = bote.cooldown;
+        startWindup(a, ev);
         break;
       }
       let mx = ux;
@@ -663,14 +772,18 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
     }
 
     case "windup": {
-      a.attack = clamp(a.t / def.windup, 0, 1);
-      if (a.t < def.windup * 0.7) turn(a, v.want, dt); // nos últimos 30% a mira trava
-      if (a.t >= def.windup) {
+      const blow = blowOf(a);
+      const wu = windupOf(a);
+      a.blow = blow;
+      a.blowR = blow === "esmagao" ? SLAM_R : 0;
+      a.attack = clamp(a.t / wu, 0, 1);
+      if (a.t < wu * 0.7) turn(a, v.want, dt); // nos últimos 30% a mira trava
+      if (a.t >= wu) {
         a.state = "strike";
         a.t = 0;
         a.attack = 1;
         a.struck = false;
-        ev.push({ type: "swing", kind: a.kind });
+        ev.push({ type: "swing", kind: a.kind, blow, r: a.blowR });
         strikeStep(a, ctx, v);
       }
       break;
@@ -678,8 +791,11 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
 
     case "strike": {
       a.attack = 1;
+      a.blow = blowOf(a);
+      a.blowR = a.blow === "esmagao" ? SLAM_R : 0;
       strikeStep(a, ctx, v);
-      if (a.t >= (a.kind === "lobo" ? LUNGE_T : STRIKE_T)) {
+      const bote = a.lunge ? BOTE[a.kind] : undefined;
+      if (a.t >= (a.kind === "lobo" ? LUNGE_T : (bote?.t ?? STRIKE_T))) {
         a.swings = (a.swings ?? 0) + 1;
         a.state = "recover";
         a.t = 0;
@@ -700,11 +816,14 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
     }
 
     case "recover": {
-      a.attack = clamp(1 - a.t / def.recover, 0, 1);
-      if (a.t >= def.recover) {
+      // depois de um bote o descanso é maior: é a hora de punir
+      const rec = def.recover + (a.lunge ? (BOTE[a.kind]?.recover ?? 0) : 0);
+      a.attack = clamp(1 - a.t / rec, 0, 1);
+      if (a.t >= rec) {
         a.state = "chase";
         a.t = 0;
         a.attack = 0;
+        a.lunge = false;
       }
       break;
     }

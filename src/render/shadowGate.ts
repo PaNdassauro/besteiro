@@ -8,6 +8,16 @@
 export const SHADOW_MOVING_PERIOD = 0.25;
 /** Giro do sol (graus) a partir do qual o mapa é refeito. */
 export const SHADOW_SUN_DEG = 0.1;
+/**
+ * A luz do sol anda em degraus de hora (1/15 h ≈ 1° de giro): com o dia correndo a 0,375°/s, seguir o sol
+ * do céu quadro a quadro passava do limiar a cada 0,27 s e refazia o mapa ~3,7 vezes por segundo, parado.
+ * Em degraus, parado, o mapa se refaz a cada ~2,7 s.
+ */
+export const SHADOW_HOUR_STEP = 1 / 15;
+/** Hora que a LUZ usa (a do céu segue contínua). */
+export function lightHours(hours: number): number {
+  return Math.round(hours / SHADOW_HOUR_STEP) * SHADOW_HOUR_STEP;
+}
 /** Chaves de foco que diferem menos que isto são a mesma. */
 const FOCUS_EPS = 1e-3;
 const SUN_COS = Math.cos((SHADOW_SUN_DEG * Math.PI) / 180);

@@ -113,13 +113,25 @@
         left: 50%;
         transform: translate(-50%, -50%);
         font-size: 20px;
-        text-shadow: 0 0 3px var(--ink), 0 0 1px var(--ink);
-        mix-blend-mode: difference;
-        color: #fff;
+        /* papel com contorno de tinta: dentro da paleta e visível no claro e no escuro */
+        color: var(--paper);
+        text-shadow:
+          1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 1px 0 var(--ink), 0 -1px 0 var(--ink),
+          1px 1px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink),
+          0 0 3px var(--ink);
+      }
+      /* o sinal da missão em cima de quem (ou do que) ela aponta, quando está à vista */
+      #mark {
+        display: none;
+        color: var(--accent);
+        font-weight: bold;
+        text-align: center;
+        text-shadow:
+          1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 1px 0 var(--ink), 0 -1px 0 var(--ink),
+          0 0 3px var(--ink);
       }
       #cross.hit {
         color: var(--accent);
-        mix-blend-mode: normal;
       }
       /* painel: conversa, diário, bolsa, mapa, vantagens */
       #panel {
@@ -270,6 +282,7 @@
     <div id="bow" class="hud tag"></div>
     <div id="prompt" class="hud tag"></div>
     <div id="toasts" class="hud"></div>
+    <div id="mark" class="hud">!</div>
     <div id="cross" class="hud">+</div>
     <div id="banner" class="hud"></div>
     <div id="panel" class="hud"></div>

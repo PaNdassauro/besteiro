@@ -1,16 +1,20 @@
 import { describe, expect, it } from "vitest";
 import { WORLD_ENV } from "../overworld";
-import { createPlayer, eyePos, NO_INPUT, stepPlayer, type Input, type Player } from "../player";
+import { ARENA_ENV, createPlayer, eyePos, NO_INPUT, stepPlayer, WORLD_MOVE, type Env, type Input, type Player } from "../player";
 import { T } from "../tuning";
 import { baseStats, type Stats } from "../upgrades";
 import { rand, v3, type V3 } from "../vec";
 import { groundAt, waterLevel } from "../world/field";
+import { CRYPT_ENV } from "../world/crypt";
 import { place } from "../world/layout";
 import { world } from "../world/world";
 import {
   ACTOR,
   createCombat,
+  HIP_SPREAD,
   segCapsule,
+  SLAM_R,
+  SLAM_WINDUP,
   spawn,
   spawnWorld,
   stepCombat,
@@ -207,6 +211,7 @@ describe("besta fora da arena", () => {
       const r = makeRig();
       const a = put(r, "bandido", 0, -15);
       aimAt(r, v3(0, ACTOR.bandido.height * frac, -15));
+      r.input.aim = true; // com mira o virote sai exato (sem mira, ele abre num leque de erro)
       r.input.fire = true;
       tick(r, 60);
       const hits = r.events.filter((e) => e.type === "hit");
@@ -701,5 +706,400 @@ describe("spawnWorld", () => {
     expect(ms).toBeLessThan(2000);
     expect(r.events.some((e) => e.type === "alert")).toBe(true);
     expect(r.c.actors.length).toBeGreaterThan(30);
+  });
+});
+
+// --- regras novas do combate do mundo (andar de ré, mira, bote, volta pra casa, esmagão) -------
+/** Chão plano e sem borda (a borda da arena prenderia quem recua). As regras antigas de movimento: ré e recarga sem custo. */
+const OPEN_FIELD: Env = { ...ARENA_ENV, clampXZ: () => undefined };
+/** O besteiro como no mundo aberto: as regras de ré e recarga ligadas. */
+const WORLD_RULES: Env = { ...OPEN_FIELD, move: WORLD_MOVE };
+
+/** Um passo do besteiro: anda pelas regras escolhidas (com a recarga da besta) e depois o combate. */
+function stepBoth(r: Rig, env: Env): void {
+  stepPlayer(r.player, r.input, DT, env, !r.c.bow.loaded);
+  tick(r);
+}
+
+describe("andar de ré atirando e mira", () => {
+  it("de ré anda a 0,6x; de lado e de frente, inteiro; recarregando, na velocidade de mira; sem as regras (arena), nada muda", () => {
+    const speedOf = (env: Env, input: Partial<Input>, reloading = false): number => {
+      const p = createPlayer(baseStats());
+      const inp: Input = { ...NO_INPUT, ...input };
+      for (let i = 0; i < 240; i++) stepPlayer(p, inp, DT, env, reloading);
+      return Math.hypot(p.vel.x, p.vel.z);
+    };
+    expect(speedOf(WORLD_RULES, { moveZ: 1 })).toBeCloseTo(T.runSpeed, 3);
+    expect(speedOf(WORLD_RULES, { moveX: 1 })).toBeCloseTo(T.runSpeed, 3);
+    expect(speedOf(WORLD_RULES, { moveZ: -1 })).toBeCloseTo(T.runSpeed * 0.6, 3);
+    const diag = speedOf(WORLD_RULES, { moveZ: -1, moveX: 1 });
+    expect(diag).toBeGreaterThan(T.runSpeed * 0.6);
+    expect(diag).toBeLessThan(T.runSpeed);
+    expect(speedOf(WORLD_RULES, { moveZ: 1 }, true)).toBeCloseTo(T.aimSpeed, 3);
+    expect(speedOf(WORLD_RULES, { moveZ: -1 }, true)).toBeCloseTo(T.aimSpeed * 0.6, 3);
+    // a arena e o duelo seguem como eram
+    expect(speedOf(ARENA_ENV, { moveZ: -1 })).toBeCloseTo(T.runSpeed, 3);
+    expect(speedOf(ARENA_ENV, { moveZ: 1 }, true)).toBeCloseTo(T.runSpeed, 3);
+  });
+
+  it("o mundo e a cripta carregam as regras de ré e recarga", () => {
+    expect(WORLD_ENV.move).toEqual(WORLD_MOVE);
+    expect(CRYPT_ENV.move).toEqual(WORLD_MOVE);
+  });
+
+  it("tiro sem mira sai com erro angular pequeno e determinístico pela semente; mirado sai exato", () => {
+    const fire = (seed: number, aim: boolean): { yaw: number; pitch: number } => {
+      const r = makeRig(seed);
+      r.input.aim = aim;
+      r.input.fire = true;
+      tick(r);
+      const v = r.c.shots[0].vel;
+      return { yaw: Math.atan2(-v.x, -v.z), pitch: Math.atan2(v.y, Math.hypot(v.x, v.z)) };
+    };
+    const errs: number[] = [];
+    for (let seed = 1; seed <= 30; seed++) {
+      const hip = fire(seed, false);
+      const aimed = fire(seed, true);
+      // (o virote já caiu um passo de gravidade quando o teste o lê: ~6e-4 rad no pitch)
+      expect(aimed.yaw).toBeCloseTo(0, 9);
+      expect(Math.abs(aimed.pitch)).toBeLessThan(1e-3);
+      expect(Math.abs(hip.yaw)).toBeLessThanOrEqual(HIP_SPREAD + 1e-9);
+      expect(Math.abs(hip.pitch)).toBeLessThanOrEqual(HIP_SPREAD + 1.1e-3);
+      errs.push(Math.hypot(hip.yaw, hip.pitch));
+      // a mesma semente dá o mesmo erro
+      expect(fire(seed, false)).toEqual(hip);
+    }
+    expect(Math.max(...errs)).toBeGreaterThan(HIP_SPREAD * 0.5); // o erro existe...
+    expect(HIP_SPREAD).toBeLessThan(0.05); // ...e é pequeno (menos de 3 graus)
+    // e varia de semente pra semente
+    expect(new Set(errs.map((e) => e.toFixed(6))).size).toBeGreaterThan(20);
+  });
+
+  it("parado mirando acerta mais que correndo sem mirar", () => {
+    /** Tiros num bandido a 25 m que não sai do lugar nem morre; devolve quantos acertam em 12 sementes. */
+    const hitsWith = (aim: boolean, run: boolean): number => {
+      let hits = 0;
+      for (let seed = 1; seed <= 12; seed++) {
+        const r = makeRig(seed);
+        const t = put(r, "bandido", 0, -25);
+        t.hp = t.maxHp = 1e9;
+        r.ammo = 1e9;
+        for (let i = 0; i < 30 * 120; i++) {
+          // o alvo fica plantado e calmo: só mede a pontaria
+          t.pos = v3(0, 0, -25);
+          t.state = "idle";
+          t.alerted = false;
+          r.player.pos = v3(r.player.pos.x, 0, 0);
+          aimAt(r, v3(0, t.pos.y + ACTOR.bandido.height * 0.5, -25));
+          r.input.aim = aim;
+          r.input.fire = true;
+          r.input.moveX = run ? 1 : 0;
+          r.player.pos.x = 0; // corre no lugar (a mira parte do mesmo ponto)
+          stepBoth(r, WORLD_RULES);
+        }
+        hits += r.events.filter((e) => e.type === "hit").length;
+      }
+      return hits;
+    };
+    const standingAimed = hitsWith(true, false);
+    const runningHip = hitsWith(false, true);
+    expect(standingAimed).toBeGreaterThan(runningHip);
+    // mirado e parado acerta (quase) tudo; a 25 m o erro de 2 graus perde uma boa parte
+    const shots = 12 * Math.floor(30 / 0.75);
+    expect(standingAimed / shots).toBeGreaterThan(0.95);
+    expect(runningHip / shots).toBeLessThan(0.75);
+  });
+
+  /**
+   * O bot só recua e atira, de frente pro alvo alertado a `start` m, até `secs` s. Devolve, por semente,
+   * se o alvo caiu e se o besteiro apanhou.
+   */
+  const kite = (kind: "bandido" | "chefe", env: Env, start: number, secs = 60): { dead: boolean; hurt: boolean }[] =>
+    [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => {
+      const r = makeRig(seed);
+      r.realHurt = true;
+      const b = put(r, kind, 0, 0);
+      b.alerted = true;
+      b.state = "chase";
+      r.player.pos = v3(0, 0, -start);
+      for (let i = 0; i < secs * 120 && stateOf(b) !== "dead" && r.hurts.length === 0; i++) {
+        aimAt(r, v3(b.pos.x, b.pos.y + ACTOR[kind].height * 0.5, b.pos.z));
+        r.input.moveZ = -1; // de ré
+        r.input.fire = true;
+        stepBoth(r, env);
+      }
+      return { dead: stateOf(b) === "dead", hurt: r.hurts.length > 0 };
+    });
+  const cleanWins = (kind: "bandido" | "chefe", env: Env, start: number): number =>
+    kite(kind, env, start).filter((k) => k.dead && !k.hurt).length;
+
+  it("andar de ré atirando não vence o bandido sem levar dano (em várias sementes), e sem as regras de ré e recarga venceria", () => {
+    for (const start of [5, 8, 11]) {
+      expect(cleanWins("bandido", WORLD_RULES, start)).toBe(0);
+      // a mesma conduta com as regras antigas de movimento vence sempre: o teste mede a regra
+      expect(cleanWins("bandido", OPEN_FIELD, start)).toBe(8);
+    }
+  });
+
+  it("o alcance da besta continua valendo: um bandido sozinho, visto de longe, ainda cai sem um arranhão", () => {
+    expect(cleanWins("bandido", WORLD_RULES, 16)).toBeGreaterThan(0);
+  });
+
+  it("e não vence o chefe dos bandidos, nem de longe: em todas as sementes ele alcança e fere", () => {
+    for (const start of [10, 20, 30]) {
+      const runs = kite("chefe", WORLD_RULES, start);
+      expect(runs.every((k) => k.hurt && !k.dead)).toBe(true);
+    }
+    // com as regras antigas o chefe nunca encostava: 20 s de recuo sem um arranhão
+    expect(kite("chefe", OPEN_FIELD, 20, 20).every((k) => !k.hurt)).toBe(true);
+  });
+});
+
+describe("bote de bandido e chefe", () => {
+  it.each(["bandido", "chefe"] as const)("%s: com o alvo logo além do golpe, prepara um bote legível (≥ 0,4 s), avança e acerta quem ficou parado", (kind) => {
+    const r = makeRig();
+    const a = put(r, kind, 0, 0);
+    a.alerted = true;
+    a.state = "chase";
+    const reach = ACTOR[kind].reach;
+    r.player.pos = v3(0, 0, -(reach + 2));
+    tick(r, 2);
+    expect(a.state).toBe("windup");
+    expect(a.blow).toBe("bote");
+    expect(a.lunge).toBe(true);
+    const w = r.events.find((e) => e.type === "windup");
+    if (!w || w.type !== "windup") throw new Error("sem evento de preparo");
+    expect(w.blow).toBe("bote");
+    expect(w.dur).toBeGreaterThanOrEqual(0.4);
+    // o preparo se lê: a pose sobe de 0 a 1
+    const attacks: number[] = [];
+    let guard = 0;
+    while (stateOf(a) === "windup" && guard++ < 600) {
+      tick(r);
+      attacks.push(a.attack);
+    }
+    expect(attacks[Math.floor(attacks.length / 2)]).toBeGreaterThan(0.3);
+    expect(attacks[Math.floor(attacks.length / 2)]).toBeLessThan(0.8);
+    const z0 = a.pos.z;
+    expect(a.state).toBe("strike");
+    const swing = r.events.find((e) => e.type === "swing");
+    if (!swing || swing.type !== "swing") throw new Error("sem golpe");
+    expect(swing.blow).toBe("bote");
+    guard = 0;
+    while (stateOf(a) !== "recover" && guard++ < 600) tick(r);
+    expect(z0 - a.pos.z).toBeGreaterThan(1.5); // avançou na investida
+    expect(r.hurts).toEqual([ACTOR[kind].damage]);
+    expect(a.lungeCd).toBeGreaterThan(0);
+  });
+
+  it("quem se afasta durante o preparo do bote não é pego, e o bote não sai de longe nem é repetido antes da espera", () => {
+    const r = makeRig();
+    const a = put(r, "bandido", 0, 0);
+    a.alerted = true;
+    a.state = "chase";
+    r.player.pos = v3(0, 0, -4);
+    let guard = 0;
+    while (stateOf(a) !== "windup" && guard++ < 600) tick(r);
+    expect(a.blow).toBe("bote");
+    r.player.pos = v3(0, 0, -12); // longe demais pra uma investida de 5 m
+    guard = 0;
+    while (stateOf(a) !== "recover" && guard++ < 600) tick(r);
+    expect(r.hurts).toHaveLength(0);
+    // de longe (além do alcance do bote) ele só caminha
+    const far = makeRig();
+    const b = put(far, "bandido", 0, 0);
+    b.alerted = true;
+    b.state = "chase";
+    far.player.pos = v3(0, 0, -9);
+    tick(far, 30);
+    expect(b.state).toBe("chase");
+    expect(b.blow).toBeNull();
+    // e só dá outro bote depois da espera
+    const cd = makeRig();
+    const c = put(cd, "bandido", 0, 0);
+    c.alerted = true;
+    c.state = "chase";
+    cd.player.pos = v3(0, 0, -4);
+    tick(cd, 12 * 120);
+    const botes = cd.events.filter((e) => e.type === "windup" && e.blow === "bote").length;
+    expect(botes).toBeGreaterThanOrEqual(1);
+    expect(botes).toBeLessThanOrEqual(3); // 12 s com uma espera de 4 s e um golpe comum entre eles
+  });
+});
+
+describe("esmagão do guardião", () => {
+  const slamAt = (distance: number, leaveAt: number | null): { hurts: number; windupS: number } => {
+    const r = makeRig();
+    r.player.pos = v3(0, 0, -distance);
+    const g = put(r, "guardiao", 0, 0, 0);
+    g.alerted = true;
+    g.swings = 2; // o próximo é o esmagão
+    g.state = "windup";
+    let t = 0;
+    let swungAt = -1;
+    for (let i = 0; i < 6 * 120 && stateOf(g) !== "recover"; i++) {
+      if (leaveAt !== null && i === Math.round(leaveAt * 120)) r.player.pos = v3(0, 0, -(SLAM_R + 3));
+      tick(r);
+      t = (i + 1) / 120;
+      if (swungAt < 0 && count(r, "swing") > 0) swungAt = t;
+    }
+    return { hurts: r.hurts.length, windupS: swungAt };
+  };
+
+  it("o esmagão tem preparo próprio de 1,6 s (o golpe comum, 1,0 s), e o estado diz o tipo e o raio", () => {
+    expect(SLAM_WINDUP).toBe(1.6);
+    expect(SLAM_WINDUP).toBeGreaterThan(ACTOR.guardiao.windup);
+    const r = makeRig();
+    r.player.pos = v3(0, 0, -3);
+    const g = put(r, "guardiao", 0, 0, 0);
+    g.alerted = true;
+    g.state = "chase";
+    g.swings = 2;
+    tick(r, 2);
+    expect(g.state).toBe("windup");
+    expect(g.blow).toBe("esmagao");
+    expect(g.blowR).toBe(SLAM_R);
+    const w = r.events.find((e) => e.type === "windup");
+    expect(w).toMatchObject({ type: "windup", kind: "guardiao", blow: "esmagao", r: SLAM_R, dur: 1.6 });
+    let guard = 0;
+    while (stateOf(g) === "windup" && guard++ < 1000) tick(r);
+    expect(r.events.find((e) => e.type === "swing")).toMatchObject({ type: "swing", blow: "esmagao", r: SLAM_R });
+    expect(g.blow).toBe("esmagao"); // ainda no golpe
+    // o golpe comum: 1,0 s e raio 0
+    const q = makeRig();
+    q.player.pos = v3(0, 0, -2.5);
+    const h = put(q, "guardiao", 0, 0, 0);
+    h.alerted = true;
+    h.state = "chase";
+    h.swings = 0;
+    tick(q, 2);
+    expect(h.blow).toBe("golpe");
+    expect(h.blowR).toBe(0);
+    expect(q.events.find((e) => e.type === "windup")).toMatchObject({ blow: "golpe", r: 0, dur: ACTOR.guardiao.windup });
+    // fora do golpe não há aviso
+    tick(q, 3 * 120);
+    expect(q.c.actors[0].state === "windup" || q.c.actors[0].state === "strike" || q.c.actors[0].blow === null).toBe(true);
+  });
+
+  it("a 4 m: quem sai do raio durante o preparo de 1,6 s não leva dano; quem fica leva", () => {
+    const stay = slamAt(4, null);
+    expect(stay.hurts).toBe(1);
+    expect(stay.windupS).toBeGreaterThan(1.55);
+    expect(stay.windupS).toBeLessThan(1.7);
+    expect(slamAt(4, 1.0).hurts).toBe(0); // saiu aos 1,0 s (dá tempo: o golpe comum não daria)
+    expect(slamAt(4, 1.4).hurts).toBe(0);
+  });
+});
+
+describe("flecha do arqueiro adianta o movimento do alvo", () => {
+  /** Dispara uma flecha com o alvo parado a 20 m e então correndo a `vx` m/s; devolve o x em que ela cruza o alvo. */
+  const crossX = (vx: number): number => {
+    const r = makeRig(9);
+    const a = put(r, "arqueiro", 0, 0, 0);
+    a.alerted = true;
+    a.state = "aim"; // já mirando
+    r.player.pos = v3(0, 0, -20);
+    // a mira trava parada no alvo; só no último instante ele sai correndo
+    while (a.t < ACTOR.arqueiro.windup - 3 * DT) tick(r);
+    r.player.vel = v3(vx, 0, 0);
+    let guard = 0;
+    while (r.c.arrows.length === 0 && guard++ < 20) tick(r);
+    const ar = r.c.arrows[0];
+    if (!ar) throw new Error("sem flecha");
+    const dz = ar.pos.z - -20;
+    return ar.pos.x + ar.vel.x * (dz / Math.abs(ar.vel.z));
+  };
+
+  it("parado, a flecha vai no corpo; correndo de lado, vai à frente (meio caminho do que ele andaria)", () => {
+    expect(Math.abs(crossX(0))).toBeLessThan(0.3);
+    const run = 6;
+    const lead = crossX(run);
+    // 0,5 × 6 m/s × ~0,5 s de voo ≈ 1,5 m, do lado pra onde ele corre
+    expect(lead).toBeGreaterThan(1.1);
+    expect(lead).toBeLessThan(2.0);
+    expect(crossX(-run)).toBeLessThan(-1.1);
+  });
+});
+
+describe("quem desiste da caça fica invulnerável e se cura até chegar em casa", () => {
+  /** Um bandido ferido (hp 20) já além da coleira, em fuga pra casa. */
+  const leashed = (): { r: Rig; a: Actor } => {
+    const r = makeRig();
+    const a = put(r, "bandido", 0, 0, 0);
+    a.state = "chase";
+    a.alerted = true;
+    a.pos.z = -75; // passou da coleira (70 m do lar)
+    a.hp = 20;
+    r.player.pos = v3(0, 0, -100);
+    return { r, a };
+  };
+
+  it("ao desistir, vira 'returning': o virote passa, o dano some, e a vida sobe até a cheia em casa", () => {
+    const { r, a } = leashed();
+    tick(r, 2);
+    expect(a.returning).toBe(true);
+    expect(a.state).toBe("wander");
+    const hp0 = a.hp;
+    // um virote bem no peito não faz nada (e não vira evento de acerto)
+    bolt(r, a.pos.x, ACTOR.bandido.height * 0.5, a.pos.z + 3, 12);
+    tick(r, 20);
+    expect(count(r, "hit")).toBe(0);
+    expect(a.hp).toBeGreaterThanOrEqual(hp0);
+    expect(a.state).not.toBe("dead");
+    // enquanto volta, só sobe
+    let last = a.hp;
+    for (let i = 0; i < 200; i++) {
+      tick(r, 12);
+      expect(a.hp).toBeGreaterThanOrEqual(last);
+      last = a.hp;
+      if (!a.returning) break;
+    }
+    // em casa: vida cheia e pode ser ferido de novo
+    tick(r, 60 * 120);
+    expect(a.returning).toBe(false);
+    expect(a.hp).toBe(a.maxHp);
+    expect(Math.hypot(a.pos.x - a.home.x, a.pos.z - a.home.z)).toBeLessThan(13);
+    r.player.pos = v3(a.pos.x, 0, a.pos.z - 10);
+    bolt(r, a.pos.x, ACTOR.bandido.height * 0.5, a.pos.z + 3, 12);
+    tick(r, 20);
+    expect(a.hp).toBe(a.maxHp - 12);
+  });
+
+  it("quem volta pra casa ignora o besteiro e não é arrastado pelo alerta do bando", () => {
+    const { r, a } = leashed();
+    const mate = put(r, "bandido", 0, -76, 0);
+    tick(r, 2);
+    expect(a.returning).toBe(true);
+    // o companheiro apanha: o alerta não acorda quem está voltando
+    mate.hp = 60;
+    bolt(r, mate.pos.x, 0.9, mate.pos.z + 3, 1);
+    tick(r, 30);
+    expect(mate.alerted).toBe(true);
+    expect(a.state).toBe("wander");
+    expect(a.returning).toBe(true);
+    // e passando bem perto do besteiro ele não vira a caçar
+    r.player.pos = v3(a.pos.x, 0, a.pos.z - 4);
+    tick(r, 60);
+    expect(a.state).toBe("wander");
+  });
+
+  it("atirar de além da coleira num bandido que vai e volta não o mata: ele cura de graça enquanto o besteiro gasta virote", () => {
+    const r = makeRig(4);
+    const a = put(r, "bandido", 0, 0, 0);
+    a.state = "chase";
+    a.alerted = true;
+    a.pos.z = -68;
+    a.hp = 30;
+    r.player.pos = v3(0, 0, -95);
+    r.ammo = 200;
+    for (let i = 0; i < 90 * 120; i++) {
+      aimAt(r, v3(a.pos.x, a.pos.y + 0.9, a.pos.z));
+      r.input.aim = true;
+      r.input.fire = true;
+      tick(r);
+      if (stateOf(a) === "dead") break;
+    }
+    expect(a.state).not.toBe("dead");
+    expect(a.returning || a.hp > 30).toBe(true);
   });
 });
