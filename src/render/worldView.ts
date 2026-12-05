@@ -15,7 +15,7 @@ import { world } from "../lib/world/world";
 import { ActorModel, REST, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
 import { DuelLayer } from "./duelLayer";
-import { FIGURE_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
+import { FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
 import { newShadowInput, ShadowGate } from "./shadowGate";
 import { buildCrypt } from "./world/cryptMesh";
 import { PropField } from "./world/propField";
@@ -138,8 +138,13 @@ export class WorldView {
     // o relevo recebe sombra mas não projeta: são 346 mil triângulos a menos no mapa de sombra
     this.terrain = new TerrainLod(new THREE.MeshLambertMaterial({ vertexColors: true, map: detail }));
     const ground = this.terrain.group;
+    // o relevo tem classe própria no passe de geometria: é ele que leva hachura na sombra
+    ground.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.userData.geoMaterial = GROUND_GEO_MATERIAL;
+    });
     const far = new THREE.Mesh(buildFarTerrain(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
     far.receiveShadow = false;
+    far.userData.geoMaterial = GROUND_GEO_MATERIAL;
     this.props = new PropField(w);
     const sites = buildSites(w.sites);
     for (const o of sites.children) if (o.name === RUNE_GLOW) this.runes.push(o);

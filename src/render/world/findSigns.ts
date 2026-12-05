@@ -44,13 +44,37 @@ export function promisesSmoke(f: Find): boolean {
 
 /** Rumo do vento no plano (rad, atan2(z, x)): a fumaça e as bandeiras vão pra lá. */
 const WIND_YAW = 0.6;
-const PUFFS = 7;
+export const PUFFS = 9;
+/** Tom da fumaça (linear, sem luz). */
+export const SMOKE_GREY = 0.35;
 const PUFF_TRIS = 20; // icosaedro sem subdivisão
 const SMOKE_RISE = 18; // de ~3,9 m (boca da chaminé) a ~22 m: passa da copa (pinheiros de 8–11 m) mesmo de trás de uma fileira
-const SMOKE_R0 = 1.1;
-const SMOKE_R1 = 3.8;
-const SMOKE_DRIFT = 12;
-const SMOKE_RATE = 0.075; // voltas por segundo: um tufo leva ~13 s pra subir
+const SMOKE_R0 = 0.8;
+const SMOKE_R1 = 3.2;
+const SMOKE_DRIFT = 18;
+const SMOKE_RATE = 0.06; // voltas por segundo: um tufo leva ~17 s pra subir
+// a fumaça não recebe luz: com luz, cada tufo tem topo claro e barriga escura, e a coluna vira um poste listrado.
+// o tom é o terceiro da regra (a marca leve): em tinta ela se confunde com a copa, em papel some no céu.
+// vale de dia e de noite, porque cai no meio das duas curvas (× a exposição do filtro, 1,8)
+const SMOKE_TONE = SMOKE_GREY;
+// a lona também não: debaixo da mata a luz não chega e o claro saía tinta. de noite escurece junto com o resto
+const PALE_NIGHT = 0.22;
+
+/** Altura de um tufo na fração `u` da vida (0 na boca da chaminé, 1 no fim): sobe depressa e vai parando. */
+export function plumeRise(u: number): number {
+  return SMOKE_RISE * (1 - (1 - u) * (1 - u));
+}
+
+/** Quanto o vento já levou o tufo: quase nada na saída, muito lá em cima (a pluma deita). */
+export function plumeDrift(u: number): number {
+  return SMOKE_DRIFT * Math.pow(u, 1.6);
+}
+
+/** Raio do tufo: fino na boca, gordo a ~60% do caminho, e desfia em tufos soltos no fim. */
+export function plumeRadius(u: number): number {
+  const body = SMOKE_R0 + (SMOKE_R1 - SMOKE_R0) * Math.sin(Math.PI * Math.pow(u, 1.3));
+  return body * Math.min(1, u * 9) * Math.min(1, (1 - u) * 6);
+}
 const FLAG_SEG = 5;
 const FLAG_RANGE = 280; // além disso (névoa) a bandeira nem se mexe
 const SPARK_RANGE = 15;
@@ -103,6 +127,8 @@ function jit(a: number, b: number): number {
 class Acc {
   readonly solid = new Builder();
   readonly accent = new Builder();
+  /** pano claro que não recebe luz (lona): sai papel de dia mesmo na sombra da mata */
+  readonly pale = new Builder();
   readonly flags: FlagSpec[] = [];
   readonly smoke: V3[] = [];
   readonly lanterns: V3[] = [];
@@ -227,7 +253,7 @@ const BUILDERS: Record<FindKind, SignBuilder> = {
         const b = hoops[h + 1][k];
         const a2 = hoops[h][k + 1];
         const b2 = hoops[h + 1][k + 1];
-        acc.solid.quad2(a, b, b2, a2, CANVAS_PALE);
+        acc.pale.quad2(a, b, b2, a2, CANVAS_PALE);
       }
     }
     const top = pole(acc, fr.x(1.6, 3), fr.z(1.6, 3), 9, 1.4, 0.3, 0.36, WOOD);
@@ -325,7 +351,7 @@ const BUILDERS: Record<FindKind, SignBuilder> = {
       const s = Math.sin(hut.rot);
       const base: V3 = [hut.x + lx * c + lz * s, hut.y + hut.h + 0.1, hut.z - lx * s + lz * c];
       acc.smoke.push(base);
-      acc.extraTop = Math.max(acc.extraTop, base[1] + SMOKE_RISE + SMOKE_R1 * 0.6);
+      acc.extraTop = Math.max(acc.extraTop, base[1] + SMOKE_RISE);
     } else {
       const x = fr.x(0.5, 4.8);
       const z = fr.z(0.5, 4.8);
@@ -354,14 +380,16 @@ export class FindSigns {
   private lanterns: V3[] = [];
   private sparks: { id: number; at: V3 }[] = [];
   private dummy = new THREE.Object3D();
+  private smokeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(SMOKE_TONE, SMOKE_TONE, SMOKE_TONE), fog: false });
+  private paleMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
   constructor(finds: readonly Find[], sites: readonly Site[]) {
     const acc = new Acc();
     const sparkOf: { id: number; at: V3 }[] = [];
     for (const f of finds) {
-      const trisBefore = acc.solid.triCount + acc.accent.triCount;
-      const solidStart = acc.solid.pos.length;
-      const accentStart = acc.accent.pos.length;
+      const fixed = [acc.solid, acc.accent, acc.pale];
+      const trisBefore = fixed.reduce((n, b) => n + b.triCount, 0);
+      const starts = fixed.map((b) => b.pos.length);
       const flags0 = acc.flags.length;
       const smoke0 = acc.smoke.length;
       const lanterns0 = acc.lanterns.length;
@@ -369,10 +397,9 @@ export class FindSigns {
       const gy = groundAt(f.x, f.z);
       BUILDERS[f.kind]({ acc, fr: new Frame(f), sites });
       let top = acc.extraTop;
-      for (const b of [acc.solid, acc.accent]) {
-        const start = b === acc.solid ? solidStart : accentStart;
-        for (let i = start + 1; i < b.pos.length; i += 3) top = Math.max(top, b.pos[i]);
-      }
+      fixed.forEach((b, n) => {
+        for (let i = starts[n] + 1; i < b.pos.length; i += 3) top = Math.max(top, b.pos[i]);
+      });
       const chest = sites.find((s) => s.find === f.id && s.kind === "chest");
       if (chest) sparkOf.push({ id: f.id, at: [chest.x, chest.y + 1.25, chest.z] });
       const nFlags = acc.flags.length - flags0;
@@ -382,7 +409,7 @@ export class FindSigns {
         id: f.id,
         kind: f.kind,
         top: top - gy,
-        tris: acc.solid.triCount + acc.accent.triCount - trisBefore + nFlags * FLAG_SEG * 4 + nSmoke * PUFFS * PUFF_TRIS + (nLant + (chest ? 1 : 0)) * BEAD_TRIS,
+        tris: fixed.reduce((n, b) => n + b.triCount, 0) - trisBefore + nFlags * FLAG_SEG * 4 + nSmoke * PUFFS * PUFF_TRIS + (nLant + (chest ? 1 : 0)) * BEAD_TRIS,
         smoke: nSmoke > 0,
         flags: nFlags,
       });
@@ -399,6 +426,14 @@ export class FindSigns {
     solid.receiveShadow = true;
     solid.name = "signs:solid";
     this.group.add(solid);
+
+    // pano claro (lona da carroça): sem luz, o tom anda com o dia
+    if (acc.pale.triCount > 0) {
+      const m = new THREE.Mesh(acc.pale.build(), this.paleMat);
+      m.castShadow = true;
+      m.name = "signs:pale";
+      this.group.add(m);
+    }
 
     // acento fixo (sulco do menir): só posição, sem luz
     if (acc.accent.triCount > 0) {
@@ -421,7 +456,7 @@ export class FindSigns {
     if (this.smokeAt.length > 0) {
       const mesh = new THREE.InstancedMesh(
         new THREE.IcosahedronGeometry(1, 0),
-        new THREE.MeshLambertMaterial({ color: 0xb8b8b8 }),
+        this.smokeMat,
         this.smokeAt.length * PUFFS,
       );
       mesh.frustumCulled = false;
@@ -492,6 +527,7 @@ export class FindSigns {
   /** Por quadro: balança as bandeiras, sobe a fumaça, cresce as lanternas de noite e acende o baú que falta abrir. Sem alocar. */
   update(clock: number, cam: { x: number; y: number; z: number }, day: number, found: readonly number[]): void {
     this.updateFlags(clock, cam.x, cam.z);
+    this.paleMat.color.setScalar(PALE_NIGHT + (1 - PALE_NIGHT) * day);
     this.updateSmoke(clock);
     this.updateBeads(clock, cam, day, found);
   }
@@ -556,13 +592,13 @@ export class FindSigns {
       const [bx, by, bz] = this.smokeAt[s];
       for (let k = 0; k < PUFFS; k++) {
         const u = (t * SMOKE_RATE + k / PUFFS + s * 0.37) % 1;
-        // nasce pequeno na boca da chaminé e some pequeno lá em cima
-        const fade = Math.min(1, u * 7) * Math.min(1, (1 - u) * 8);
-        const r = (SMOKE_R0 + (SMOKE_R1 - SMOKE_R0) * u) * (0.35 + 0.65 * fade);
+        const r = plumeRadius(u);
+        const drift = plumeDrift(u);
         const sway = Math.sin(t * 0.8 + k * 1.9 + s) * 0.7 * u;
-        d.position.set(bx + wx * u * SMOKE_DRIFT - wz * sway, by + u * SMOKE_RISE, bz + wz * u * SMOKE_DRIFT + wx * sway);
-        d.rotation.set(0, k * 1.3 + t * 0.1, 0);
-        d.scale.set(r, r * 0.55, r);
+        d.position.set(bx + wx * drift - wz * sway, by + plumeRise(u), bz + wz * drift + wx * sway);
+        // cada tufo de um jeito: o icosaedro igual e alinhado é o que fazia a coluna parecer torneada
+        d.rotation.set(k * 2.3 + s, k * 1.3 + t * 0.1, k * 0.9);
+        d.scale.set(r, r * 0.8, r);
         d.updateMatrix();
         mesh.setMatrixAt(n++, d.matrix);
       }

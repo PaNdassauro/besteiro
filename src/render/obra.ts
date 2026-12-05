@@ -34,22 +34,25 @@ export const NO_OUTLINE_LAYER = 1;
 export const SILHOUETTE_LAYER = 2;
 /** Alfa que marca, no passe de geometria, quem é figura (gente e bicho) e quem só tem silhueta (a besta). */
 const FIGURE_ALPHA = 0.5;
-const HELD_ALPHA = 0.75;
+const HELD_ALPHA = 0.7;
+/** Alfa que marca o chão (o relevo): encosta em sombra ganha hachura em vez de virar breu. */
+const GROUND_ALPHA = 0.85;
 /** Alfa de figura hostil (inimigo em combate): o aro dela sai em cor de acento. */
 const HOSTILE_ALPHA = 0.6;
 /** Alfa que marca a água: o filtro a desenha em tom liso com traços horizontais (não em pontilhado). */
 const WATER_ALPHA = 0.25;
 /**
  * Cortes entre as classes do alfa do passe de geometria, no meio de cada par vizinho (0 < água < figura <
- * hostil < besta < 1 = geometria comum). O GLSL usa estes números: mudar uma marca muda o corte junto.
+ * hostil < besta < chão < 1 = geometria comum). O GLSL usa estes números: mudar uma marca muda o corte junto.
  */
-export const GEO_ALPHA = { water: WATER_ALPHA, figure: FIGURE_ALPHA, hostile: HOSTILE_ALPHA, held: HELD_ALPHA } as const;
+export const GEO_ALPHA = { water: WATER_ALPHA, figure: FIGURE_ALPHA, hostile: HOSTILE_ALPHA, held: HELD_ALPHA, ground: GROUND_ALPHA } as const;
 export const GEO_CUTS = {
   waterLo: WATER_ALPHA / 2,
   waterHi: (WATER_ALPHA + FIGURE_ALPHA) / 2,
   hostileLo: (FIGURE_ALPHA + HOSTILE_ALPHA) / 2,
   figureHi: (HOSTILE_ALPHA + HELD_ALPHA) / 2,
-  heldHi: (HELD_ALPHA + 1) / 2,
+  heldHi: (HELD_ALPHA + GROUND_ALPHA) / 2,
+  groundHi: (GROUND_ALPHA + 1) / 2,
 } as const;
 const cut = (v: number): string => v.toFixed(4);
 
@@ -66,6 +69,35 @@ export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
 export function toneAt(night: number, day: number, k: number): number {
   return night + (day - night) * Math.min(1, Math.max(0, k));
 }
+/**
+ * A hachura, por escrito. Encosta em sombra de dia caía inteira na tinta lisa: meia tela preta, sem forma.
+ * Agora o chão em tinta ganha **curvas de nível** em papel: um traço onde a altura do mundo cruza um múltiplo
+ * do passo. O passo dobra a cada dobra de distância (a densidade na tela fica a mesma, e a curva de longe
+ * continua na de perto); a curva é presa ao mundo, então não nada quando a câmera vira. Chão plano quase não
+ * cruza curva e fica liso; só o relevo leva (árvore, pedra e casa seguem massa de tinta, e se soltam da encosta).
+ */
+export const HATCH = {
+  /** altura entre curvas, por metro de distância (antes de arredondar pra potência de 2) */
+  step: 0.11,
+  /** fração de cada curva que é traço (o resto é falha): encosta suave fica mais falhada */
+  duty: 0.75,
+  /** além disto a encosta volta a ser massa lisa; a serra do outro lado do vale ainda leva (a 300–500 m ela enche a tela) */
+  far: 900,
+  /** componente "pra cima" da normal acima da qual o chão é plano demais pra hachura */
+  flat: 0.97,
+} as const;
+/** O passo entre curvas de nível a uma distância: potência de 2, pra curva de longe cair em cima da de perto. */
+export function contourStep(dist: number, step: number = HATCH.step): number {
+  return 2 ** Math.floor(Math.log2(Math.max(dist * step, 0.125)));
+}
+/** Material de geometria do relevo (`userData.geoMaterial` dos ladrilhos do chão). */
+export const GROUND_GEO_MATERIAL = new THREE.MeshNormalMaterial({
+  side: THREE.FrontSide,
+  transparent: true,
+  forceSinglePass: true,
+  opacity: GROUND_ALPHA,
+  blending: THREE.NoBlending,
+});
 /** Material de geometria de inimigo em combate e do dragão: figura com aro em acento. */
 export const HOSTILE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
   side: THREE.DoubleSide,
@@ -200,6 +232,14 @@ uniform float nearFloor; // de perto, o escuro não cai abaixo disto: parede na 
 uniform float halo;
 uniform float day; // 0 noite .. 1 dia (a água troca de papel pra tinta)
 uniform float time;
+uniform float hatch; // 0 sem hachura .. 1 dia claro
+uniform float hatchStep;
+uniform float hatchDuty;
+uniform float hatchFar;
+uniform float hatchFlat;
+uniform mat3 camRot; // rotação da câmera (espaço da câmera → mundo)
+uniform vec3 camPos;
+uniform vec2 tanFov; // tangente do meio ângulo de visão (x, y)
 
 float invDepth(ivec2 p) {
   float z = texelFetch(tDepth, p, 0).r;
@@ -227,6 +267,15 @@ bool waterAt(ivec2 q) {
 bool shoreAt(ivec2 o, ivec2 q) {
   float a = texelFetch(tNormal, o, 0).a;
   return a > ${cut(GEO_CUTS.heldHi)} && invDepth(o) <= invDepth(q) * 1.25;
+}
+bool groundAt(ivec2 q) {
+  float a = texelFetch(tNormal, q, 0).a;
+  return a > ${cut(GEO_CUTS.heldHi)} && a < ${cut(GEO_CUTS.groundHi)};
+}
+// o ponto do mundo visto no texel q (w = 1 / profundidade)
+vec3 worldAt(ivec2 q, float w) {
+  vec2 ndc = (vec2(q) + 0.5) / vec2(textureSize(tDepth, 0)) * 2.0 - 1.0;
+  return camPos + camRot * (vec3(ndc * tanFov, -1.0) / max(w, 1e-6));
 }
 // (só a figura ganha aro: a besta na mão já é a maior massa da tela)
 float mark(ivec2 q) {
@@ -302,6 +351,30 @@ void main() {
   v = max(v, nearFloor * (1.0 - smoothstep(calmNear * 0.5, calmNear * 1.4, dist)) * (1.0 - held));
 
   float line = 0.0;
+  // hachura: chão em tinta ganha curvas de nível em papel (ver HATCH)
+  if (hatch > 0.01 && v <= 0.0 && dist < hatchFar && groundAt(q)) {
+    float up = dot(camRot[1], nrm(q));
+    if (up < hatchFlat) {
+      float h = exp2(floor(log2(max(dist * hatchStep, 0.125))));
+      float w0 = invDepth(q);
+      vec3 P = worldAt(q, w0);
+      float band = floor(P.y / h);
+      ivec2 qu = q + ivec2(0, 2);
+      ivec2 qr = q + ivec2(2, 0);
+      float wu = invDepth(qu);
+      float wr = invDepth(qr);
+      // cruza uma curva entre esta amostra e a de cima ou a do lado (do mesmo pano de chão): traço de uma amostra
+      bool cross = (groundAt(qu) && abs(wu - w0) < w0 * 0.12 && floor(worldAt(qu, wu).y / h) != band) ||
+                   (groundAt(qr) && abs(wr - w0) < w0 * 0.12 && floor(worldAt(qr, wr).y / h) != band);
+      if (cross) {
+        // falhas ao longo da curva, presas ao mundo; mais falhada na encosta suave e lá longe
+        float along = floor((P.x + P.z * 0.6) / (h * 2.5));
+        float steep = smoothstep(hatchFlat, 0.55, up);
+        float fadeFar = 1.0 - smoothstep(hatchFar * 0.6, hatchFar, dist);
+        if (hash21(vec2(along, band)) < hatchDuty * hatch * mix(0.45, 1.0, steep) * fadeFar) line = 1.0;
+      }
+    }
+  }
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
     line = 1.0;
   }
@@ -504,7 +577,12 @@ type TuneKey =
   | "loDay"
   | "hiDay"
   | "polDither"
-  | "rampGamma";
+  | "rampGamma"
+  | "hatch"
+  | "hatchStep"
+  | "hatchDuty"
+  | "hatchFar"
+  | "hatchFlat";
 
 export class ObraPass {
   private scene: THREE.WebGLRenderTarget;
@@ -513,6 +591,9 @@ export class ObraPass {
   private cells: THREE.WebGLRenderTarget;
   /** Piso de tom de perto com sol a pino (0 = desligado). */
   private nearFloorDay = 0;
+  /** Quanto de hachura com sol a pino (0 desliga; `?tune=hatch:0`). */
+  private hatchDay = 1;
+  private rot4 = new THREE.Matrix4();
   /** Curva de tom: de noite larga (o pouco de luz vira pontilhado), de dia dura (ver `TONE_DAY`). */
   private tone: { lo: number; hi: number; loDay: number; hiDay: number } = { lo: TONE_NIGHT.lo, hi: TONE_NIGHT.hi, loDay: TONE_DAY.lo, hiDay: TONE_DAY.hi };
   /**
@@ -589,6 +670,15 @@ export class ObraPass {
         halo: { value: 0 },
         day: { value: 1 },
         time: { value: 0 },
+        // `hatch`, `camRot`, `camPos` e `tanFov` são reescritos a cada quadro
+        hatch: { value: 0 },
+        hatchStep: { value: HATCH.step },
+        hatchDuty: { value: HATCH.duty },
+        hatchFar: { value: HATCH.far },
+        hatchFlat: { value: HATCH.flat },
+        camRot: { value: new THREE.Matrix3() },
+        camPos: { value: new THREE.Vector3() },
+        tanFov: { value: new THREE.Vector2(1, 1) },
       },
     });
     this.matchMat = new THREE.ShaderMaterial({
@@ -650,6 +740,10 @@ export class ObraPass {
       if (v === undefined) continue;
       if (name === "nearFloor") {
         this.nearFloorDay = v; // o uniforme é este valor × o quanto é dia
+        continue;
+      }
+      if (name === "hatch") {
+        this.hatchDay = v;
         continue;
       }
       if (name === "lo" || name === "hi" || name === "loDay" || name === "hiDay") {
@@ -730,6 +824,12 @@ export class ObraPass {
     pu.hi.value = toneAt(this.tone.hi, this.tone.hiDay, frame.day);
     pu.halo.value = frame.figures === false ? 0 : frame.day > 0.45 ? 2 : 1;
     pu.day.value = frame.day;
+    // a hachura é coisa do dia: no crepúsculo e de noite a encosta volta a ser massa (a noite já tem o meio-tom)
+    pu.hatch.value = this.hatchDay * Math.min(1, Math.max(0, (frame.day - 0.35) / 0.4));
+    (pu.camRot.value as THREE.Matrix3).setFromMatrix4(this.rot4.extractRotation(camera.matrixWorld));
+    (pu.camPos.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
+    const tanY = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;
+    (pu.tanFov.value as THREE.Vector2).set(tanY * camera.aspect, tanY);
     const fu = this.finalMat.uniforms;
     fu.hurt.value = frame.hurt;
     const hd = fu.hurtDir.value as THREE.Vector2;

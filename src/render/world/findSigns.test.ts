@@ -2,7 +2,8 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { finds, type FindKind } from "../../lib/world/finds";
 import { allSites } from "../../lib/world/sites";
-import { FindSigns, promisesSmoke, SIGN_CALLS, SIGN_MIN_TOP, TRI_BUDGET } from "./findSigns";
+import { TONE_DAY, TONE_NIGHT } from "../obra";
+import { FindSigns, SMOKE_GREY, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -44,6 +45,48 @@ describe("sinais dos achados", () => {
     for (const i of lit) expect(i.top).toBeGreaterThanOrEqual(16);
   });
 
+  it("a fumaça é uma pluma, não um poste: sobe, deita no vento e desfia no fim", () => {
+    const us = Array.from({ length: 21 }, (_, k) => k / 20);
+    for (let k = 1; k < us.length; k++) {
+      expect(plumeRise(us[k]), `sobe em ${us[k]}`).toBeGreaterThanOrEqual(plumeRise(us[k - 1]));
+      expect(plumeDrift(us[k]), `deriva em ${us[k]}`).toBeGreaterThan(plumeDrift(us[k - 1]));
+    }
+    // metade de baixo mais em pé que deitada, metade de cima mais deitada que em pé
+    expect(plumeRise(0.5) - plumeRise(0)).toBeGreaterThan(plumeDrift(0.5) - plumeDrift(0));
+    expect(plumeDrift(1) - plumeDrift(0.5)).toBeGreaterThan(2 * (plumeRise(1) - plumeRise(0.5)));
+    // fina na boca, gorda no meio, some no fim
+    expect(plumeRadius(0)).toBe(0);
+    expect(plumeRadius(1)).toBe(0);
+    expect(plumeRadius(0.6)).toBeGreaterThan(2.5 * plumeRadius(0.1));
+    // no fim os tufos se soltam: a distância entre vizinhos passa da soma dos raios
+    const gap = (a: number, b: number): number => Math.hypot(plumeRise(b) - plumeRise(a), plumeDrift(b) - plumeDrift(a));
+    const a = 1 - 1.5 / PUFFS;
+    const b = 1 - 0.5 / PUFFS;
+    expect(gap(a, b)).toBeGreaterThan(plumeRadius(a) * 0.8 + plumeRadius(b) * 0.8);
+  });
+
+  it("fumaça e lona não recebem luz: a lona é papel de dia e escurece de noite; a fumaça cai no meio-tom das duas curvas", () => {
+    const smoke = signs.group.getObjectByName("signs:smoke") as THREE.InstancedMesh;
+    const pale = signs.group.getObjectByName("signs:pale") as THREE.Mesh;
+    const sm = smoke.material as THREE.MeshBasicMaterial;
+    const pm = pale.material as THREE.MeshBasicMaterial;
+    expect(sm.type).toBe("MeshBasicMaterial");
+    expect(pm.type).toBe("MeshBasicMaterial");
+    const EXPOSURE = 1.8;
+    signs.update(0, here, 1, []);
+    const dayPale = pm.color.r;
+    expect(dayPale * 0.9 * EXPOSURE).toBeGreaterThan(TONE_DAY.hi);
+    signs.update(0, here, 0, []);
+    expect(pm.color.r).toBeLessThan(dayPale * 0.5);
+    signs.update(0, here, 1, []);
+    // a fumaça: acima do corte escuro e abaixo do claro, de dia e de noite
+    for (const t of [TONE_DAY, TONE_NIGHT]) {
+      expect(SMOKE_GREY * EXPOSURE).toBeGreaterThan(t.lo + 0.1);
+      expect(SMOKE_GREY * EXPOSURE).toBeLessThan(t.hi - 0.05);
+    }
+    expect(sm.color.r).toBeCloseTo(SMOKE_GREY, 6);
+  });
+
   it("nada que se mexe projeta sombra (o mapa de sombra só se refaz quando algo muda)", () => {
     expect(signs.animated.length).toBeGreaterThanOrEqual(3);
     for (const m of signs.animated) expect(m.castShadow, m.name).toBe(false);
@@ -60,7 +103,7 @@ describe("sinais dos achados", () => {
     expect(Array.from(arr.slice(0, 60))).not.toEqual(before);
     for (const v of arr) expect(Number.isFinite(v)).toBe(true);
     const smoke = signs.group.getObjectByName("signs:smoke") as THREE.InstancedMesh;
-    expect(smoke.count).toBe(signs.info.filter((i) => i.smoke).length * 7);
+    expect(smoke.count).toBe(signs.info.filter((i) => i.smoke).length * PUFFS);
   });
 
   it("o brilho do baú só acende a menos de 15 m e some quando o achado já foi aberto; a lanterna só cresce de noite", () => {

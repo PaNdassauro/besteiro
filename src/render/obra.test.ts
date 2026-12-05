@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { contourStep, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -12,7 +12,8 @@ describe("marcas no alfa do passe de geometria", () => {
       [GEO_ALPHA.figure, GEO_CUTS.waterHi, GEO_CUTS.hostileLo],
       [GEO_ALPHA.hostile, GEO_CUTS.hostileLo, GEO_CUTS.figureHi],
       [GEO_ALPHA.held, GEO_CUTS.figureHi, GEO_CUTS.heldHi],
-      [1, GEO_CUTS.heldHi, 1 + 10 * STEP], // geometria comum (alfa 1) fica acima do último corte
+      [GEO_ALPHA.ground, GEO_CUTS.heldHi, GEO_CUTS.groundHi],
+      [1, GEO_CUTS.groundHi, 1 + 10 * STEP], // geometria comum (alfa 1) fica acima do último corte
     ];
     for (const [a, lo, hi] of bands) {
       expect(a - lo).toBeGreaterThanOrEqual(10 * STEP);
@@ -25,6 +26,7 @@ describe("marcas no alfa do passe de geometria", () => {
       [WATER_GEO_MATERIAL, GEO_ALPHA.water],
       [FIGURE_GEO_MATERIAL, GEO_ALPHA.figure],
       [HOSTILE_GEO_MATERIAL, GEO_ALPHA.hostile],
+      [GROUND_GEO_MATERIAL, GEO_ALPHA.ground],
     ];
     for (const [m, a] of marks) {
       expect(m.transparent).toBe(true);
@@ -49,5 +51,27 @@ describe("regra de tom", () => {
     expect(toneAt(TONE_NIGHT.lo, TONE_DAY.lo, 0.5)).toBeCloseTo((TONE_NIGHT.lo + TONE_DAY.lo) / 2, 6);
     expect(toneAt(TONE_NIGHT.hi, TONE_DAY.hi, 7)).toBe(TONE_DAY.hi);
     expect(toneAt(TONE_NIGHT.hi, TONE_DAY.hi, -1)).toBe(TONE_NIGHT.hi);
+  });
+});
+
+describe("hachura de encosta", () => {
+  it("o passo entre curvas de nível é potência de 2 e dobra com a distância: a curva de longe cai em cima de uma de perto", () => {
+    let prev = contourStep(4);
+    for (let d = 4; d <= HATCH.far; d *= 1.3) {
+      const h = contourStep(d);
+      expect(Number.isInteger(Math.log2(h)), `passo ${h} a ${d} m`).toBe(true);
+      expect(h).toBeGreaterThanOrEqual(prev);
+      // múltiplo do passo de perto: toda curva de longe continua numa curva de perto
+      expect((h / prev) % 1).toBe(0);
+      prev = h;
+    }
+  });
+  it("na tela a curva fica entre 1,5 e 6 linhas de texto uma da outra, em qualquer distância (45 linhas, 72 graus)", () => {
+    const rowsPerRad = 45 / ((72 * Math.PI) / 180);
+    for (let d = 6; d <= HATCH.far; d *= 1.17) {
+      const rows = (contourStep(d) / d) * rowsPerRad;
+      expect(rows, `a ${d.toFixed(0)} m`).toBeGreaterThanOrEqual(1.5);
+      expect(rows, `a ${d.toFixed(0)} m`).toBeLessThanOrEqual(6);
+    }
   });
 });
