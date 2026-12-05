@@ -39,6 +39,19 @@ const HELD_ALPHA = 0.75;
 const HOSTILE_ALPHA = 0.6;
 /** Alfa que marca a água: o filtro a desenha em tom liso com traços horizontais (não em pontilhado). */
 const WATER_ALPHA = 0.25;
+/**
+ * Cortes entre as classes do alfa do passe de geometria, no meio de cada par vizinho (0 < água < figura <
+ * hostil < besta < 1 = geometria comum). O GLSL usa estes números: mudar uma marca muda o corte junto.
+ */
+export const GEO_ALPHA = { water: WATER_ALPHA, figure: FIGURE_ALPHA, hostile: HOSTILE_ALPHA, held: HELD_ALPHA } as const;
+export const GEO_CUTS = {
+  waterLo: WATER_ALPHA / 2,
+  waterHi: (WATER_ALPHA + FIGURE_ALPHA) / 2,
+  hostileLo: (FIGURE_ALPHA + HOSTILE_ALPHA) / 2,
+  figureHi: (HOSTILE_ALPHA + HELD_ALPHA) / 2,
+  heldHi: (HELD_ALPHA + 1) / 2,
+} as const;
+const cut = (v: number): string => v.toFixed(4);
 /** Material de geometria de inimigo em combate e do dragão: figura com aro em acento. */
 export const HOSTILE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
   side: THREE.DoubleSide,
@@ -194,12 +207,17 @@ float hash21(vec2 v) {
 }
 bool waterAt(ivec2 q) {
   float a = texelFetch(tNormal, q, 0).a;
-  return a > 0.15 && a < 0.35;
+  return a > ${cut(GEO_CUTS.waterLo)} && a < ${cut(GEO_CUTS.waterHi)};
+}
+// o vizinho (o) de um ponto de água (q) é margem? geometria comum ou céu, e não um poste ou bicho na frente da água
+bool shoreAt(ivec2 o, ivec2 q) {
+  float a = texelFetch(tNormal, o, 0).a;
+  return a > ${cut(GEO_CUTS.heldHi)} && invDepth(o) <= invDepth(q) * 1.25;
 }
 // (só a figura ganha aro: a besta na mão já é a maior massa da tela)
 float mark(ivec2 q) {
   float a = texelFetch(tNormal, q, 0).a;
-  return a > 0.4 && a < 0.65 ? 1.0 : 0.0;
+  return a > ${cut(GEO_CUTS.waterHi)} && a < ${cut(GEO_CUTS.figureHi)} ? 1.0 : 0.0;
 }
 // há uma figura a até ~1 célula daqui, e na frente deste ponto? (o aro que a destaca do fundo)
 // 0: nada; 1: aro de papel; 2: aro em acento (figura hostil, sempre, um passo de célula)
@@ -212,7 +230,7 @@ float haloAt(ivec2 q, float w) {
     for (int k = 1; k <= 2; k++) {
       ivec2 o = q + ivec2(d * vec2(${SUB_X}.0, ${SUB_Y}.0) * float(k));
       if (mark(o) < 0.5 || invDepth(o) <= w * 1.04) continue;
-      if (k == 1 && texelFetch(tNormal, o, 0).a > 0.55) return 2.0;
+      if (k == 1 && texelFetch(tNormal, o, 0).a > ${cut(GEO_CUTS.hostileLo)}) return 2.0;
       if (!dark) found = 1.0;
       // no escuro: um passo só, e só se a figura mesma é escura; osso claro já se destaca sozinho
       else if (k == 1 && dot(texelFetch(tScene, o, 0).rgb, vec3(0.299, 0.587, 0.114)) * exposure < 0.3) found = 1.0;
@@ -265,7 +283,7 @@ void main() {
   v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm, 0.0, 1.0);
   if (v < black) v = 0.0;
   if (v > 1.0 - black) v = 1.0;
-  float held = step(0.65, texelFetch(tNormal, q, 0).a) * step(texelFetch(tNormal, q, 0).a, 0.85);
+  float held = step(${cut(GEO_CUTS.figureHi)}, texelFetch(tNormal, q, 0).a) * step(texelFetch(tNormal, q, 0).a, ${cut(GEO_CUTS.heldHi)});
   // de perto e de dia, o escuro guarda um grão (a besta, silhueta chapada, fica de fora)
   v = max(v, nearFloor * (1.0 - smoothstep(calmNear * 0.5, calmNear * 1.4, dist)) * (1.0 - held));
 
@@ -288,6 +306,8 @@ void main() {
     float density = mix(0.34, 0.05, smoothstep(6.0, 120.0, dist));
     bool gap = x - run * 4.0 > 2.5 - h * 4.0;
     line = (h < density && !gap && (sub == 2 || sub == 3)) ? 1.0 : 0.0;
+    // margem: onde a água encosta em terra ou em céu, um traço (sem ele o lago de dia é areia e não tem horizonte)
+    if (shoreAt(q + ivec2(0, 2), q) || shoreAt(q + ivec2(0, -2), q) || shoreAt(q + ivec2(2, 0), q) || shoreAt(q + ivec2(-2, 0), q)) line = 1.0;
   }
   if (halo > 0.5 && held < 0.5 && mark(q) < 0.5) {
     float ring = haloAt(q, invDepth(q));
@@ -422,7 +442,14 @@ void main() {
   // o dano fica nos cantos e nas bordas: no meio da tela é onde está quem bateu
   vec2 qe = q * vec2(1.0, 1.25);
   float side = dot(hurtDir, hurtDir) > 0.01 ? 0.25 + 0.75 * smoothstep(-0.1, 0.9, dot(normalize(qe + 1e-5), hurtDir)) : 1.0;
-  fg = mix(fg, accentColor, hurt * 0.85 * side * smoothstep(0.5, 0.86, length(qe)));
+  float hurtAmt = hurt * 0.85 * side * smoothstep(0.5, 0.86, length(qe));
+  fg = mix(fg, accentColor, hurtAmt);
+  // no escuro quase não há marca pra tingir: ali a moldura do dano semeia cruzes em acento nas células de tinta
+  float seed = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
+  if (cs.a <= 0.5 && seed < hurtAmt * 0.9) {
+    m = max(m, glyph(${SHAPE_GLYPHS.indexOf("+")}.0, cu));
+    fg = accentColor;
+  }
   // duas cores e mais nada: tinta com marca de papel, ou (célula clara) papel com marca de tinta
   vec3 col = cs.a > 0.5 ? mix(fg, ink, m) : mix(ink, fg, m);
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);

@@ -10,6 +10,13 @@ import {
   NPC_HINTS,
   damageTakenMult,
   MANOPLA_MULT,
+  DRAGON_XP_BASE,
+  dragonXp,
+  MAX_LEVEL,
+  SCALE_ARMOR_MULT,
+  SCALE_ARMOR_PRICES,
+  SCALE_ARMOR_TIERS,
+  scalesHeld,
   POTION_PRICE,
   POTION_PRICE_ANGRY,
   POTION_PRICE_FRIEND,
@@ -124,6 +131,7 @@ function states(): Story[] {
   mid.items.pele = 5;
   mid.items.minerio = 3;
   mid.gold = 500;
+  mid.scales = 6; // escamas pra Bram forjar
   list.push(mid);
   return list;
 }
@@ -191,16 +199,18 @@ describe("diálogos", () => {
       if (r < 0.08) addItem(s, items[Math.floor(next() * items.length)], 1 + Math.floor(next() * 6));
       else if (r < 0.12) s.gold += Math.floor(next() * 80);
       else if (r < 0.15) notify(s, { type: "pickup", item: "pedraBrasa", n: 1 });
-      else if (r < 0.17) notify(s, { type: "duelWon" });
+      else if (r < 0.17) notify(s, { type: "duelWon", round: 1 });
       else if (r < 0.2) notify(s, { type: "enter", place: "vau" });
       else if (r < 0.22) notify(s, { type: "kill", kind: "chefe" });
+      else if (r < 0.24) s.scales += 1;
 
       if (!talk) talk = startTalk(s, ALL_NPCS[Math.floor(next() * ALL_NPCS.length)]);
       const v = viewTalk(s, talk);
       expect(v.options.length).toBeGreaterThan(0);
       expect(v.options.some((o) => o.enabled)).toBe(true);
       talk = chooseTalk(s, talk, Math.floor(next() * v.options.length)).talk;
-      if (s.gold < 0 || Object.values(s.items).some((n) => n < 0) || s.items.virote > s.maxBolts) {
+      const forjadas = SCALE_ARMOR_PRICES.slice(0, s.scaleArmor).reduce((a, b) => a + b, 0);
+      if (s.gold < 0 || Object.values(s.items).some((n) => n < 0) || s.items.virote > s.maxBolts || s.scaleArmor > SCALE_ARMOR_TIERS || scalesHeld(s) < 0 || forjadas > s.scales) {
         throw new Error(`saldo inválido no passo ${step}`);
       }
     }
@@ -261,7 +271,7 @@ describe("missão principal", () => {
     expect(journal(s)[0].target).toEqual({ x: place("pico").x, z: place("pico").z });
 
     // o duelo
-    const duel = notify(s, { type: "duelWon" });
+    const duel = notify(s, { type: "duelWon", round: 1 });
     expect(s.quests.linhagem.stage).toBe(5);
     expect(duel.some((e) => e.type === "xp")).toBe(true);
 
@@ -277,7 +287,7 @@ describe("missão principal", () => {
     // depois, Odila fala do cume e a história não recomeça
     const again = startTalk(s, "odila");
     expect(again.node).toBe("depois");
-    notify(s, { type: "duelWon" });
+    notify(s, { type: "duelWon", round: 1 });
     expect(s.quests.linhagem.done).toBe(true);
   });
 
@@ -289,7 +299,7 @@ describe("missão principal", () => {
 
   it("o duelo só conta como missão no estágio certo", () => {
     const s = createStory();
-    notify(s, { type: "duelWon" });
+    notify(s, { type: "duelWon", round: 1 });
     expect(s.quests.linhagem.stage).toBe(0);
   });
 });
@@ -617,6 +627,105 @@ describe("bolsa de poções", () => {
     const s = createStory();
     s.scales = 4;
     expect(loadStory(saveStory(s))?.scales).toBe(4);
+  });
+
+  it("o XP do dragão cresce com a rodada da linhagem (60 × rodada^1,5), com 60 na primeira e sem virar torneira de nível", () => {
+    expect(dragonXp(1)).toBe(DRAGON_XP_BASE);
+    expect([1, 2, 4, 9, 16].map(dragonXp)).toEqual([60, 170, 480, 1620, 3840]);
+    for (let r = 1; r < 40; r++) expect(dragonXp(r + 1), `rodada ${r + 1}`).toBeGreaterThan(dragonXp(r));
+    // rodada inválida não rende menos que a primeira
+    expect(dragonXp(0)).toBe(DRAGON_XP_BASE);
+    // só com dragões, o nível 30 não chega antes da rodada 30 (a linhagem não substitui o resto do jogo)
+    let total = 0;
+    for (let r = 1; r < 30; r++) total += dragonXp(r);
+    expect(total).toBeLessThan(xpForLevel(MAX_LEVEL));
+    // uma rodada alta vale um degrau de nível de verdade: a 9ª paga quase o degrau do nível 14
+    expect(dragonXp(9)).toBeGreaterThan((xpForLevel(14) - xpForLevel(13)) * 0.8);
+  });
+
+  it("o dragão da linhagem rende o XP da rodada (a vitória que fecha a missão continua valendo 200)", () => {
+    const s = createStory();
+    s.quests.linhagem.done = true; // missão já fechada: cada dragão é só da linhagem
+    const xp = (round: number): number => {
+      const before = s.xp;
+      notify(s, { type: "duelWon", round });
+      return s.xp - before;
+    };
+    expect(xp(1)).toBe(60);
+    expect(xp(5)).toBe(dragonXp(5));
+    expect(xp(5)).toBeGreaterThan(xp(1));
+    const fresh = createStory();
+    fresh.quests.linhagem.stage = 4;
+    notify(fresh, { type: "duelWon", round: 1 });
+    expect(fresh.xp).toBe(200);
+  });
+
+  it("escama é moeda no Bram: duas escamas compram a primeira camada de couraça (−8% de dano), e o ouro não compra", () => {
+    const s = createStory();
+    s.gold = 5000;
+    s.scales = 1;
+    // sem escama suficiente a opção está apagada e diz por quê; ouro não resolve
+    const t = chooseTalk(s, startTalk(s, "bram"), optionIndex(s, startTalk(s, "bram"), "mostrar as escamas")).talk;
+    if (!t) throw new Error("sem conversa");
+    expect(t.node).toBe("escama");
+    const i = optionIndex(s, t, "forjar");
+    expect(viewTalk(s, t).options[i].label).toContain("falta escama");
+    expect(viewTalk(s, t).options[i].enabled).toBe(false);
+    chooseTalk(s, t, i);
+    expect(s.scaleArmor).toBe(0);
+    expect(s.gold).toBe(5000);
+    // com 2 escamas compra: gasta as escamas, não o ouro, e o dano recebido cai
+    s.scales = SCALE_ARMOR_PRICES[0];
+    expect(damageTakenMult(s)).toBe(1);
+    const ev = chooseTalk(s, t, i).events;
+    expect(s.scaleArmor).toBe(1);
+    expect(scalesHeld(s)).toBe(0);
+    expect(s.gold).toBe(5000);
+    expect(damageTakenMult(s)).toBeCloseTo(SCALE_ARMOR_MULT, 10);
+    expect(ev.some((e) => e.type === "toast")).toBe(true);
+  });
+
+  it("a couraça de escama tem três camadas a 2, 3 e 4 escamas, multiplica com a Manopla e esgota", () => {
+    expect([...SCALE_ARMOR_PRICES]).toEqual([2, 3, 4]);
+    const s = createStory();
+    s.scales = 20;
+    s.flags.manopla = true;
+    for (let n = 1; n <= SCALE_ARMOR_TIERS; n++) {
+      const before = scalesHeld(s);
+      const t = startTalk(s, "bram");
+      const go = chooseTalk(s, t, optionIndex(s, t, "mostrar as escamas"));
+      if (!go.talk) throw new Error("sem conversa");
+      chooseTalk(s, go.talk, optionIndex(s, go.talk, "forjar"));
+      expect(s.scaleArmor).toBe(n);
+      expect(scalesHeld(s)).toBe(before - SCALE_ARMOR_PRICES[n - 1]);
+      expect(damageTakenMult(s)).toBeCloseTo(MANOPLA_MULT * SCALE_ARMOR_MULT ** n, 10);
+    }
+    expect(scalesHeld(s)).toBe(20 - 9);
+    // acabou: a opção de forjar some e o troféu da couraça aparece na bolsa
+    const t = startTalk(s, "bram");
+    const go = chooseTalk(s, t, optionIndex(s, t, "mostrar as escamas"));
+    if (!go.talk) throw new Error("sem conversa");
+    expect(optionIndex(s, go.talk, "forjar")).toBe(-1);
+    expect(trophies(s).map((x) => x.id)).toEqual(["manopla", "couraEscama", "escama"]);
+    expect(trophies(s).find((x) => x.id === "escama")?.n).toBe(11);
+  });
+
+  it("quem nunca ganhou escama não vê a oferta no Bram; save antigo carrega sem couraça, e a couraça salva volta", () => {
+    const s = createStory();
+    expect(optionIndex(s, startTalk(s, "bram"), "mostrar as escamas")).toBe(-1);
+    s.scales = 3;
+    expect(optionIndex(s, startTalk(s, "bram"), "mostrar as escamas")).toBeGreaterThanOrEqual(0);
+    const old = JSON.parse(saveStory(createStory())) as Record<string, unknown>;
+    delete old.scaleArmor;
+    expect(loadStory(JSON.stringify(old))?.scaleArmor).toBe(0);
+    s.scaleArmor = 1;
+    const back = loadStory(saveStory(s));
+    expect(back?.scaleArmor).toBe(1);
+    expect(back ? scalesHeld(back) : -1).toBe(1);
+    // camada que não existe não passa pelo esquema
+    const bad = JSON.parse(saveStory(s)) as Record<string, unknown>;
+    bad.scaleArmor = SCALE_ARMOR_TIERS + 1;
+    expect(loadStory(JSON.stringify(bad))).toBeNull();
   });
 
   it("troféus da bolsa: nada no começo; a Manopla e as escamas aparecem com nome e texto em português", () => {

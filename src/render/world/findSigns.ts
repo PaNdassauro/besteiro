@@ -1,0 +1,604 @@
+import * as THREE from "three";
+import type { Find, FindKind } from "../../lib/world/finds";
+import { groundAt } from "../../lib/world/field";
+import type { Site } from "../../lib/world/sites";
+import { NO_OUTLINE_LAYER } from "../obra";
+import { Builder } from "../structures";
+import { GLOW_COLOR } from "./siteMeshes";
+
+/**
+ * Um sinal de longe por achado: o que faz o olhar parar a 60–150 m neste filtro (de 1 bit, células de ~10×15 px).
+ * De longe só sobrevivem forma alta e cheia contra o céu (tinta) e o acento, e este precisa de ≥ 1 célula:
+ * por isso o acento aqui é pouco, pequeno e preso ao objeto (lanterna no mastro, sulco da pedra, brilho do baú).
+ *
+ * - eremita aceso → coluna de fumaça (a pista fala em fumaça/chaminé); o que partiu (pista de fogueira fria) → varapau com pano
+ * - mirante → mastro de ~11 m com bandeira que balança e uma lanterna no topo
+ * - carroça → arcos da lona de pé e um mastro torto com trapo · cova → cruz torta e monte de pedras
+ * - ruína → coluna quebrada · bote → mastro com vela rasgada · esconderijo → só um trapo numa estaca · altar → menir com sulco
+ *
+ * Tudo se constrói uma vez: sólido fundido numa malha, bandeiras numa malha de vértices atualizados no lugar, fumaça numa
+ * `InstancedMesh`, lanternas e brilhos de baú noutra. O `update` por quadro não aloca.
+ */
+
+/** Altura mínima (m) que o topo de cada tipo de sinal tem de alcançar; o teste trava. Cova e esconderijo são baixos de propósito. */
+export const SIGN_MIN_TOP: Record<FindKind, number> = {
+  eremita: 8, // o aceso passa de 16 m (fumaça, travado à parte); o que partiu tem o varapau de ~9 m
+  mirante: 11,
+  carroca: 8,
+  ruina: 6,
+  bote: 6.5,
+  altar: 8,
+  cova: 3.5,
+  esconderijo: 3,
+};
+
+/** Tipos que têm de chamar o olhar de longe (o resto é pista de perto). */
+export const SIGN_CALLS: readonly FindKind[] = ["eremita", "mirante", "carroca", "ruina", "bote", "altar"];
+
+/** Esta pista promete fumaça? (A cabana do eremita que partiu, de fogueira fria, não solta.) */
+export function promisesSmoke(f: Find): boolean {
+  return f.kind === "eremita" && /fuma[çc]a|chamin[ée]/i.test(f.hint);
+}
+
+// ---- parâmetros ------------------------------------------------------------------------------
+
+/** Rumo do vento no plano (rad, atan2(z, x)): a fumaça e as bandeiras vão pra lá. */
+const WIND_YAW = 0.6;
+const PUFFS = 7;
+const PUFF_TRIS = 20; // icosaedro sem subdivisão
+const SMOKE_RISE = 18; // de ~3,9 m (boca da chaminé) a ~22 m: passa da copa (pinheiros de 8–11 m) mesmo de trás de uma fileira
+const SMOKE_R0 = 1.1;
+const SMOKE_R1 = 3.8;
+const SMOKE_DRIFT = 12;
+const SMOKE_RATE = 0.075; // voltas por segundo: um tufo leva ~13 s pra subir
+const FLAG_SEG = 5;
+const FLAG_RANGE = 280; // além disso (névoa) a bandeira nem se mexe
+const SPARK_RANGE = 15;
+const SPARK_R = 0.17;
+const LANTERN_R = 0.6;
+const LANTERN_FAR = 110;
+const BEAD_TRIS = 8; // octaedro
+export const TRI_BUDGET = 300;
+/** Quanto a lanterna cresce de noite, no máximo (de dia fica do tamanho que é). */
+const LANTERN_GROW = 3;
+
+// tons de cinza por vértice (o filtro lê a luz sobre eles)
+// madeira desbotada (cinza médio): contra a mata escura o que escurece some, e contra o céu o contorno já recorta
+const WOOD = 0.42;
+const WOOD_PALE = 0.55;
+const STONE = 0.58;
+const STONE_DK = 0.45;
+const CLOTH = 0.25;
+const CANVAS = 0.55;
+const CANVAS_PALE = 0.9; // lona clara: contra a mata escura o que se lê é o claro
+
+// iguais aos de structures.ts: faces que a peça não precisa desenhar
+const BOT = 1;
+const FRONT = 8;
+const BACK = 4;
+const ENDS = FRONT | BACK; // tampas de uma barra
+
+type V3 = readonly [number, number, number];
+
+export type SignInfo = {
+  id: number;
+  kind: FindKind;
+  /** altura (m) do ponto mais alto do sinal acima do chão do achado */
+  top: number;
+  tris: number;
+  smoke: boolean;
+  flags: number;
+};
+
+type FlagSpec = { x: number; y: number; z: number; yaw: number; len: number; hgt: number; phase: number; tone: number; drops: number[] };
+
+// ---- construção ------------------------------------------------------------------------------
+
+/** Número reproduzível em [0, 1) a partir de dois inteiros. */
+function jit(a: number, b: number): number {
+  const x = Math.sin(a * 12.9898 + b * 78.233) * 43758.5453;
+  return x - Math.floor(x);
+}
+
+class Acc {
+  readonly solid = new Builder();
+  readonly accent = new Builder();
+  readonly flags: FlagSpec[] = [];
+  readonly smoke: V3[] = [];
+  readonly lanterns: V3[] = [];
+  readonly sparks: V3[] = [];
+  /** topo do que não é malha fixa (bandeira, fumaça, lanterna) no sinal em construção, em y absoluto */
+  extraTop = -Infinity;
+}
+
+/** O quadro de um achado: u aponta pro baú, v pro lado (o mesmo de `findSites`). */
+class Frame {
+  readonly ux: number;
+  readonly uz: number;
+  readonly vx: number;
+  readonly vz: number;
+  /** giro que faz a frente (+z) de uma peça olhar pra u */
+  readonly phi: number;
+  constructor(readonly f: Find) {
+    const dx = f.loot.x - f.x;
+    const dz = f.loot.z - f.z;
+    const len = Math.hypot(dx, dz) || 1;
+    this.ux = dx / len;
+    this.uz = dz / len;
+    this.vx = this.uz;
+    this.vz = -this.ux;
+    this.phi = Math.atan2(this.ux, this.uz);
+  }
+
+  /** (a ao longo de u, c ao longo de v) → x, z do mundo */
+  x(a: number, c: number): number {
+    return this.f.x + this.ux * a + this.vx * c;
+  }
+
+  z(a: number, c: number): number {
+    return this.f.z + this.uz * a + this.vz * c;
+  }
+}
+
+type Ctx = { acc: Acc; fr: Frame; sites: readonly Site[] };
+
+const ground = (x: number, z: number): V3 => [x, groundAt(x, z), z];
+
+/** Poste inclinado do chão até `h` de altura (a ponta anda `lx, lz` na horizontal). Devolve a ponta. */
+function pole(acc: Acc, x: number, z: number, h: number, lx: number, lz: number, thick: number, tone: number): V3 {
+  const [, y] = ground(x, z);
+  const top: V3 = [x + lx, y + h, z + lz];
+  acc.solid.bar([x, y - 0.3, z], top, thick, tone, ENDS);
+  acc.extraTop = Math.max(acc.extraTop, top[1]);
+  return top;
+}
+
+/** Pedra bruta no chão, com giro e tamanho reproduzíveis. */
+function rock(acc: Acc, x: number, z: number, size: number, tone: number, k: number): void {
+  const [, y] = ground(x, z);
+  const j = (n: number): number => jit(x * 3.1 + n, z * 1.7 + k);
+  acc.solid.prism(size * (0.9 + j(1) * 0.4), size * (0.9 + j(2) * 0.4), size * 0.6, size * 0.55, size * (0.55 + j(3) * 0.4), x, y - 0.1, z, tone, {
+    rx: (j(4) - 0.5) * 0.5,
+    ry: j(5) * 3,
+    rz: (j(6) - 0.5) * 0.5,
+    skip: BOT,
+  });
+}
+
+function flag(acc: Acc, at: V3, len: number, hgt: number, tone: number): void {
+  const k = acc.flags.length;
+  const drops: number[] = [];
+  for (let i = 0; i <= FLAG_SEG; i++) drops.push(i === 0 ? 1 : 0.55 + 0.45 * jit(at[0] + i, at[2] + k)); // rasgado: a borda de baixo desce irregular
+  // o pano estica de lado pra quem vem do centro do vale (de frente pra ele, não de ponta): perpendicular ao rumo do centro, a favor do vento
+  const px = at[2];
+  const pz = -at[0];
+  const side = px * Math.cos(WIND_YAW) + pz * Math.sin(WIND_YAW) >= 0 ? 1 : -1;
+  acc.flags.push({ x: at[0], y: at[1], z: at[2], yaw: Math.atan2(pz * side, px * side), len, hgt, phase: jit(at[0], at[2]) * 6.28, tone, drops });
+  acc.extraTop = Math.max(acc.extraTop, at[1]);
+}
+
+function lantern(acc: Acc, at: V3): void {
+  acc.lanterns.push(at);
+  acc.extraTop = Math.max(acc.extraTop, at[1] + LANTERN_R);
+}
+
+type SignBuilder = (c: Ctx) => void;
+
+const BUILDERS: Record<FindKind, SignBuilder> = {
+  // mastro alto e reto com bandeira, na crista: o marco de pedras já existe, o sinal sobe acima dele
+  mirante({ acc, fr }) {
+    const x = fr.x(0.4, -2.6);
+    const z = fr.z(0.4, -2.6);
+    const top = pole(acc, x, z, 11, 0.3, 0, 0.5, WOOD);
+    const [, y] = ground(x, z);
+    acc.solid.bar([x + 0.2 - 1.6, y + 9.4, z], [x + 0.2 + 1.6, y + 9.4, z], 0.26, WOOD_PALE, ENDS);
+    for (let k = 0; k < 3; k++) {
+      const an = (k * 2.1) + jit(x, z) * 2;
+      rock(acc, x + Math.cos(an) * 0.45, z + Math.sin(an) * 0.45, 0.5, STONE_DK, k);
+    }
+    flag(acc, [top[0], top[1] - 0.2, top[2]], 6, 3.2, CLOTH);
+    lantern(acc, [top[0], top[1] + 0.45, top[2]]);
+  },
+
+  // arcos da cobertura de lona (de pé, inclinados) e um mastro torto com trapo
+  carroca({ acc, fr }) {
+    const R = 2.1;
+    const hoop = (c: number, lean: number): V3[] => {
+      const pts: V3[] = [];
+      for (let k = 0; k <= 5; k++) {
+        const th = (k / 5) * Math.PI;
+        const a = -2.2 + R - R * Math.cos(th); // pé esquerdo em a = -2,2, pé direito em a = 1,4
+        const x = fr.x(a + Math.sin(th) * R * lean, c);
+        const z = fr.z(a + Math.sin(th) * R * lean, c);
+        pts.push([x, groundAt(x, z) + Math.sin(th) * R * 1.05 - 0.15, z]);
+      }
+      return pts;
+    };
+    const hoops = [hoop(-1.4, 0.18), hoop(0, 0.18), hoop(1.4, 0.18)];
+    for (const h of hoops) {
+      for (let k = 0; k < 5; k++) acc.solid.bar(h[k], h[k + 1], 0.16, WOOD, ENDS);
+      for (const p of h) acc.extraTop = Math.max(acc.extraTop, p[1]);
+    }
+    // lona clara esticada entre os arcos, rasgada no alto (a falha deixa ver o céu)
+    for (let h = 0; h < 2; h++) {
+      for (let k = 0; k < 5; k++) {
+        if (h === 1 && k === 2) continue;
+        const a = hoops[h][k];
+        const b = hoops[h + 1][k];
+        const a2 = hoops[h][k + 1];
+        const b2 = hoops[h + 1][k + 1];
+        acc.solid.quad2(a, b, b2, a2, CANVAS_PALE);
+      }
+    }
+    const top = pole(acc, fr.x(1.6, 3), fr.z(1.6, 3), 9, 1.4, 0.3, 0.36, WOOD);
+    flag(acc, [top[0], top[1] - 0.15, top[2]], 2.5, 1.5, CLOTH);
+  },
+
+  // cruz torta de ~4 m sobre um monte de pedras
+  cova({ acc, fr }) {
+    const x = fr.x(1.6, -0.3);
+    const z = fr.z(1.6, -0.3);
+    for (let k = 0; k < 5; k++) {
+      const an = k * 1.3 + jit(x, z);
+      rock(acc, x + Math.cos(an) * 0.7, z + Math.sin(an) * 0.7, 0.55 + 0.2 * jit(k, x), k % 2 ? STONE : STONE_DK, k);
+    }
+    const top = pole(acc, x, z, 4.0, 0.7, 0.2, 0.3, WOOD);
+    const [, y] = ground(x, z);
+    // braço da cruz, torto, a ~3 m
+    const bx = x + 0.7 * 0.75;
+    const bz = z + 0.2 * 0.75;
+    acc.solid.bar([bx - 0.7, y + 3.05, bz - 0.2], [bx + 0.8, y + 2.75, bz + 0.15], 0.18, WOOD_PALE, ENDS);
+    acc.extraTop = Math.max(acc.extraTop, top[1]);
+  },
+
+  // coluna quebrada de ~6,4 m no meio do entulho, com os tambores caídos ao pé
+  ruina({ acc, fr }) {
+    const x = fr.x(-3, 3.2);
+    const z = fr.z(-3, 3.2);
+    const [, y] = ground(x, z);
+    acc.solid.box(1.5, 0.4, 1.5, x, y - 0.1, z, STONE_DK, { skip: BOT });
+    acc.solid.cyl(0.62, 0.54, 4.3, 8, x, y + 0.3, z, STONE);
+    // o pedaço de cima, deslocado e torto: a quebra
+    acc.solid.cyl(0.54, 0.5, 1.9, 8, x + 0.12, y + 4.55, z, STONE, { rz: -0.1, skip: BOT });
+    acc.solid.prism(1.1, 1.1, 0.9, 0.9, 0.35, x + 0.2, y + 6.1, z, STONE_DK, { rz: -0.12, skip: BOT });
+    acc.extraTop = Math.max(acc.extraTop, y + 6.5);
+    for (const [a, c, rot] of [
+      [1.9, 0.8, 0.3],
+      [-0.8, 1.9, 1.2],
+    ] as const) {
+      const dx = x + Math.cos(rot) * a;
+      const dz = z + Math.sin(rot) * c;
+      acc.solid.cyl(0.52, 0.52, 1.1, 8, dx, groundAt(dx, dz) + 0.52, dz, STONE, { rz: Math.PI / 2, ry: rot });
+    }
+  },
+
+  // mastro cravado na margem, ao lado do bote, com a vela rasgada
+  bote({ acc, fr, sites }) {
+    const boat = sites.find((s) => s.find === fr.f.id && s.kind === "boat");
+    const bx = boat?.x ?? fr.f.x;
+    const bz = boat?.z ?? fr.f.z;
+    // pra dentro da terra: na direção do centro do achado
+    const dx = fr.f.x - bx;
+    const dz = fr.f.z - bz;
+    const l = Math.hypot(dx, dz) || 1;
+    const x = bx + (dx / l) * 2.6;
+    const z = bz + (dz / l) * 2.6;
+    const top = pole(acc, x, z, 6.8, 0.3, 0.1, 0.26, WOOD);
+    const [, y] = ground(x, z);
+    acc.solid.bar([x - 1.1, y + 4.4, z], [x + 1.3, y + 4.5, z + 0.1], 0.1, WOOD_PALE, ENDS);
+    rock(acc, x + 0.5, z + 0.3, 0.45, STONE_DK, 1);
+    rock(acc, x - 0.4, z - 0.4, 0.4, STONE, 2);
+    flag(acc, [x, y + 5.2, z], 2.8, 3.4, CANVAS);
+    acc.extraTop = Math.max(acc.extraTop, top[1]);
+  },
+
+  // continua escondido: só um trapo amarrado numa estaca baixa
+  esconderijo({ acc, fr }) {
+    const x = fr.x(-2.6, 1.8);
+    const z = fr.z(-2.6, 1.8);
+    const top = pole(acc, x, z, 3.2, 0.15, 0, 0.14, WOOD);
+    flag(acc, [top[0], top[1] - 0.1, top[2]], 1.1, 0.6, CLOTH);
+  },
+
+  // menir de ~8 m com um sulco em acento nas quatro faces
+  altar({ acc, fr }) {
+    const x = fr.x(1.8, 0);
+    const z = fr.z(1.8, 0);
+    const [, y] = ground(x, z);
+    acc.solid.prism(1.5, 1.0, 0.75, 0.55, 8.4, x, y - 0.3, z, STONE, { ry: fr.phi });
+    rock(acc, x + 0.9, z - 0.7, 0.9, STONE_DK, 1);
+    rock(acc, x - 0.8, z + 0.8, 0.7, STONE, 2);
+    acc.extraTop = Math.max(acc.extraTop, y + 8.1);
+    acc.accent.box(0.28, 3.2, 0.9, x, y + 2.2, z, 1, { ry: fr.phi });
+    acc.accent.box(1.4, 1.8, 0.28, x, y + 3.2, z, 1, { ry: fr.phi });
+  },
+
+  // cabana do eremita: aceso, a fumaça sobe da boca da chaminé; apagado, um varapau torto com pano
+  eremita({ acc, fr, sites }) {
+    const hut = sites.find((s) => s.find === fr.f.id && s.kind === "hut");
+    if (promisesSmoke(fr.f) && hut) {
+      // a chaminé fica no canto de trás da cabana (ver `hut` em structures.ts), acima do telhado
+      const hw = hut.w / 2 - 0.55;
+      const lx = hw - 0.3;
+      const lz = -hw + 0.3;
+      const c = Math.cos(hut.rot);
+      const s = Math.sin(hut.rot);
+      const base: V3 = [hut.x + lx * c + lz * s, hut.y + hut.h + 0.1, hut.z - lx * s + lz * c];
+      acc.smoke.push(base);
+      acc.extraTop = Math.max(acc.extraTop, base[1] + SMOKE_RISE + SMOKE_R1 * 0.6);
+    } else {
+      const x = fr.x(0.5, 4.8);
+      const z = fr.z(0.5, 4.8);
+      const t1 = pole(acc, x, z, 5.2, -0.6, 0.1, 0.24, WOOD);
+      const t2: V3 = [t1[0] + 0.9, t1[1] + 3.3, t1[2] - 0.1];
+      acc.solid.bar(t1, t2, 0.2, WOOD, ENDS);
+      acc.extraTop = Math.max(acc.extraTop, t2[1]);
+      flag(acc, [t2[0], t2[1] - 0.2, t2[2]], 2.4, 1.8, CLOTH);
+    }
+  },
+};
+
+// ---- a classe --------------------------------------------------------------------------------
+
+export class FindSigns {
+  readonly group = new THREE.Group();
+  readonly info: SignInfo[] = [];
+  /** tudo o que se mexe: nunca projeta sombra (o mapa de sombra só se refaz quando algo muda) */
+  readonly animated: THREE.Mesh[] = [];
+  private flags: FlagSpec[] = [];
+  private flagPos: THREE.BufferAttribute;
+  private flagNor: THREE.BufferAttribute;
+  private smoke: THREE.InstancedMesh | null = null;
+  private smokeAt: V3[] = [];
+  private beads: THREE.InstancedMesh;
+  private lanterns: V3[] = [];
+  private sparks: { id: number; at: V3 }[] = [];
+  private dummy = new THREE.Object3D();
+
+  constructor(finds: readonly Find[], sites: readonly Site[]) {
+    const acc = new Acc();
+    const sparkOf: { id: number; at: V3 }[] = [];
+    for (const f of finds) {
+      const trisBefore = acc.solid.triCount + acc.accent.triCount;
+      const solidStart = acc.solid.pos.length;
+      const accentStart = acc.accent.pos.length;
+      const flags0 = acc.flags.length;
+      const smoke0 = acc.smoke.length;
+      const lanterns0 = acc.lanterns.length;
+      acc.extraTop = -Infinity;
+      const gy = groundAt(f.x, f.z);
+      BUILDERS[f.kind]({ acc, fr: new Frame(f), sites });
+      let top = acc.extraTop;
+      for (const b of [acc.solid, acc.accent]) {
+        const start = b === acc.solid ? solidStart : accentStart;
+        for (let i = start + 1; i < b.pos.length; i += 3) top = Math.max(top, b.pos[i]);
+      }
+      const chest = sites.find((s) => s.find === f.id && s.kind === "chest");
+      if (chest) sparkOf.push({ id: f.id, at: [chest.x, chest.y + 1.25, chest.z] });
+      const nFlags = acc.flags.length - flags0;
+      const nSmoke = acc.smoke.length - smoke0;
+      const nLant = acc.lanterns.length - lanterns0;
+      this.info.push({
+        id: f.id,
+        kind: f.kind,
+        top: top - gy,
+        tris: acc.solid.triCount + acc.accent.triCount - trisBefore + nFlags * FLAG_SEG * 4 + nSmoke * PUFFS * PUFF_TRIS + (nLant + (chest ? 1 : 0)) * BEAD_TRIS,
+        smoke: nSmoke > 0,
+        flags: nFlags,
+      });
+    }
+    this.flags = acc.flags;
+    this.smokeAt = acc.smoke;
+    this.lanterns = acc.lanterns;
+    this.sparks = sparkOf;
+
+    // sólido fixo: uma malha pra todos os sinais
+    const solidGeo = acc.solid.build();
+    const solid = new THREE.Mesh(solidGeo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    solid.castShadow = true;
+    solid.receiveShadow = true;
+    solid.name = "signs:solid";
+    this.group.add(solid);
+
+    // acento fixo (sulco do menir): só posição, sem luz
+    if (acc.accent.triCount > 0) {
+      const g = acc.accent.build();
+      for (const name of ["normal", "color"]) g.deleteAttribute(name);
+      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }));
+      m.layers.set(NO_OUTLINE_LAYER);
+      m.name = "signs:accent";
+      this.group.add(m);
+    }
+
+    // bandeiras: vértices atualizados no lugar a cada quadro
+    const flagMesh = this.buildFlags();
+    this.flagPos = flagMesh.geometry.getAttribute("position") as THREE.BufferAttribute;
+    this.flagNor = flagMesh.geometry.getAttribute("normal") as THREE.BufferAttribute;
+    if (this.flags.length > 0) this.group.add(flagMesh);
+    this.animated.push(flagMesh);
+
+    // fumaça: um tufo achatado por instância
+    if (this.smokeAt.length > 0) {
+      const mesh = new THREE.InstancedMesh(
+        new THREE.IcosahedronGeometry(1, 0),
+        new THREE.MeshLambertMaterial({ color: 0xb8b8b8 }),
+        this.smokeAt.length * PUFFS,
+      );
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.name = "signs:smoke";
+      this.smoke = mesh;
+      this.group.add(mesh);
+      this.animated.push(mesh);
+    }
+
+    // lanternas dos mastros e brilho dos baús ainda fechados: losangos em acento
+    this.beads = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }), this.lanterns.length + this.sparks.length);
+    this.beads.layers.set(NO_OUTLINE_LAYER);
+    this.beads.frustumCulled = false;
+    this.beads.castShadow = false;
+    this.beads.count = 0;
+    this.beads.name = "signs:beads";
+    this.group.add(this.beads);
+    this.animated.push(this.beads);
+    for (const m of this.animated) m.castShadow = false;
+    this.update(0, { x: 0, y: -1e5, z: 0 }, 1, []);
+  }
+
+  /** Faixas de pano: cada uma com `FLAG_SEG` segmentos, duas faces (frente e verso, pra ter pano dos dois lados). */
+  private buildFlags(): THREE.Mesh {
+    const n = Math.max(1, this.flags.length);
+    const perFace = (FLAG_SEG + 1) * 2;
+    const verts = n * perFace * 2;
+    const pos = new Float32Array(verts * 3);
+    const nor = new Float32Array(verts * 3);
+    const col = new Float32Array(verts * 3);
+    const idx: number[] = [];
+    for (let f = 0; f < this.flags.length; f++) {
+      const fl = this.flags[f];
+      for (let side = 0; side < 2; side++) {
+        const b = (f * 2 + side) * perFace;
+        for (let v = 0; v < perFace; v++) {
+          const shade = fl.tone * (side ? 0.85 : 1) * (0.85 + 0.3 * jit(f, v));
+          col.set([shade, shade, shade], (b + v) * 3);
+        }
+        for (let k = 0; k < FLAG_SEG; k++) {
+          const t0 = b + 2 * k;
+          const b0 = t0 + 1;
+          const t1 = t0 + 2;
+          const b1 = t0 + 3;
+          if (side === 0) idx.push(t0, b0, t1, t1, b0, b1);
+          else idx.push(t0, t1, b0, t1, b1, b0);
+        }
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    const p = new THREE.BufferAttribute(pos, 3);
+    const nn = new THREE.BufferAttribute(nor, 3);
+    p.setUsage(THREE.DynamicDrawUsage);
+    nn.setUsage(THREE.DynamicDrawUsage);
+    geo.setAttribute("position", p);
+    geo.setAttribute("normal", nn);
+    geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+    geo.setIndex(idx);
+    const mesh = new THREE.Mesh(geo, new THREE.MeshLambertMaterial({ vertexColors: true }));
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.name = "signs:flags";
+    return mesh;
+  }
+
+  /** Por quadro: balança as bandeiras, sobe a fumaça, cresce as lanternas de noite e acende o baú que falta abrir. Sem alocar. */
+  update(clock: number, cam: { x: number; y: number; z: number }, day: number, found: readonly number[]): void {
+    this.updateFlags(clock, cam.x, cam.z);
+    this.updateSmoke(clock);
+    this.updateBeads(clock, cam, day, found);
+  }
+
+  private updateFlags(t: number, cx: number, cz: number): void {
+    if (this.flags.length === 0) return;
+    const pos = this.flagPos.array as Float32Array;
+    const nor = this.flagNor.array as Float32Array;
+    const perFace = (FLAG_SEG + 1) * 2;
+    let any = false;
+    for (let f = 0; f < this.flags.length; f++) {
+      const fl = this.flags[f];
+      const ddx = fl.x - cx;
+      const ddz = fl.z - cz;
+      if (ddx * ddx + ddz * ddz > FLAG_RANGE * FLAG_RANGE) continue;
+      any = true;
+      const yaw = fl.yaw + 0.3 * Math.sin(t * 0.31 + fl.phase);
+      const ax = Math.cos(yaw);
+      const az = Math.sin(yaw);
+      const nx = -az;
+      const nz = ax;
+      const gust = 0.75 + 0.25 * Math.sin(t * 0.9 + fl.phase * 1.7);
+      for (let k = 0; k <= FLAG_SEG; k++) {
+        const s = k / FLAG_SEG;
+        const wave = Math.sin(t * 5.5 * gust - s * 5.2 + fl.phase) * 0.2 * fl.len * s;
+        const along = fl.len * s * (1 - 0.1 * s * Math.abs(Math.sin(t * 2.3 + fl.phase)));
+        const tx = fl.x + ax * along + nx * wave;
+        const tz = fl.z + az * along + nz * wave;
+        const ty = fl.y - fl.len * 0.08 * s * s * (1 + Math.sin(t * 3.1 + fl.phase));
+        const drop = fl.hgt * fl.drops[k];
+        for (let side = 0; side < 2; side++) {
+          const o = ((f * 2 + side) * perFace + 2 * k) * 3;
+          const sg = side ? -1 : 1;
+          pos[o] = tx;
+          pos[o + 1] = ty;
+          pos[o + 2] = tz;
+          pos[o + 3] = tx + nx * wave * 0.25;
+          pos[o + 4] = ty - drop;
+          pos[o + 5] = tz + nz * wave * 0.25;
+          for (let v = 0; v < 2; v++) {
+            nor[o + v * 3] = nx * sg;
+            nor[o + v * 3 + 1] = 0;
+            nor[o + v * 3 + 2] = nz * sg;
+          }
+        }
+      }
+    }
+    if (any) {
+      this.flagPos.needsUpdate = true;
+      this.flagNor.needsUpdate = true;
+    }
+  }
+
+  private updateSmoke(t: number): void {
+    const mesh = this.smoke;
+    if (!mesh) return;
+    const d = this.dummy;
+    const wx = Math.cos(WIND_YAW);
+    const wz = Math.sin(WIND_YAW);
+    let n = 0;
+    for (let s = 0; s < this.smokeAt.length; s++) {
+      const [bx, by, bz] = this.smokeAt[s];
+      for (let k = 0; k < PUFFS; k++) {
+        const u = (t * SMOKE_RATE + k / PUFFS + s * 0.37) % 1;
+        // nasce pequeno na boca da chaminé e some pequeno lá em cima
+        const fade = Math.min(1, u * 7) * Math.min(1, (1 - u) * 8);
+        const r = (SMOKE_R0 + (SMOKE_R1 - SMOKE_R0) * u) * (0.35 + 0.65 * fade);
+        const sway = Math.sin(t * 0.8 + k * 1.9 + s) * 0.7 * u;
+        d.position.set(bx + wx * u * SMOKE_DRIFT - wz * sway, by + u * SMOKE_RISE, bz + wz * u * SMOKE_DRIFT + wx * sway);
+        d.rotation.set(0, k * 1.3 + t * 0.1, 0);
+        d.scale.set(r, r * 0.55, r);
+        d.updateMatrix();
+        mesh.setMatrixAt(n++, d.matrix);
+      }
+    }
+    mesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateBeads(t: number, cam: { x: number; y: number; z: number }, day: number, found: readonly number[]): void {
+    const d = this.dummy;
+    d.rotation.set(0, 0, 0);
+    let n = 0;
+    const night = 1 - day;
+    for (let i = 0; i < this.lanterns.length; i++) {
+      const [x, y, z] = this.lanterns[i];
+      const dist = Math.hypot(x - cam.x, y - cam.y, z - cam.z);
+      // só de noite cresce, e no máximo ×3: de dia o acento crescido vira quadrado solto no céu
+      const grow = 1 + (LANTERN_GROW - 1) * night * Math.min(1, dist / LANTERN_FAR);
+      d.position.set(x, y, z);
+      d.scale.setScalar(LANTERN_R * grow * (1 + 0.08 * Math.sin(t * 3 + i)));
+      d.rotation.y = t * 0.6 + i;
+      d.updateMatrix();
+      this.beads.setMatrixAt(n++, d.matrix);
+    }
+    for (let i = 0; i < this.sparks.length; i++) {
+      const sp = this.sparks[i];
+      const dist = Math.hypot(sp.at[0] - cam.x, sp.at[2] - cam.z);
+      if (dist > SPARK_RANGE || found.includes(sp.id)) continue;
+      const near = Math.min(1, (SPARK_RANGE - dist) / 3);
+      d.position.set(sp.at[0], sp.at[1] + 0.08 * Math.sin(t * 2 + sp.id), sp.at[2]);
+      d.scale.setScalar(SPARK_R * near * (1 + 0.25 * Math.sin(t * 3 + sp.id)));
+      d.rotation.y = t * 0.9;
+      d.updateMatrix();
+      this.beads.setMatrixAt(n++, d.matrix);
+    }
+    this.beads.count = n;
+    this.beads.visible = n > 0;
+    this.beads.instanceMatrix.needsUpdate = n > 0;
+  }
+}

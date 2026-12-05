@@ -40,13 +40,31 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 - [x] Interior do Túmulo de Ossofundo (masmorra 34×30), a Pedra de Brasa.
 - [x] Cume do Pico da Cinza: o duelo do dragão como clímax; os seguintes da linhagem vêm chamados.
 - [x] Experiência, níveis, vantagens.
-- [ ] **Personas** (rodada 3) e correções.
+- [x] **Personas** (rodada 3): Ragnar 6, Lúcia 5, Dário 6, Kenji 6, Marina 6. Correções em `tasks/criticas.md`:
+      água com marca própria, dragão refeito, inimigo em combate com aro em acento, esmagão com aviso,
+      regras de recuo/recarga/bote, santuário uma vez por dia, prêmios do guardião e do dragão.
 
 ### E4: acabamento
 - [x] Desempenho: props em pedaços com recorte por frustum, terreno em ladrilhos, colisão sem alocação.
 - [x] Nível de detalhe distante das árvores; lições de medição no swiftshader (`readPixels`, cópia congelada).
 - [x] README e CLAUDE.md do mundo aberto.
-- [ ] Conferência final no navegador e revisão abaixo.
+- [x] **Personas** (rodada 4, final): Ragnar 7, Lúcia 6, Dário 7, Kenji 7, Marina 7.
+- [x] Correções da rodada 4 (detalhe e o que não foi feito em `tasks/criticas.md`):
+  - [x] Fogo do farol: de dia só a chama no topo; de noite, lume menor.
+  - [x] Margem da água (linha de horizonte no lago).
+  - [x] `!` de missão com 2×2 células e fundo de tinta.
+  - [x] Mapa centralizado, tomando a tela.
+  - [x] Besta menor (0,5).
+  - [x] Bússola: só os três lugares conhecidos mais próximos.
+  - [x] `?mid` passa pelos prêmios de verdade (`src/lib/midgame.ts`).
+  - [x] Vinheta de dano que aparece no escuro; anel do esmagão conferido em print.
+  - [x] Atores fora do mapa de sombra (sombra-disco); aro só com figura no frustum; matrizes uma vez por quadro;
+        cortes do alfa gerados das constantes.
+  - [x] Acento só no golpe armado (não em toda figura em combate).
+  - [x] (subagente) Lobo refeito, com olhos em acento. De frente e de longe ainda não se lê como lobo.
+  - [x] (subagente) Sinal por tipo de achado. A fumaça chama; mirante e carroça ainda são fracos.
+  - [x] (subagente) Regras: santuário por dia vivido, couraça de escama, XP do dragão crescente, modelo de poções.
+- [x] Conferência final no navegador e revisão abaixo.
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".
@@ -56,4 +74,15 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 5. Jogadora casual que nunca jogou RPG: entende o que fazer? onde ir? lê o HUD?
 
 ## Revisão
-(preencher ao fim de cada entrega)
+- **O que existe**: um vale de ~640 × 640 m com dez lugares, onze personagens, cinco missões, 21 achados com sinal
+  próprio, uma cripta com guardião e uma linhagem de dragões; combate com telegrafia (acento = golpe armado, anel do
+  esmagão, vinheta do lado do golpe); economia com santuário por dia vivido; tudo desenhado por um filtro ASCII de
+  1 bit com acento. 863 testes, tipos e build verdes.
+- **Notas das personas por rodada**: E1 5·5·5·5·5 → E2 6·5·6·6·6 → E3 6·5·6·6·6 → E4 7·6·7·7·7
+  (Ragnar · Lúcia · Dário · Kenji · Marina).
+- **O que os críticos ainda não aceitam** (e têm razão): a mata de dia é ruído e figura pequena de frente não se lê
+  (Lúcia: "ainda não é ultra bonita"); os achados não puxam de longe o bastante (Ragnar: "pedaço vertical bem feito,
+  não um mundo"); desempenho nunca foi medido em GPU de verdade (Kenji).
+- **Como foi verificado**: `tsc`, `vitest` e `vite build`; prints em Chromium por software a cada mudança de imagem
+  (galerias de 24 prints de cópia congelada pras personas). Animação, som e sensação de controle não foram vistos
+  por ninguém: só quadro parado e teste de regra.

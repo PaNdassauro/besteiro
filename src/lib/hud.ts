@@ -86,3 +86,17 @@ export const snapUp = (px: number, cell: number): number => Math.ceil(px / cell 
 
 /** Posição (px) de uma caixa de largura `w` centrada numa tela de largura `screen`, num múltiplo da célula. */
 export const snapCenter = (screen: number, w: number, cell: number): number => Math.round((screen - w) / 2 / cell) * cell;
+
+/** Junta itens com três espaços, quebrando a linha antes de passar de `width` colunas (legenda do mapa). */
+export function wrapList(items: readonly string[], width: number, gap = "   "): string {
+  const lines: string[] = [];
+  let line = "";
+  for (const it of items) {
+    if (line !== "" && line.length + gap.length + it.length > width) {
+      lines.push(line);
+      line = it;
+    } else line = line === "" ? it : line + gap + it;
+  }
+  if (line !== "") lines.push(line);
+  return lines.join("\n");
+}

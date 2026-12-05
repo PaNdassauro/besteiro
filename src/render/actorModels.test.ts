@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, REST, type ActorLook, type Pose } from "./actorModels";
+import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, REST, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
+import { NO_OUTLINE_LAYER } from "./obra";
 
 const BUDGET: Record<ActorLook, number> = {
   ancia: 900,
@@ -28,7 +29,7 @@ const POSES: Record<string, Pose> = {
   dead: { ...REST, dead: 1 },
   talk: { ...REST, talk: 1, time: 0.7 },
   hurt: { ...REST, hurt: 1 },
-  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3 },
+  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12 },
 };
 
 function meshes(m: ActorModel): THREE.Mesh[] {
@@ -173,7 +174,7 @@ describe.each(ACTOR_LOOKS)("%s", (look) => {
     expect(a.group).not.toBe(b.group);
   });
 
-  it("sombras ligadas no sólido e desligadas no que brilha", () => {
+  it("sombras ligadas no sólido (menos o lobo) e desligadas no que brilha", () => {
     const m = new ActorModel(look);
     for (const mesh of meshes(m)) {
       const mat = mesh.material;
@@ -185,7 +186,7 @@ describe.each(ACTOR_LOOKS)("%s", (look) => {
       } else {
         expect(mat).toBeInstanceOf(THREE.MeshLambertMaterial);
         expect((mat as THREE.MeshLambertMaterial).vertexColors).toBe(true);
-        expect(mesh.castShadow).toBe(true);
+        expect(mesh.castShadow).toBe(look !== "lobo"); // o lobo não entra no mapa de sombra
         expect(mesh.receiveShadow).toBe(true);
       }
     }
@@ -202,7 +203,7 @@ describe.each(ACTOR_LOOKS)("%s", (look) => {
     };
     try {
       for (let i = 0; i < 1000; i++) {
-        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016 });
+        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40 });
       }
     } finally {
       THREE.BufferGeometry.prototype.setAttribute = origSet;
@@ -312,5 +313,106 @@ describe("pose", () => {
     const rest = m.joints.torso.rotation.x;
     m.pose({ ...REST, hurt: 1 });
     expect(m.joints.torso.rotation.x).toBeGreaterThan(rest + 0.2);
+  });
+});
+
+describe("lobo: silhueta que se lê", () => {
+  const meshesOf = (m: ActorModel, joint: string): THREE.Mesh[] => meshes(m).filter((x) => x.parent === m.joints[joint]);
+  /** Vértices de uma malha no espaço do mundo (a pose e a matriz já aplicadas). */
+  const worldVerts = (mesh: THREE.Mesh): THREE.Vector3[] => {
+    const pos = mesh.geometry.getAttribute("position");
+    return Array.from({ length: pos.count }, (_, i) => new THREE.Vector3().fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld));
+  };
+  const rest = (): ActorModel => {
+    const m = new ActorModel("lobo");
+    m.pose(REST);
+    m.group.updateMatrixWorld(true);
+    return m;
+  };
+
+  it("a caixa do lobo tem comprimento de pelo menos 1,8 vez a altura do dorso", () => {
+    const m = rest();
+    const all = box(m, false);
+    const back = new THREE.Box3();
+    for (const mesh of meshesOf(m, "body")) back.union(new THREE.Box3().setFromObject(mesh, true));
+    expect(all.max.z - all.min.z).toBeGreaterThanOrEqual(1.8 * back.max.y);
+    expect(back.max.y).toBeGreaterThan(0.95); // lobo grande: cernelha perto de 1 m
+  });
+
+  it("as orelhas ficam acima do topo do crânio e bem separadas", () => {
+    expect(WOLF_EAR_TIP).toBeGreaterThan(WOLF_SKULL_TOP + 0.2);
+    const m = new ActorModel("lobo");
+    const [head] = meshesOf(m, "neck");
+    const v = Array.from({ length: head.geometry.getAttribute("position").count }, (_, i) => new THREE.Vector3().fromBufferAttribute(head.geometry.getAttribute("position"), i));
+    const above = v.filter((p) => p.y > WOLF_SKULL_TOP + 1e-6);
+    expect(Math.max(...above.map((p) => p.y))).toBeCloseTo(WOLF_EAR_TIP, 5);
+    // nada acima do crânio perto do meio: são duas orelhas, uma de cada lado
+    expect(above.some((p) => p.x > 0)).toBe(true);
+    expect(above.some((p) => p.x < 0)).toBe(true);
+    expect(Math.min(...above.map((p) => Math.abs(p.x)))).toBeGreaterThanOrEqual(WOLF_EAR_GAP);
+  });
+
+  it("a cabeça fica abaixo da cernelha na pose parada, com o focinho à frente do peito", () => {
+    const m = rest();
+    const back = new THREE.Box3();
+    for (const mesh of meshesOf(m, "body")) back.union(new THREE.Box3().setFromObject(mesh, true));
+    const [head] = meshesOf(m, "neck");
+    // o crânio sem as orelhas: o que está no próprio nível do topo do crânio ou abaixo
+    const local = head.geometry.getAttribute("position");
+    const skull = worldVerts(head).filter((_, i) => local.getY(i) <= WOLF_SKULL_TOP + 1e-6);
+    expect(Math.max(...skull.map((p) => p.y))).toBeLessThan(back.max.y - 0.1);
+    expect(Math.min(...skull.map((p) => p.z))).toBeLessThan(back.min.z); // focinho passa da frente do peito
+  });
+
+  it("os dois olhos são de acento, fora do contorno, e crescem com a distância até um teto", () => {
+    const m = new ActorModel("lobo");
+    const eyes = meshesOf(m, "eyes");
+    expect(eyes).toHaveLength(1);
+    const [eye] = eyes;
+    const mat = eye.material;
+    expect(mat).toBeInstanceOf(THREE.MeshBasicMaterial);
+    expect((mat as THREE.MeshBasicMaterial).color.getHex()).toBe(ACTOR_GLOW);
+    expect((mat as THREE.MeshBasicMaterial).fog).toBe(false);
+    expect(eye.layers.mask).toBe(1 << NO_OUTLINE_LAYER);
+    expect(eye.castShadow).toBe(false);
+    // dois olhos: duas nuvens de vértices, uma de cada lado do plano do meio, de tamanho igual
+    const pos = eye.geometry.getAttribute("position");
+    let left = 0;
+    let right = 0;
+    for (let i = 0; i < pos.count; i++) {
+      expect(Math.abs(pos.getX(i))).toBeGreaterThan(0.9);
+      if (pos.getX(i) < 0) left++;
+      else right++;
+    }
+    expect(left).toBe(right);
+    expect(left).toBeGreaterThan(0);
+    const size = (dist: number): number => {
+      m.pose({ ...REST, dist });
+      return m.joints.eyes.scale.x;
+    };
+    expect(size(0)).toBeCloseTo(0.03, 5); // sem câmera: tamanho real
+    expect(size(3)).toBeCloseTo(0.03, 5); // de perto: tamanho real
+    expect(size(30)).toBeGreaterThan(size(10));
+    expect(size(10)).toBeGreaterThan(size(3));
+    expect(size(30) * 2).toBeGreaterThan(0.5); // a 30 m, ~1 célula (~0,6 m) de diâmetro
+    expect(size(5000)).toBeLessThanOrEqual(0.3);
+    m.pose({ ...REST, dead: 1 });
+    expect(m.joints.eyes.visible).toBe(false);
+  });
+
+  it("nenhuma malha do lobo projeta sombra no mapa de sombra", () => {
+    const m = new ActorModel("lobo");
+    for (const mesh of meshes(m)) expect(mesh.castShadow).toBe(false);
+  });
+
+  it("de frente, as patas dianteiras deixam um vão entre elas", () => {
+    const m = rest();
+    const l = new THREE.Box3().setFromObject(m.joints.kneeFL, true);
+    const r = new THREE.Box3().setFromObject(m.joints.kneeFR, true);
+    expect(r.min.x - l.max.x).toBeGreaterThan(0.2);
+  });
+
+  it("tem 13 malhas: o corpo, a cabeça, a mandíbula, a cauda, os olhos e oito segmentos de pata", () => {
+    expect(meshes(new ActorModel("lobo"))).toHaveLength(13);
   });
 });

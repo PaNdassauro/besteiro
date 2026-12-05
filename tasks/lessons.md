@@ -46,3 +46,19 @@
   atravessa ou se anda por baixo não pode ter malha na altura do olho, do menor ao maior tamanho.
 - **Passe de cor e passe de geometria têm de desenhar o mesmo lado da face.** Cor com face única e normal com
   face dupla dão profundidade de parede onde a cor mostra o céu (`ObraPass.normalFor`).
+- **Print de estado curto, forçado pelo `__game`: force a causa, não o efeito.** Pra ver o anel do esmagão escrevi
+  `blow = "esmagao"` no guardião a cada quadro e o anel não apareceu; concluí que podia estar quebrado. Não estava: a
+  simulação recalcula `blow` a partir de `swings` no passo seguinte. Com `swings = 2` o anel saiu no primeiro print.
+  Regra: antes de forçar um campo, ver quem o escreve; forçar a entrada que a regra lê.
+- **"Mancha" num print pode ser a cena, e não o filtro.** Dois críticos leram o bandido a um metro da câmera como
+  "pedra com fiapos vermelhos". Antes de mexer no filtro, olhar o que está naquele ponto (distância dos atores à
+  câmera). E print de combate se tira com o inimigo a 6–12 m, não em cima do jogador.
+- **Atalho de depuração também passa pela regra.** O `?mid` escrevia `found` e `gold` direto e os críticos viram a
+  costura (achado sem prêmio, 0 de XP depois de três lobos). Cenário de print mora em `src/lib`, chama as funções
+  de verdade e tem teste.
+- **Crase em comentário de GLSL dentro de template string fecha a string.** O erro aparece como `';' expected`
+  numa linha de comentário. Sem crase em shader embutido.
+- **Limite de uso no meio de uma rodada de subagentes**: parar os que estão rodando, dizer ao usuário o que ficou
+  pronto, e retomar cada um com mensagem (o contexto deles fica guardado) em vez de lançar de novo.
+- **Mesmos críticos, rodada a rodada**: retomar o subagente da rodada anterior e pedir que confira, no print ou no
+  código, cada ponto que a tabela diz ter feito. Eles desmentem a tabela (aconteceu em todas as rodadas).

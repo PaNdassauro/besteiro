@@ -219,3 +219,96 @@ Os números de antes/depois abaixo foram medidos no mesmo aparelho (renderizador
 | Na vila não aparece `!` e não sei qual figura é a Odila | **feito**: um `!` em acento em cima do alvo da missão quando ele está à vista (até 70 m) |
 | A missão dos prints não bate com o lugar | **feito** (`?mid`) |
 | Lago sem onda; farol sem luz; carroça e lobos que não achei | **em parte** (ver Lúcia e Ragnar) |
+
+## Rodada 4 — entrega E4 (fechamento)
+
+Galeria de 24 prints do commit `c71a4d2` (quase todos com `?mid`), de uma cópia congelada. Notas: Ragnar 7 ·
+Lúcia 6 · Dário 7 · Kenji 7 · Marina 7 (na rodada 3: 6, 5, 6, 6, 6). Cada um conferiu, no print ou no código, o
+que a tabela da rodada 3 dizia ter feito; o que não conferia está abaixo.
+
+Vereditos, nas palavras deles:
+- **Ragnar**: "Ainda não recomendaria como RPG de mundo aberto; recomendaria como um pedaço vertical bem feito.
+  Falta o motivo pra sair da estrada."
+- **Lúcia**: "Ainda não é ultra bonita. Há quadros que já são obra (cripta, noites, dragão no crepúsculo); os de dia
+  na mata continuam ruído. A imagem pede menos marca, não mais."
+- **Dário**: "Combate e risco aguentam uma partida inteira. A economia não: a tecla T anula o santuário."
+- **Kenji**: "Pelo código, não roda a 60 quadros em vídeo integrado no pior caso. Nada foi medido em GPU de verdade."
+- **Marina**: "Jogaria uns 40 minutos com gosto. Desistiria na mata, atirando em manchas."
+
+### Lúcia (direção de arte) — 6
+| Ponto | O que foi feito |
+|---|---|
+| O acento perdeu a hierarquia: tudo que é hostil acende; no print 05 há fiapos vermelhos "pela pedra" | **feito, depois de eu ter dito que não faria**: a "pedra" do 05 era um bandido a um metro da câmera, e como três críticos tinham elogiado o aro vermelho eu ia deixar. O laboratório do lobo mudou a conta: a 15 m o bicho tem 3 × 4 células e o aro em acento come a silhueta. Agora o acento é só do **golpe armado** (preparo, bote, mira do arqueiro); em combate sem golpe armado a figura tem o aro de papel de toda figura, e o lobo tem os olhos em acento |
+| Bloco de papel na noite do lago (14) | **não é inversão**: é a parede do abrigo do cais a 3 m, acesa pela lanterna do besteiro. Sem mudança |
+| O lume do farol flutua como mancha (14) e de dia é um quadrado vermelho no céu | **feito**: de dia é só a chama no topo da torre; o lume cresce com a noite e ficou ~30% menor (`worldView.ts`, `BEACON_FULL`) |
+| Lago de dia igual ao céu, sem linha de horizonte (13) | **feito**: a borda entre água e terra/céu vira traço (`shoreAt` no PREP). Conferido em print |
+| Ruído da mata (23, 24, 15); tronco perto da câmera sem leitura | **não feito**: pede uma regra de tom nova pro miolo da mata (meio-tom de marca única). É a maior dívida de imagem que fica |
+| A besta ainda é a maior massa preta | **em parte**: escala 0,56 → 0,5. Meio-tom na besta continua não feito |
+| `!` da Odila com 1 célula | **feito**: 2 × 2 células com fundo de tinta. Conferido em print |
+| Lobos: retângulos de pé | ver Ragnar |
+
+### Ragnar (mundo aberto) — 7
+| Ponto | O que foi feito |
+|---|---|
+| `?mid` é cenário pintado: achados sem prêmio, nível 1 com 0 de XP depois de três lobos | **feito**: `src/lib/midgame.ts` passa cada achado por `rewardFind` e cada abate por `notify` (com teste). No print novo: 40 virotes, 3 frascos, 197 de ouro |
+| Achado não se reconhece nem de perto; nenhum chama de longe; a pista promete fumaça que não existe | ver "Sinais de achado" abaixo |
+| Lobo sem silhueta de lobo e sumindo à noite | ver "Lobo" abaixo |
+| Lume do farol solto no céu de dia | **feito** (ver Lúcia) |
+| Duelo no meio do platô, e não na borda de frente pro vale | **não feito**: mexe na arena, na colisão e na IA do dragão |
+| A escama "não paga nada" | **feito** (ver Dário) |
+| Carroça a 10 m igual à rodada 3 | ver "Sinais de achado" |
+
+### Dário (sistemas) — 7
+| Ponto | O que foi feito |
+|---|---|
+| A tecla T vira o dia e renova o santuário de graça (24 toques) | **feito**: o santuário conta **dia vivido** (`SHRINE_RENEW_SECONDS` = 960 s de jogo simulado; `shrineAt` guarda o `time` do gole). T só gira o relógio. Teste "esperar com T não renova o santuário; um dia vivido renova"; save antigo carrega com os santuários prontos |
+| O teste de economia define o gasto com poção como o próprio ponto de empate | **feito**: `src/lib/rpg/potionModel.ts` tira o número de dano esperado ÷ cura − santuário − saque (9 poções, antes 7 por definição). O teste do selo agora prova a troca: quem gasta 30% menos ganha mais com o Dago, quem gasta 30% mais, com a Sága. As premissas do modelo (golpes levados por inimigo, 6 dias de partida) são julgamento, não medição de partida jogada |
+| Fim de jogo sem destino pro ouro e pras escamas; XP fixo por dragão | **feito**: couraça de escama no Bram (3 camadas a 2, 3 e 4 escamas, −8% de dano cada, entra em `damageTakenMult`); XP do dragão = 60 × rodada^1,5. **Não feito**: destino novo pro ouro depois das melhorias |
+| Anel do esmagão sem print | **conferido agora** em print (anel e disco em acento no chão da sala do guardião). O meu primeiro print forçado não mostrava o anel porque o teste estava errado (forcei o estado sem acertar `swings`); o código estava certo |
+| Munição infinita no duelo | **de propósito** ("virotes sem fim (em brasa)" no HUD): é o que a Pedra de Brasa dá |
+| Bandido sozinho visto de 16 m ainda cai sem dano | **aceito e testado**, como na rodada 3 |
+
+### Kenji (engenharia gráfica) — 7
+| Ponto | O que foi feito |
+|---|---|
+| Pico do quadro de sombra: bicho se mexendo refaz o mapa 4× por segundo | **feito**: gente e bicho saíram do mapa de sombra (`castShadow = false`) e ganharam sombra-disco instanciada (uma chamada). O mapa só se refaz por foco, sol ou cena. **Não medido** em GPU de verdade |
+| Cor e geometria em dois passes (MRT) | **não feito**: é a maior obra que sobra no filtro |
+| `updateMatrixWorld` em cada passe; lista do passe de geometria refeita todo quadro | **em parte**: matrizes uma vez por quadro (`matrixWorldAutoUpdate = false` + uma chamada em `render`). A lista guardada não foi feita |
+| Marcas no alfa com limiares à mão no GLSL | **feito**: `GEO_CUTS` gera os cortes a partir das constantes; teste de folga (≥ 10 degraus de 8 bits) e de que os materiais de marca escrevem o alfa cru. Leitura de texel de volta não dá no vitest (sem WebGL) |
+| `figures` ligado com qualquer bicho a 150 m | **feito**: só liga com figura dentro do frustum. Dilatação por célula no MATCH: não feita |
+| Menores (instanciadas do dragão sem recorte, saco fora da isca, revisão das props, índices `Uint32`) | **não feitos** |
+
+### Marina (joga pouco) — 7
+| Ponto | O que foi feito |
+|---|---|
+| Quadradinho vermelho flutuando no céu em 5 prints | **feito** (farol, ver Lúcia) |
+| Lobos são borrões | ver "Lobo" abaixo |
+| Mapa espremido à esquerda, com missão e barra de vida cortadas em volta | **feito**: o mapa toma a tela (tinta cobre o mundo e o HUD), fica no centro e a legenda quebra na largura dele (`wrapList`, com teste). Conferido em print |
+| Bússola "o o o ! o" | **feito**: só os três lugares conhecidos mais próximos |
+| Faixa preta no céu da vila (22) | **não mudei**: achei que fosse copa em cima da câmera, refiz o print de um ponto limpo (`tools/vista.ts`) e a faixa continua: é o zênite do crepúsculo, que em 1 bit passa de papel a tinta de uma vez. Fica como está; suavizar pede uma rampa própria pro céu |
+| Bolsa com nível 1 e 0 de XP | **feito** (`?mid` de verdade, ver Ragnar) |
+| "Não sei de onde veio o golpe" sem print | **conferido e corrigido**: no escuro a moldura não aparecia (não havia marca pra tingir); agora semeia cruzes em acento do lado do golpe |
+
+### Lobo (Ragnar, Lúcia e Marina pediram a mesma coisa)
+**Em parte.** Modelo refeito (cernelha a 1,05 m, ~2,2 m de comprimento, cabeça baixa à frente do peito, orelhas
+grandes e separadas, cauda erguida, vão entre as patas dianteiras, 13 malhas) e olhos em acento que crescem com a
+distância até ~1 célula. De lado e de três quartos lê-se um bicho baixo e comprido; de noite os olhos o acham.
+**De frente, a 8–25 m, ainda não se diz "é um lobo"**: são 3 × 4 células com duas orelhas. Foi esse laboratório que
+me fez tirar o aro em acento de toda figura em combate (ver Lúcia).
+
+### Sinais de achado (Ragnar)
+**Em parte.** Cada tipo de achado ganhou um sinal (`src/render/world/findSigns.ts`, 5 chamadas de desenho, 2.090
+triângulos, nada no mapa de sombra): fumaça nas cabanas cuja pista promete fumaça, mastro com estandarte e lanterna
+nos mirantes, arcos de lona e mastro nas carroças, menir com sulco nos altares, coluna quebrada nas ruínas, mastro
+com vela nos botes, cruz torta nas covas, um trapo no esconderijo; e um losango em acento sobre o baú fechado a
+menos de 15 m. O que os prints mostram: a **fumaça** chama a 60 m (um tufo de tinta acima da mata, mais "nuvem num
+poste" do que coluna); **altar, ruína e bote** leem a 35 m; o **brilho do baú** lê bem a 8 m; o **mirante** a 80 m é
+um bloco pequeno que o olho pula; a **carroça** continua sem se ler como carroça (fica colada à mata preta). Acima
+de ~80 m só a lanterna do mirante à noite, no limite de uma célula. O horizonte promete mais do que antes, mas o
+"motivo pra sair da estrada" do Ragnar não está resolvido.
+
+### O que fica de dívida, em ordem
+1. Miolo da mata de dia (ruído) e leitura de figura pequena de frente (lobo). É a nota 6 da Lúcia.
+2. Achado que chame de longe de verdade (clareira em volta, sinal maior) e pague mais.
+3. Cor e geometria num passe (MRT) e medição em GPU de verdade: até lá "60 quadros em vídeo integrado" é leitura.
+4. Destino pro ouro no fim do jogo; duelo na borda do platô.

@@ -124,11 +124,10 @@
       #mark {
         display: none;
         color: var(--accent);
+        background: var(--ink);
         font-weight: bold;
         text-align: center;
-        text-shadow:
-          1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 1px 0 var(--ink), 0 -1px 0 var(--ink),
-          0 0 3px var(--ink);
+        box-sizing: border-box;
       }
       #cross.hit {
         color: var(--accent);
@@ -153,6 +152,9 @@
         display: none;
       }
       #panel.map {
+        /* o mapa toma a tela: a tinta cobre o mundo e o resto do HUD (que aparecia cortado em volta) */
+        outline: 100vmax solid var(--ink);
+        z-index: 5;
         max-width: none;
         font-size: 12px;
         line-height: 1.05;

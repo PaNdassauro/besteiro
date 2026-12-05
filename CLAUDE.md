@@ -40,6 +40,7 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
   - `world/` — o vale: `terrain.ts` + `field.ts` (relevo, água, mata, estrada em grade de 2 m), `layout.ts`
     (lugares e estradas), `scatter.ts` (~54 mil props), `sites.ts` + `types.ts` (construções), `finds.ts`
     (achados à mão), `crypt.ts` (a masmorra), `collide.ts`.
+  - `midgame.ts` — o `?mid`: um jogo pelo meio que passa pelos prêmios e pela experiência de verdade.
   - `game.ts`, `dragon.ts`, `player.ts`, `upgrades.ts`, `tuning.ts` — o duelo do dragão e o besteiro (herdados
     da arena; `upgrades.ts` e `tuning.ts` valem pros dois modos). `hud.ts` barras, bússola, grade do HUD.
 - **Desenho em `src/render`**: só lê o estado.
@@ -47,11 +48,16 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     material (`userData.geoMaterial`, ou o chapado pra quem está na `SILHOUETTE_LAYER`, ou o de normais); depois
     PREP (tom + contorno por amostra, 4×6 amostras por célula), MATCH (escolhe o glifo: pela forma do traço onde
     há contorno, pela rampa ` .':-=+` onde não há; polaridade por célula, alternada em xadrez no meio-tom) e FINAL
-    (atlas de glifos, paleta, moldura de dano/perigo/foco). O alfa do passe de geometria marca quem é figura
-    (0,5: gente e bicho, ganham aro de papel de dia) e quem só tem silhueta (0,75: a besta).
+    (atlas de glifos, paleta, moldura de dano/perigo/foco). O alfa do passe de geometria marca a classe de cada
+    malha: 0,25 água (tom liso, traços e margem), 0,5 gente e bicho (aro de papel), 0,6 inimigo em combate e
+    dragão (aro em acento), 0,75 a besta (só silhueta), 1 o resto. Os cortes entre as classes saem das constantes
+    (`GEO_CUTS`); material de marca é `transparent` + `NoBlending` + `forceSinglePass`, senão a marca some calada.
   - `worldView.ts` — a cena: relevo em ladrilhos, `world/propField.ts` (props instanciadas por pedaço, com
-    modelo distante), `world/siteMeshes.ts`, `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
-    `actorModels.ts` (gente e bicho articulados), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`.
+    modelo distante), `world/siteMeshes.ts`, `world/findSigns.ts` (o sinal de cada achado: fumaça, mastro,
+    menir…), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
+    `actorModels.ts` (gente e bicho articulados), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
+    não entram no mapa de sombra (ele só se refaz por foco, sol ou cena: `shadowGate.ts`); cada um tem um disco no
+    chão, numa instanciada só.
 - `src/worldMain.ts` — entrada do mundo: teclas, laço, HUD e painéis em DOM (presos à grade de células por
   `snapHud`), avisos, salvamento automático (`besteiro.save.v2` no localStorage). `src/sfx.ts` — sons sintetizados.
 

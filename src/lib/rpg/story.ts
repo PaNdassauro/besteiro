@@ -60,8 +60,10 @@ export type Story = {
   heardHints: number[];
   /** Notas lidas (ids de `lore.ts`), na ordem em que foram lidas. */
   notes: string[];
-  /** Escamas de dragão guardadas: um troféu por dragão da linhagem abatido (a bolsa mostra). */
+  /** Escamas de dragão ganhas: uma por dragão da linhagem abatido. As que Bram já forjou saem da conta (`scalesHeld`). */
   scales: number;
+  /** Camadas de couraça de escama que Bram já forjou (0 a `SCALE_ARMOR_TIERS`); cada uma reduz o dano que se leva. */
+  scaleArmor: number;
 };
 
 export function createStory(): Story {
@@ -85,6 +87,7 @@ export function createStory(): Story {
     heardHints: [],
     notes: [],
     scales: 0,
+    scaleArmor: 0,
   };
 }
 
@@ -124,6 +127,16 @@ export function xpForLevel(level: number): number {
   }
   return total;
 }
+
+/**
+ * XP do dragão da linhagem na rodada `round` (1 = o primeiro): 60 × rodada^1,5, arredondado.
+ * Por quê: o dragão fica mais forte a cada rodada (`createDragon(round)`) e o degrau de nível cresce 1,25×; um valor
+ * fixo de 60 vira troco já no nível 8 (degrau ~480), e linear (60 × rodada) ainda é troco no 15 (degrau ~1.800).
+ * Com 1,5 a rodada 9 vale 1.620, quase um degrau inteiro do nível 14, e a rodada 16 vale 3.840, um do nível 18.
+ * Como a curva é sublinear no degrau, o teto (nível 30, 258 mil de XP) só se alcança lá pela rodada 40 só com dragões.
+ */
+export const DRAGON_XP_BASE = 60;
+export const dragonXp = (round: number): number => Math.round(DRAGON_XP_BASE * Math.max(1, Math.floor(round)) ** 1.5);
 
 /** Experiência de um abate: uma fonte só, `ACTOR[kind].xp`. Tipo desconhecido não rende nada. */
 const killXp = (kind: string): number => (Object.prototype.hasOwnProperty.call(ACTOR, kind) ? ACTOR[kind as ActorKind].xp : 0);
@@ -311,18 +324,37 @@ export const DRAGON_GOLD = 120;
 /** Dano recebido com a Manopla do Guardião: −15%. */
 export const MANOPLA_MULT = 0.85;
 export const hasManopla = (s: Pick<Story, "flags">): boolean => s.flags.manopla === true;
-/** Quanto do dano o besteiro leva (1 sem troféu de defesa). */
-export const damageTakenMult = (s: Pick<Story, "flags">): number => (hasManopla(s) ? MANOPLA_MULT : 1);
+/**
+ * Couraça de escama (quarta melhoria de Bram, paga só em escamas): três camadas, a 2, 3 e 4 escamas. Cada camada
+ * deixa o besteiro levar 8% menos dano (multiplica com a Manopla); as três juntas, ~22% menos.
+ */
+export const SCALE_ARMOR_PRICES: readonly number[] = [2, 3, 4];
+export const SCALE_ARMOR_TIERS = SCALE_ARMOR_PRICES.length;
+export const SCALE_ARMOR_MULT = 0.92;
+/** Escamas que a couraça já gastou. */
+const scalesSpent = (s: Pick<Story, "scaleArmor">): number => SCALE_ARMOR_PRICES.slice(0, s.scaleArmor).reduce((a, b) => a + b, 0);
+/** Escamas na bolsa: as ganhas menos as que Bram forjou. */
+export const scalesHeld = (s: Pick<Story, "scales" | "scaleArmor">): number => Math.max(0, s.scales - scalesSpent(s));
+/** Preço em escamas da próxima camada, ou null se a couraça já está inteira. */
+export const scaleArmorPrice = (s: Pick<Story, "scaleArmor">): number | null => SCALE_ARMOR_PRICES[s.scaleArmor] ?? null;
+/** Quanto do dano o besteiro leva (1 sem troféu de defesa): Manopla e couraça de escama se multiplicam. */
+export const damageTakenMult = (s: Pick<Story, "flags" | "scaleArmor">): number =>
+  (hasManopla(s) ? MANOPLA_MULT : 1) * SCALE_ARMOR_MULT ** s.scaleArmor;
 
 /** Troféus permanentes que a bolsa lista: o que vale, com nome e texto em português. */
-export type Trophy = { id: "manopla" | "escama"; name: string; desc: string; n: number };
-export function trophies(s: Pick<Story, "flags" | "scales">): Trophy[] {
+export type Trophy = { id: "manopla" | "escama" | "couraEscama"; name: string; desc: string; n: number };
+export function trophies(s: Pick<Story, "flags" | "scales" | "scaleArmor">): Trophy[] {
   const out: Trophy[] = [];
   if (hasManopla(s)) {
     out.push({ id: "manopla", name: "Manopla do Guardião", desc: "Ossos e ferro frio do fundo do túmulo. Você apanha 15% menos, em qualquer luta.", n: 1 });
   }
-  if (s.scales > 0) {
-    out.push({ id: "escama", name: "Escama de dragão", desc: "Ainda quente. Cada dragão da linhagem deixa uma. Não paga nada: prova que você esteve lá.", n: s.scales });
+  if (s.scaleArmor > 0) {
+    const pct = Math.round((1 - SCALE_ARMOR_MULT ** s.scaleArmor) * 100);
+    out.push({ id: "couraEscama", name: "Couraça de escama", desc: `Escama de dragão forjada por Bram. Você apanha ${pct}% menos, em qualquer luta.`, n: s.scaleArmor });
+  }
+  const held = scalesHeld(s);
+  if (held > 0) {
+    out.push({ id: "escama", name: "Escama de dragão", desc: "Ainda quente. Cada dragão da linhagem deixa uma. Bram troca escamas por couraça.", n: held });
   }
   return out;
 }
@@ -457,7 +489,8 @@ export type Happening =
   | { type: "kill"; kind: string }
   | { type: "pickup"; item: ItemId; n: number }
   | { type: "enter"; place: string }
-  | { type: "duelWon" };
+  /** `round`: a rodada da linhagem do dragão abatido (1 = o primeiro). */
+  | { type: "duelWon"; round: number };
 
 const ENTER_TOAST: Record<string, { flag: string; text: string }> = {
   cripta: { flag: "viu.cripta", text: "O ar da cripta pesa. Algo lá embaixo guarda a pedra." },
@@ -490,7 +523,7 @@ export function notify(story: Story, h: Happening): StoryEvent[] {
         setStage(story, ev, "linhagem", 5);
         gainXp(story, ev, 200);
       } else {
-        gainXp(story, ev, 60);
+        gainXp(story, ev, dragonXp(h.round));
       }
       break;
   }
@@ -787,7 +820,41 @@ const BRAM: TalkTree = {
           },
           next: "besta",
         },
+        // as escamas dos dragões são a moeda do fim do jogo: só aparece pra quem já abateu um
+        { label: "mostrar as escamas de dragão", show: (s) => s.scales > 0, next: "escama" },
         MAIS,
+        SAIR,
+      ],
+    },
+    escama: {
+      say: (s) => {
+        const price = scaleArmorPrice(s);
+        if (price === null) return "Não cabe mais escama naquele couro. Daqui pra frente você só enfeita.";
+        if (s.scaleArmor === 0) {
+          return `Escama de dragão... Isso fura o aço que eu forjo. Faço uma couraça com ela: ${price} escamas por camada e você apanha menos. Ouro não paga isso.`;
+        }
+        return `Mais uma camada? São ${price} escamas. Você tem ${scalesHeld(s)}.`;
+      },
+      opts: [
+        {
+          label: (s) => {
+            const price = scaleArmorPrice(s) ?? 0;
+            const base = `forjar uma camada de couraça (${price} escamas)`;
+            return scalesHeld(s) < price ? `${base} — falta escama` : base;
+          },
+          show: (s) => scaleArmorPrice(s) !== null,
+          can: (s) => {
+            const price = scaleArmorPrice(s);
+            return price !== null && scalesHeld(s) >= price;
+          },
+          run: (s, ev) => {
+            s.scaleArmor += 1;
+            const pct = Math.round((1 - SCALE_ARMOR_MULT ** s.scaleArmor) * 100);
+            ev.push({ type: "toast", text: `Couraça de escama: você apanha ${pct}% menos.` });
+          },
+          next: "escama",
+        },
+        voltar("ola"),
         SAIR,
       ],
     },
@@ -1380,6 +1447,7 @@ const storySchema = z
     heardHints: z.array(z.number().int()).default([]),
     notes: z.array(z.string()).default([]),
     scales: count.default(0),
+    scaleArmor: count.max(SCALE_ARMOR_TIERS).default(0),
   })
   .refine((s) => s.items.virote <= s.maxBolts, { message: "mais virotes que a aljava" });
 

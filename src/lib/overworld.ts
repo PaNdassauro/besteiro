@@ -23,6 +23,7 @@ import {
   createStory,
   damageTakenMult,
   DRAGON_GOLD,
+  scalesHeld,
   loadStory,
   lootFor,
   needsOre,
@@ -111,10 +112,10 @@ export type Overworld = {
   wet: boolean;
   rng: number;
   events: WorldEvent[];
-  /** Dia de jogo (0 no começo; vira quando o relógio passa da meia-noite, esperando ou não). */
+  /** Dia do relógio (0 no começo; vira na meia-noite, esperando ou não). Só conta o calendário: não renova santuário. */
   day: number;
-  /** Santuário (índice em `shrines()`, como texto) → último dia em que deu a água. Cada um enche os frascos uma vez por dia. */
-  shrineDay: Record<string, number>;
+  /** Santuário (índice em `shrines()`, como texto) → `time` em que deu a água. Renova depois de um dia vivido (`SHRINE_RENEW_SECONDS`). */
+  shrineAt: Record<string, number>;
   /** Hora do fim do passo anterior (acha a virada do dia, mesmo quando `T` pula uma hora). Não se salva. */
   prevHours: number;
 };
@@ -233,7 +234,7 @@ export function createOverworld(seed = 1): Overworld {
     rng: seed * 7919 + 13,
     events: [],
     day: 0,
-    shrineDay: {},
+    shrineAt: {},
     prevHours: START_HOURS,
   };
 }
@@ -390,7 +391,17 @@ function nearestShrine(s: Overworld): { i: number; d: number } | null {
 }
 
 /** Este santuário já deu a água no dia de jogo de hoje? (o HUD mostra "volta amanhã") */
-export const shrineUsedToday = (s: Pick<Overworld, "day" | "shrineDay">, i: number): boolean => s.shrineDay[String(i)] === s.day;
+/**
+ * Um dia vivido, em segundos de jogo simulado (`Overworld.time`): é o que o santuário leva pra dar a água de novo.
+ * Vale um ciclo inteiro do relógio (`DAY_SECONDS`), mas conta tempo andado, não hora do relógio: a tecla T,
+ * que só gira `hours`, não adianta nada.
+ */
+export const SHRINE_RENEW_SECONDS = DAY_SECONDS;
+/** A água deste santuário ainda não renovou? (marca no futuro, de save estragado, não trava: conta como renovada) */
+export const shrineSpent = (s: Pick<Overworld, "time" | "shrineAt">, i: number): boolean => {
+  const at = s.shrineAt[String(i)];
+  return at !== undefined && s.time >= at && s.time - at < SHRINE_RENEW_SECONDS;
+};
 
 const guardianAlive = (s: Overworld): boolean => s.combat.actors.some((a) => a.kind === "guardiao" && a.state !== "dead");
 
@@ -415,7 +426,7 @@ function findPrompt(s: Overworld): Prompt | null {
   const n = nearestNpc(s);
   const sh = s.story.items.pocao < s.story.maxFlasks ? nearestShrine(s) : null;
   if (sh !== null && (!n || sh.d < n.dist)) {
-    if (shrineUsedToday(s, sh.i)) return { kind: "shrine", label: "a água do santuário já se deu hoje: volte amanhã", used: true };
+    if (shrineSpent(s, sh.i)) return { kind: "shrine", label: "a água do santuário já se deu: volte depois de um dia de estrada", used: true };
     return { kind: "shrine", label: `beber da água do santuário: encher os frascos (${s.story.items.pocao}/${s.story.maxFlasks})`, used: false };
   }
   if (n) return { kind: "npc", label: `falar com ${n.npc.name}`, npc: n.npc };
@@ -489,7 +500,7 @@ function stash(s: Overworld): void {
 }
 
 /** O achado: o ouro do baú (menor que o da cripta) e o prêmio do tipo de achado. */
-function rewardFind(s: Overworld, find: Find): void {
+export function rewardFind(s: Overworld, find: Find): void {
   let r: number;
   [r, s.rng] = rand(s.rng);
   giveGold(s, chestGold(r));
@@ -535,16 +546,16 @@ export function interact(s: Overworld): number | null {
       s.events.push({ type: "found", find: pr.find });
       return null;
     case "shrine": {
-      // o santuário enche os frascos uma vez por dia de jogo (cada um): poção volta a custar ouro
+      // o santuário enche os frascos uma vez por dia vivido (cada um): poção volta a custar ouro
       const near = nearestShrine(s);
-      if (near && shrineUsedToday(s, near.i)) {
-        s.events.push({ type: "toast", text: "a água já se deu hoje. Volte amanhã." });
+      if (near && shrineSpent(s, near.i)) {
+        s.events.push({ type: "toast", text: "a água já se deu. Volte depois de um dia de estrada." });
         return null;
       }
       const missing = s.story.maxFlasks - s.story.items.pocao;
       if (missing > 0) give(s, "pocao", missing);
-      if (near) s.shrineDay[String(near.i)] = s.day;
-      s.events.push({ type: "toast", text: "a água do santuário é fria e amarga. Os frascos se enchem. Só volta a dar amanhã." });
+      if (near) s.shrineAt[String(near.i)] = s.time;
+      s.events.push({ type: "toast", text: "a água do santuário é fria e amarga. Os frascos se enchem. Só volta a dar depois de um dia de estrada." });
       return null;
     }
     case "sack":
@@ -678,15 +689,15 @@ function stepDuelZone(s: Overworld, input: Input, dt: number): void {
       s.duelOverT = 0;
       s.dragons += 1;
       s.story.flags.dragaoMorto = true;
-      pushStory(s, notify(s.story, { type: "duelWon" }));
+      pushStory(s, notify(s.story, { type: "duelWon", round: s.dragons })); // dragons já subiu: é a rodada do abatido
       giveGold(s, DRAGON_GOLD); // fixo: a linhagem não vira fazenda de ouro; o que fica é a escama
       s.story.scales += 1;
       s.events.push({
         type: "prize",
         id: "escama",
         name: "Escama de dragão",
-        text: `o dragão deixa uma escama. Você guarda ${s.story.scales}.`,
-        n: s.story.scales,
+        text: `o dragão deixa uma escama. Você guarda ${scalesHeld(s.story)}.`,
+        n: scalesHeld(s.story),
       });
     }
     s.duelOverT += dt;
@@ -868,7 +879,8 @@ const SaveSchema = z.object({
     .nullable(),
   // campos novos: dia de jogo e quando cada santuário deu a água pela última vez
   day: z.number().int().min(0).default(0),
-  shrineDay: z.record(z.string(), z.number().int().min(0)).default({}),
+  // `shrineDay` (dia do relógio) de saves antigos é ignorado: todos os santuários nascem prontos
+  shrineAt: z.record(z.string(), z.number().finite().min(0)).default({}),
   // campo novo (saves antigos não têm): quem da emboscada ainda está de pé
   ambush: z.array(z.object({ kind: z.enum(["bandido", "arqueiro"]), x: z.number().finite(), z: z.number().finite() })).default([]),
   stats: z.object({
@@ -919,7 +931,7 @@ export function saveGame(s: Overworld): string {
     fallen: s.fallen.map((f) => ({ origin: f.origin, t: f.t })),
     sack: d ? d.sack : s.sack,
     day: s.day,
-    shrineDay: s.shrineDay,
+    shrineAt: s.shrineAt,
     ambush: ambushers(s),
     stats: s.stats,
   });
@@ -952,7 +964,7 @@ export function loadGame(json: string): Overworld | null {
   s.found = r.data.found;
   s.sack = r.data.sack;
   s.day = r.data.day;
-  s.shrineDay = r.data.shrineDay;
+  s.shrineAt = r.data.shrineAt;
   s.prevHours = s.hours;
   // save de antes das escamas: cada dragão abatido já deixou a sua
   story.scales = Math.max(story.scales, s.dragons);

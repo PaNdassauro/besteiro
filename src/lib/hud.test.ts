@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { bar, compass, compassMarks, num, snapCenter, snapUp, yawTo } from "./hud";
+import { bar, compass, compassMarks, num, snapCenter, snapUp, wrapList, yawTo } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -239,5 +239,18 @@ describe("números e grade do HUD", () => {
     const x = snapCenter(1280, 102.4, 6.4);
     expect(x / 6.4).toBeCloseTo(Math.round(x / 6.4));
     expect(Math.abs(x + 51.2 - 640)).toBeLessThanOrEqual(3.2 + 1e-9);
+  });
+});
+
+describe("wrapList", () => {
+  it("quebra a legenda antes de passar da largura, sem partir um item", () => {
+    const out = wrapList(["S  Estrada do Sul", "V  Vau do Corvo", "E  Encruzilhada", "P  Pedras de Pé"], 40);
+    const lines = out.split("\n");
+    expect(lines).toEqual(["S  Estrada do Sul   V  Vau do Corvo", "E  Encruzilhada   P  Pedras de Pé"]);
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(40);
+  });
+  it("item maior que a largura fica sozinho na linha; lista vazia dá texto vazio", () => {
+    expect(wrapList(["abcdefghij", "k"], 5)).toBe("abcdefghij\nk");
+    expect(wrapList([], 10)).toBe("");
   });
 });

@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { FIGURE_GEO_MATERIAL } from "./obra";
+import { accentRadius } from "./dragonModel";
+import { FIGURE_GEO_MATERIAL, NO_OUTLINE_LAYER } from "./obra";
 
 /**
  * Gente e bichos do mundo aberto. Cada figura é uma hierarquia pequena de juntas (grupos) com uma malha por peça
@@ -61,9 +62,11 @@ export type Pose = {
   talk: number;
   /** Segundos, pra respiração e balanço. */
   time: number;
+  /** Metros até a câmera (0 = não se sabe: tamanho real). Os olhos em acento crescem com ela. */
+  dist: number;
 };
 
-export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0 };
+export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0 };
 
 /** Cor das partes que brilham (olhos dos mortos, brasa). */
 export const ACTOR_GLOW = 0xff6a18;
@@ -1106,79 +1109,107 @@ const HUMANS: Record<Exclude<ActorLook, "lobo">, HumanSpec> = {
 };
 
 // ---- lobo ---------------------------------------------------------------------
+// Lobo grande: ~1,05 m na cernelha, ~2,2 m do focinho à ponta da cauda. Lê-se de frente: cabeça baixa à
+// frente do peito, orelhas grandes e separadas, pernas afastadas com vão, cauda erguida, olhos em acento.
+// O desenho passa da caixa de colisão (raio 0,45) de propósito: o ASCII só enxerga o que tem ≥ 1 célula.
 
-const BODY_Y = 0.72;
-const W_UP = 0.3; // coxa
-const W_LOW_PAW = 0.355; // do joelho até o fundo da pata
+const BODY_Y = 0.78;
+const W_UP = 0.32; // coxa
+const W_LOW_PAW = 0.38; // do joelho até o fundo da pata
 const HIND_REST: readonly [number, number] = [0.5, -0.75]; // coxa, jarrete
 const FRONT_REST: readonly [number, number] = [0.04, -0.04];
+const FRONT_X = 0.17; // afastamento das patas (o vão entre elas lê-se de frente)
+const HIND_X = 0.16;
 
-type WolfPart = "body" | "neck" | "jaw" | "tail" | "frontU" | "frontL" | "hindU" | "hindL";
+// crânio e orelhas, no espaço da junta do pescoço (o teste lê estes números e a malha)
+const SKULL_Y = -0.07;
+const SKULL_H = 0.2;
+/** Topo do crânio (y local da junta `neck`). */
+export const WOLF_SKULL_TOP = SKULL_Y + SKULL_H / 2;
+/** Ponta das orelhas (y local da junta `neck`). */
+export const WOLF_EAR_TIP = WOLF_SKULL_TOP + 0.3;
+/** Meia-distância entre as orelhas no topo do crânio. */
+export const WOLF_EAR_GAP = 0.035;
+const EAR_X = 0.1;
+
+// olhos em acento: crescem com a distância pra nunca ficarem menores que ~1 célula (ver `accentRadius`)
+const EYE_BASE = 0.03; // raio real
+const EYE_K = 0.0095; // ~1 célula de diâmetro a qualquer distância (campo de visão 72°, célula ~13 px)
+const EYE_MAX = 0.3;
+const EYE_SPREAD = 2; // meia-distância entre os olhos, em raios (o vão cresce junto, senão viram uma mancha só)
+
+type WolfPart = "body" | "neck" | "jaw" | "tail" | "frontU" | "frontL" | "hindU" | "hindL" | "eyes";
 
 const WOLF: Record<WolfPart, (s: Soup, side: Side) => void> = {
   body: (s) => {
-    s.box([0, 0.02, -0.2], [0.24, 0.46, 0.42], FUR, { tx: 1.25 }); // peito fundo
-    s.box([0, 0.0, 0.15], [0.2, 0.3, 0.3], FUR); // cintura fina
-    s.box([0, 0.02, 0.34], [0.27, 0.36, 0.28], FUR);
-    s.box([0, 0.19, 0.12], [0.14, 0.06, 0.52], 0.22); // sela escura no lombo
-    s.box([0, -0.2, -0.15], [0.2, 0.05, 0.5], 0.7);
-    s.box([0, 0.2, -0.2], [0.16, 0.06, 0.36], FUR_D);
+    s.box([0, 0.02, -0.3], [0.22, 0.5, 0.46], FUR, { tx: 1.3 }); // peito fundo, ombro largo
+    s.box([0, 0.22, -0.3], [0.2, 0.1, 0.4], FUR_D, { tx: 1.1 }); // cernelha: o ponto mais alto do dorso
+    s.box([0, 0.0, 0.1], [0.2, 0.38, 0.36], FUR); // cintura fina
+    s.box([0, 0.0, 0.42], [0.27, 0.44, 0.34], FUR); // garupa
+    s.box([0, 0.2, 0.2], [0.15, 0.05, 0.6], 0.22); // sela escura no lombo
+    s.box([0, -0.235, -0.15], [0.2, 0.04, 0.5], 0.7); // barriga clara
   },
   neck: (s) => {
-    s.bar([0, 0.0, 0.02], [0, 0.07, -0.22], 0.2, 0.2, FUR);
-    // gola eriçada: espinhos em anel, apontando pra fora e pra trás
+    s.bar([0, 0.0, 0.14], [0, SKULL_Y, -0.2], 0.24, 0.26, FUR, { end: 0.8 }); // pescoço grosso, descendo
+    // gola eriçada: espinhos em arco atrás e embaixo da cabeça (nenhum sobe acima do crânio: as orelhas ficam sozinhas)
     for (let i = 0; i < 8; i++) {
-      const a = (i / 8) * TAU;
+      const a = ((i + 0.5) / 8) * TAU;
       const cx = Math.cos(a);
       const cy = Math.sin(a);
-      s.bar([cx * 0.1, 0.02 + cy * 0.1, -0.06], [cx * 0.19, 0.02 + cy * 0.19, 0.12], 0.1, 0.06, i % 2 ? FUR_D : FUR, { end: 0 });
+      if (cy > 0.5) continue;
+      s.bar([cx * 0.1, -0.1 + cy * 0.1, -0.06], [cx * 0.22, -0.1 + cy * 0.22, 0.12], 0.1, 0.06, i % 2 ? FUR_D : FUR, { end: 0 });
     }
+    s.box([0, SKULL_Y, -0.3], [0.24, SKULL_H, 0.26], FUR); // crânio
+    for (const x of [-1, 1]) s.bar([x * 0.1, -0.1, -0.28], [x * 0.22, -0.16, -0.19], 0.08, 0.05, FUR_D, { end: 0 }); // bochecha
+    s.bar([0, -0.09, -0.42], [0, -0.14, -0.74], 0.13, 0.11, FUR, { end: 0.6, ref: [0, 1, 0] }); // focinho comprido
+    s.box([0, -0.135, -0.74], [0.055, 0.05, 0.04], 0.08); // nariz
+    s.box([0, -0.16, -0.58], [0.1, 0.02, 0.3], 0.08); // boca por dentro
     for (const x of [-1, 1]) {
-      s.bar([x * 0.08, 0.04, -0.2], [x * 0.17, 0.0, -0.06], 0.07, 0.04, FUR_D, { end: 0 });
-      s.bar([x * 0.08, 0.1, -0.22], [x * 0.16, 0.12, -0.08], 0.07, 0.04, FUR, { end: 0 });
-    }
-    s.box([0, 0.07, -0.26], [0.17, 0.17, 0.2], FUR); // crânio
-    s.box([0, 0.15, -0.3], [0.16, 0.03, 0.12], FUR_D);
-    s.bar([0, 0.05, -0.34], [0, 0.03, -0.58], 0.1, 0.09, FUR, { end: 0.7, ref: [0, 1, 0] }); // focinho
-    s.box([0, 0.025, -0.58], [0.05, 0.045, 0.04], 0.08);
-    s.box([0, 0.0, -0.46], [0.09, 0.02, 0.2], 0.08); // boca por dentro
-    for (const x of [-1, 1]) {
-      s.bar([x * 0.065, 0.15, -0.2], [x * 0.085, 0.31, -0.15], 0.09, 0.04, FUR_D, { end: 0, ref: [0, 0, 1] }); // orelha
-      s.box([x * 0.075, 0.095, -0.345], [0.02, 0.03, 0.07], 0.08, { r: [0, 0.3 * x, 0] }); // olho (sombra)
-      for (const z of [-0.43, -0.5]) s.bar([x * 0.04, 0.0, z], [x * 0.04, -0.05, z], 0.025, 0.025, 0.95, { end: 0 });
+      // orelha grande e pontuda, inclinada pra fora; dentro escuro
+      s.bar([x * EAR_X, WOLF_SKULL_TOP - 0.03, -0.2], [x * (EAR_X + 0.04), WOLF_EAR_TIP, -0.17], 0.12, 0.05, FUR_D, { end: 0, ref: [0, 0, 1] });
+      s.bar([x * EAR_X, WOLF_SKULL_TOP - 0.02, -0.22], [x * (EAR_X + 0.035), WOLF_EAR_TIP - 0.05, -0.2], 0.06, 0.02, 0.1, { end: 0, ref: [0, 0, 1] });
+      for (const z of [-0.56, -0.66]) s.bar([x * 0.04, -0.165, z], [x * 0.04, -0.215, z], 0.025, 0.025, 0.95, { end: 0 }); // presa
     }
   },
   jaw: (s) => {
-    s.bar([0, -0.01, 0], [0, -0.03, -0.22], 0.08, 0.045, 0.7, { end: 0.6, ref: [0, 1, 0] });
-    for (const x of [-0.03, 0.03]) for (const z of [-0.12, -0.2]) s.bar([x, -0.02, z], [x, 0.03, z], 0.022, 0.022, 0.95, { end: 0 });
+    s.bar([0, 0, 0], [0, -0.02, -0.27], 0.08, 0.045, 0.7, { end: 0.6, ref: [0, 1, 0] });
+    for (const x of [-0.03, 0.03]) for (const z of [-0.14, -0.23]) s.bar([x, -0.01, z], [x, 0.04, z], 0.022, 0.022, 0.95, { end: 0 });
   },
   tail: (s) => {
-    s.bar([0, 0, 0], [0, -0.08, 0.2], 0.12, 0.12, FUR, { end: 1.3, ref: [0, 1, 0] });
-    s.bar([0, -0.08, 0.2], [0, -0.17, 0.4], 0.16, 0.16, FUR_D, { end: 0.35, ref: [0, 1, 0] });
-    s.box([0, -0.03, 0.15], [0.1, 0.05, 0.16], 0.65);
+    // cauda grossa, aponta pra trás (a pose a ergue): raiz, escova larga e ponta escura
+    s.bar([0, 0, 0], [0, 0, 0.28], 0.13, 0.13, FUR, { end: 1.7, ref: [0, 1, 0] });
+    s.bar([0, 0, 0.28], [0, -0.03, 0.6], 0.22, 0.22, FUR_D, { end: 0.3, ref: [0, 1, 0] });
+    s.box([0, 0.1, 0.2], [0.05, 0.04, 0.3], 0.7);
   },
   frontU: (s) => {
-    s.box([0, -0.04, 0], [0.14, 0.14, 0.2], FUR);
-    s.bar([0, -0.02, 0], [0, -W_UP, 0], 0.13, 0.15, FUR, { end: 0.75 });
+    s.box([0, -0.04, 0], [0.15, 0.16, 0.24], FUR);
+    s.bar([0, -0.02, 0], [0, -W_UP, 0], 0.14, 0.17, FUR, { end: 0.7 });
   },
   frontL: (s) => {
-    s.bar([0, 0, 0], [0, -0.32, 0], 0.09, 0.1, 0.4, { end: 0.8 });
-    s.box([0, -0.33, -0.04], [0.1, 0.05, 0.16], FUR_D);
+    s.bar([0, 0, 0], [0, -(W_LOW_PAW - 0.035), 0], 0.1, 0.11, 0.4, { end: 0.85 });
+    s.box([0, -(W_LOW_PAW - 0.025), -0.04], [0.12, 0.05, 0.19], FUR_D);
   },
   hindU: (s) => {
-    s.box([0, -0.05, 0], [0.17, 0.2, 0.26], FUR);
-    s.bar([0, -0.02, 0], [0, -W_UP, 0], 0.15, 0.2, FUR, { end: 0.55 });
+    s.box([0, -0.06, 0], [0.18, 0.24, 0.3], FUR);
+    s.bar([0, -0.02, 0], [0, -W_UP, 0], 0.16, 0.22, FUR, { end: 0.5 });
   },
   hindL: (s) => {
-    s.bar([0, 0, 0], [0, -0.33, 0], 0.08, 0.09, 0.4, { end: 0.75 });
-    s.box([0, -0.335, -0.04], [0.1, 0.05, 0.16], FUR_D);
+    s.bar([0, 0, 0], [0, -(W_LOW_PAW - 0.035), 0], 0.09, 0.1, 0.4, { end: 0.8 });
+    s.box([0, -(W_LOW_PAW - 0.025), -0.04], [0.11, 0.05, 0.18], FUR_D);
+  },
+  eyes: (s) => {
+    // dois olhos de raio 1 a ±EYE_SPREAD (a junta é escalada pela distância): lentilhas voltadas pra frente
+    for (const x of [-EYE_SPREAD, EYE_SPREAD]) {
+      s.cyl([x, 0, -0.25], 1, 1, 2, 2, 0.5, 1, 8, [Math.PI / 2, 0, 0]);
+      s.cyl([x, 0, 0.25], 2, 2, 1, 1, 0.5, 1, 8, [Math.PI / 2, 0, 0]);
+    }
   },
 };
 
 // ---- montagem ----------------------------------------------------------------
 
 type JointDef = { name: string; parent: string; pos: V };
-type MeshDef = { joint: string; geo: THREE.BufferGeometry; glow: boolean; held: boolean };
+type MeshDef = { joint: string; geo: THREE.BufferGeometry; glow: boolean; held: boolean; layer?: number };
 type Joints = Record<string, THREE.Group>;
 
 type Blueprint = {
@@ -1187,6 +1218,8 @@ type Blueprint = {
   meshes: MeshDef[];
   poser: (j: Joints, p: Pose) => void;
   lift?: number;
+  /** false: as malhas sólidas não entram no mapa de sombra (o lobo). */
+  castsShadow?: boolean;
 };
 
 const blueprints = new Map<ActorLook, Blueprint>();
@@ -1256,13 +1289,14 @@ function wolfBlueprint(): Blueprint {
   const hindY = W_UP * Math.cos(HIND_REST[0]) + W_LOW_PAW * Math.cos(HIND_REST[0] + HIND_REST[1]) - BODY_Y;
   const joints: JointDef[] = [
     { name: "body", parent: "root", pos: [0, BODY_Y, 0] },
-    { name: "neck", parent: "body", pos: [0, 0.08, -0.32] },
-    { name: "jaw", parent: "neck", pos: [0, 0, -0.34] },
-    { name: "tail", parent: "body", pos: [0, 0.12, 0.45] },
-    { name: "legFL", parent: "body", pos: [-0.12, frontY, -0.2] },
-    { name: "legFR", parent: "body", pos: [0.12, frontY, -0.2] },
-    { name: "legHL", parent: "body", pos: [-0.13, hindY, 0.3] },
-    { name: "legHR", parent: "body", pos: [0.13, hindY, 0.3] },
+    { name: "neck", parent: "body", pos: [0, 0.1, -0.48] },
+    { name: "jaw", parent: "neck", pos: [0, -0.17, -0.42] },
+    { name: "eyes", parent: "neck", pos: [0, -0.05, -0.44] },
+    { name: "tail", parent: "body", pos: [0, 0.14, 0.56] },
+    { name: "legFL", parent: "body", pos: [-FRONT_X, frontY, -0.32] },
+    { name: "legFR", parent: "body", pos: [FRONT_X, frontY, -0.32] },
+    { name: "legHL", parent: "body", pos: [-HIND_X, hindY, 0.4] },
+    { name: "legHR", parent: "body", pos: [HIND_X, hindY, 0.4] },
     { name: "kneeFL", parent: "legFL", pos: [0, -W_UP, 0] },
     { name: "kneeFR", parent: "legFR", pos: [0, -W_UP, 0] },
     { name: "kneeHL", parent: "legHL", pos: [0, -W_UP, 0] },
@@ -1273,12 +1307,14 @@ function wolfBlueprint(): Blueprint {
     { joint: "neck", geo: g("neck"), glow: false, held: false },
     { joint: "jaw", geo: g("jaw"), glow: false, held: false },
     { joint: "tail", geo: g("tail"), glow: false, held: false },
+    // olhos em acento: fora do contorno, na camada do que brilha
+    { joint: "eyes", geo: g("eyes"), glow: true, held: false, layer: NO_OUTLINE_LAYER },
   ];
   for (const leg of ["FL", "FR", "HL", "HR"]) {
     meshes.push({ joint: `leg${leg}`, geo: g(leg[0] === "F" ? "frontU" : "hindU"), glow: false, held: false });
     meshes.push({ joint: `knee${leg}`, geo: g(leg[0] === "F" ? "frontL" : "hindL"), glow: false, held: false });
   }
-  return { height: 1.0, joints, meshes, poser: poseWolf };
+  return { height: 1.1, joints, meshes, poser: poseWolf, castsShadow: false };
 }
 
 function blueprint(look: ActorLook): Blueprint {
@@ -1402,7 +1438,7 @@ function poseWolf(j: Joints, p: Pose): void {
   const l = ss((a - 0.6) / 0.4); // bote
   const open = ss((a - 0.55) / 0.45);
 
-  j.body.position.set(0, BODY_Y + 0.03 * mv * Math.cos(2 * phase) + 0.006 * breath * k - 0.23 * c * (1 - l) - 0.03 * l, -0.45 * l - 0.05 * hurt);
+  j.body.position.set(0, BODY_Y + 0.03 * mv * Math.cos(2 * phase) + 0.006 * breath * k - 0.25 * c * (1 - l) - 0.03 * l, -0.45 * l - 0.05 * hurt);
   j.body.rotation.set(-0.03 * Math.sin(2 * phase) * mv - 0.12 * c + 0.3 * l + 0.25 * hurt, 0.06 * sn * mv, 0);
 
   j.neck.rotation.set(
@@ -1411,7 +1447,12 @@ function poseWolf(j: Joints, p: Pose): void {
     0,
   );
   j.jaw.rotation.set(-0.65 * open - 0.5 * hurt - 0.25 * d, 0, 0);
-  j.tail.rotation.set(-0.1 + 0.35 * l - 0.2 * mv + 0.5 * d, 0.2 * Math.sin(p.time * 1.3) * (1 - 0.5 * mv) + 0.15 * sn * mv, 0);
+  // cauda erguida (aparece de frente, acima do dorso): sobe um pouco mais correndo, cai no bote e na morte
+  j.tail.rotation.set(-0.35 + 0.4 * l - 0.1 * mv + 0.9 * d, 0.2 * Math.sin(p.time * 1.3) * (1 - 0.5 * mv) + 0.15 * sn * mv, 0);
+
+  // olhos em acento: crescem com a distância à câmera; apagam no corpo caído
+  j.eyes.scale.setScalar(accentRadius(p.dist, EYE_BASE, EYE_K, EYE_MAX) * (1 + 0.25 * a));
+  j.eyes.visible = p.dead < 0.5;
 
   const f = 0.55 * mv;
   const h = 0.5 * mv;
@@ -1421,6 +1462,12 @@ function poseWolf(j: Joints, p: Pose): void {
   const hindU = (s: number): number => HIND_REST[0] + s * h + 0.85 * crouch - 1.3 * l;
   const hindL = (cc: number): number => HIND_REST[1] - 0.5 * mv * Math.max(0, cc) - 0.9 * crouch + 0.55 * l;
   // pares diagonais: dianteira esquerda com traseira direita
+  // caído, as patas se juntam ao corpo (o bicho deitado não pode ficar mais alto que 45% da altura)
+  const sq = 1 - 0.5 * d;
+  j.legFL.position.x = -FRONT_X * sq;
+  j.legFR.position.x = FRONT_X * sq;
+  j.legHL.position.x = -HIND_X * sq;
+  j.legHR.position.x = HIND_X * sq;
   j.legFL.rotation.x = frontU(sn);
   j.kneeFL.rotation.x = frontL(cs);
   j.legHR.rotation.x = hindU(sn);
@@ -1467,8 +1514,9 @@ export class ActorModel {
     this.all = all;
     for (const md of bp.meshes) {
       const m = new THREE.Mesh(md.geo, md.glow ? GLOW : SOLID);
-      m.castShadow = !md.glow;
+      m.castShadow = !md.glow && bp.castsShadow !== false;
       m.receiveShadow = !md.glow;
+      if (md.layer !== undefined) m.layers.set(md.layer);
       m.userData.held = md.held;
       // marca de figura no passe de geometria: o filtro abre um aro de papel em volta dela
       m.userData.geoMaterial = FIGURE_GEO_MATERIAL;

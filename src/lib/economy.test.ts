@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { chestGold, createOverworld, respawnsAt } from "./overworld";
+import type { ActorKind } from "./rpg/actors";
+import { expectedDamage, GAME_DAYS_LIVED, potionsBought, shrinePotions, type FoeGroup } from "./rpg/potionModel";
 import {
   BESTA_PRICES,
   COIN_VALUE,
@@ -11,6 +13,7 @@ import {
   QUEST_GOLD,
   SEAL_BREAK_EVEN_POTIONS,
 } from "./rpg/story";
+import { T } from "./tuning";
 import { crypt } from "./world/crypt";
 import { finds } from "./world/finds";
 
@@ -27,8 +30,35 @@ function avgDrop(kind: string): number {
  * a cada RESPAWN_DAYS dias): um teto razoável de uma partida inteira, não uma fazenda infinita.
  */
 const RESPAWN_KILLS = 3;
-/** Poções que uma partida inteira compra: o santuário dá uma rodada por dia e o saque só alivia (é o ponto de empate do selo). */
-const POTIONS_BOUGHT = SEAL_BREAK_EVEN_POTIONS;
+
+/** Inimigos do mundo real agrupados por tipo e por quantas vezes se enfrenta cada um (quem renasce: RESPAWN_KILLS). */
+function foeGroups(): FoeGroup[] {
+  const groups = new Map<string, FoeGroup>();
+  for (const a of createOverworld().combat.actors) {
+    const fights = respawnsAt(a.kind, a.home.x, a.home.z) ? RESPAWN_KILLS : 1;
+    const key = `${a.kind}:${fights}`;
+    const g = groups.get(key) ?? { kind: a.kind as ActorKind, n: 0, fights };
+    g.n++;
+    groups.set(key, g);
+  }
+  return [...groups.values()];
+}
+
+/** Poções que o saque dá numa partida: bandidos e arqueiros abatidos (cada abate conta) × chance média de soltar. */
+function lootPotions(groups: readonly FoeGroup[]): number {
+  const kills = groups.filter((g) => g.kind === "bandido" || g.kind === "arqueiro").reduce((a, g) => a + g.n * g.fights, 0);
+  let potions = 0;
+  const n = 2000;
+  for (let i = 0; i < n; i++) potions += lootFor("bandido", i * 7919 + 1).loot.filter((l) => l.item === "pocao").reduce((a, l) => a + l.n, 0);
+  return (kills * potions) / n;
+}
+
+/**
+ * Poções que uma partida inteira COMPRA, saídas do modelo de `rpg/potionModel.ts` (dano esperado do mundo real
+ * ÷ cura da poção, menos o santuário em `GAME_DAYS_LIVED` dias vividos e o saque). Arredondado: poção é inteira.
+ */
+const GROUPS = foeGroups();
+const POTIONS_BOUGHT = Math.round(potionsBought(GROUPS, { days: GAME_DAYS_LIVED, lootPotions: lootPotions(GROUPS) }));
 
 type SealPath = "devolver" | "vender";
 
@@ -57,7 +87,7 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
 
 /**
  * Tudo em que o ouro TEM de ir e que o próprio design não anula: reforços de Bram, o minério que o saque dos
- * mortos não cobre e as poções que o santuário (uma vez por dia) não dá. Virotes ficam de fora (voltam no saque).
+ * mortos não cobre e as poções que o santuário (uma vez por dia vivido) não dá. Virotes ficam de fora (voltam no saque).
  */
 function sinks(path: SealPath): { total: number; parts: Record<string, number> } {
   const world = createOverworld();
@@ -93,13 +123,33 @@ describe("economia do ouro", () => {
     expect(Object.keys(sinks("vender").parts)).not.toContain("virotes");
   });
 
-  it("o selo é escolha de verdade: o Dago rende mais pra quem compra poucas poções, Sága pra quem compra muitas, e empatam no ponto de equilíbrio", () => {
-    // ouro líquido de quem, depois do selo, compra M poções (as de Sága já descontam as duas que ela dá)
-    const saga = (m: number): number => QUEST_GOLD.selo - POTION_PRICE_FRIEND * Math.max(0, m - 2);
-    const dago = (m: number): number => QUEST_GOLD.selovendido - POTION_PRICE_ANGRY * m;
-    expect(Math.abs(saga(SEAL_BREAK_EVEN_POTIONS) - dago(SEAL_BREAK_EVEN_POTIONS))).toBeLessThanOrEqual(5);
-    expect(dago(SEAL_BREAK_EVEN_POTIONS - 3)).toBeGreaterThan(saga(SEAL_BREAK_EVEN_POTIONS - 3));
-    expect(saga(SEAL_BREAK_EVEN_POTIONS + 3)).toBeGreaterThan(dago(SEAL_BREAK_EVEN_POTIONS + 3));
+  it("o modelo de poções: dano esperado ÷ cura, menos o santuário em dias vividos, dá um número positivo e abaixo do que se precisaria sem santuário", () => {
+    const damage = expectedDamage(GROUPS);
+    const semSantuario = Math.round(damage / T.flaskHeal);
+    expect(damage).toBeGreaterThan(0);
+    expect(POTIONS_BOUGHT).toBeGreaterThan(0); // o santuário não zera a poção: ela continua custando ouro
+    expect(POTIONS_BOUGHT).toBeLessThan(semSantuario);
+    // o santuário (dias vividos, T não conta) cobre uma parte real, mas não a maioria
+    expect(shrinePotions(GAME_DAYS_LIVED)).toBeLessThan(semSantuario * 0.6);
+  });
+
+  // ouro líquido de quem, depois do selo, compra M poções (as de Sága já descontam as duas que ela dá)
+  const saga = (m: number): number => QUEST_GOLD.selo - POTION_PRICE_FRIEND * Math.max(0, m - 2);
+  const dago = (m: number): number => QUEST_GOLD.selovendido - POTION_PRICE_ANGRY * m;
+
+  it("o ponto de empate do selo sai dos preços (não de um número escolhido)", () => {
+    // 80 − 20·(M−2) = 190 − 30·M  →  M = (190 − 80 − 40) / (30 − 20)
+    const empate = (QUEST_GOLD.selovendido - QUEST_GOLD.selo - 2 * POTION_PRICE_FRIEND) / (POTION_PRICE_ANGRY - POTION_PRICE_FRIEND);
+    expect(empate).toBe(SEAL_BREAK_EVEN_POTIONS);
+    expect(Math.abs(saga(empate) - dago(empate))).toBeLessThanOrEqual(5);
+  });
+
+  it("o selo é escolha de verdade com as poções do modelo: quem gasta 30% menos ganha mais vendendo ao Dago, quem gasta 30% mais ganha mais devolvendo a Sága, e a diferença no número do modelo é pequena", () => {
+    const m = POTIONS_BOUGHT;
+    expect(dago(m * 0.7), `modelo diz ${m} poções`).toBeGreaterThan(saga(m * 0.7));
+    expect(saga(m * 1.3), `modelo diz ${m} poções`).toBeGreaterThan(dago(m * 1.3));
+    // no número do modelo, nenhum caminho passa de meia recompensa de Sága à frente do outro
+    expect(Math.abs(saga(m) - dago(m))).toBeLessThanOrEqual(QUEST_GOLD.selo / 2);
     // e nenhum dos dois é grátis: a diferença de preço da poção é real
     expect(POTION_PRICE_ANGRY).toBeGreaterThan(POTION_PRICE);
     expect(POTION_PRICE_FRIEND).toBeLessThan(POTION_PRICE);

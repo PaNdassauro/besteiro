@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassMarks, num, snapCenter, snapUp, yawTo, type Marker } from "./lib/hud";
+import { bar, compass, compassMarks, num, snapCenter, snapUp, wrapList, yawTo, type Marker } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -16,6 +16,7 @@ import {
   type Overworld,
   type WorldEvent,
 } from "./lib/overworld";
+import { midGame } from "./lib/midgame";
 import type { Input } from "./lib/player";
 import { ACTOR } from "./lib/rpg/actors";
 import { cellOf, mapLegend, renderMap, type MapMarker } from "./lib/rpg/map";
@@ -129,21 +130,7 @@ const modal = (): boolean => panel !== "none" || game.talk !== null || game.perk
 
 // atalhos de print: `?crypt` (dentro da cripta), `?duel` (no cume, pedra acordada), `?talk=odila`, `?panel=mapa`
 // `?mid`: um jogo pelo meio, pra print e depuração (missões em curso, pistas, achados, lugares descobertos)
-if (params.has("mid")) {
-  const st = game.story;
-  st.quests.linhagem.stage = 2;
-  st.quests.peles.stage = 1;
-  st.quests.selo.stage = 1;
-  st.items.pele = 3;
-  st.items.virote = 34;
-  st.gold = 140;
-  const all = finds();
-  for (const f of all.slice(0, 4)) if (!game.found.includes(f.id)) game.found.push(f.id);
-  for (const f of all.slice(4, 10)) if (!st.heardHints.includes(f.id)) st.heardHints.push(f.id);
-  for (const id of ["vau", "encruzilhada", "pedras", "lago", "acampamento", "tumulo"] as const) {
-    if (!game.discovered.includes(id)) game.discovered.push(id);
-  }
-}
+if (params.has("mid")) midGame(game);
 if (params.has("crypt")) {
   const c = crypt();
   game.zone = "cripta";
@@ -531,9 +518,13 @@ function drawMark(): void {
   const { cols, rows } = gridFor(window.innerWidth, window.innerHeight, view.cellH);
   const cw = window.innerWidth / cols;
   const ch = window.innerHeight / rows;
-  markEl.style.width = `${cw}px`;
-  markEl.style.left = `${Math.floor(markAt.x / cw) * cw}px`;
-  markEl.style.top = `${Math.floor(markAt.y / ch) * ch}px`;
+  // 2 × 2 células, com fundo de tinta: de uma célula só era um risquinho que ninguém achava
+  markEl.style.width = `${cw * 2}px`;
+  markEl.style.height = `${ch * 2}px`;
+  markEl.style.lineHeight = `${ch * 2}px`;
+  markEl.style.fontSize = `${ch * 1.5}px`;
+  markEl.style.left = `${(Math.round(markAt.x / cw) - 1) * cw}px`;
+  markEl.style.top = `${(Math.floor(markAt.y / ch) - 1) * ch}px`;
 }
 
 /** As duas linhas do canto: a missão em curso, ou o primeiro passo antes de haver missão. */
@@ -623,7 +614,7 @@ function drawPanels(): void {
     const all = mapLegend(game.discovered);
     const known = all.filter((l) => !l.startsWith("?"));
     const hidden = all.length - known.length;
-    const legend = known.join("   ") + (hidden > 0 ? `   ?  ${hidden} lugares por descobrir` : "");
+    const legend = wrapList(hidden > 0 ? [...known, `?  ${hidden} lugares por descobrir`] : known, 110);
     drawPanel(
       "mapa",
       "TERRAS DE BRUMAFRIA",
@@ -639,19 +630,25 @@ function drawPanels(): void {
 }
 
 const COMPASS_SPAN = Math.PI * 0.75;
+/** Quantos lugares já conhecidos a bússola mostra (os mais próximos). */
+const COMPASS_KNOWN = 3;
 
 function drawHud(): void {
   const p = game.player;
   const st = game.story;
   const markers: Marker[] = [];
+  const known: { d: number; yaw: number }[] = [];
   if (game.zone !== "cripta") {
     for (const pl of PLACES) {
       if (pl.discover <= 0) continue;
       const d = Math.hypot(pl.x - p.pos.x, pl.z - p.pos.z);
       if (d < 12) continue;
-      if (game.discovered.includes(pl.id)) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "o" });
+      if (game.discovered.includes(pl.id)) known.push({ d, yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z) });
       else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?" });
     }
+    // dos lugares conhecidos, só os três mais perto: com todos, a faixa vira "o o o ! o" e não diz nada
+    known.sort((a, b) => a.d - b.d);
+    for (const k of known.slice(0, COMPASS_KNOWN)) markers.push({ yaw: k.yaw, glyph: "o" });
     if (game.sack) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, game.sack.x, game.sack.z), glyph: "$" });
     // no duelo o `!` segue a cabeça do dragão (ele voa em volta: sem isso some do quadro e ninguém acha)
     const head = game.duel?.dragon.spine[0];
