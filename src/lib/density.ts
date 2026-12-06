@@ -2,10 +2,13 @@
  * Quão cheio é o vale, em número. "Mapa médio porém ultra denso" vira medida: de cada ponto onde o besteiro
  * consegue pisar, a que distância está a coisa mais próxima? Dois relatórios:
  * - `densityReport`: o CENÁRIO (lugar, achado, gente, bicho e peça de construção): quanta coisa existe;
- * - `payoffReport`: só o que PAGA (se interage e rende algo): quanto conteúdo importa.
+ * - `payoffReport`: só o que PAGA (se interage e rende algo): quanto conteúdo importa;
+ * - `namedReport`: só o que tem NOME e história (lugar, achado, santuário, marco e miúdo com texto próprio), sem
+ *   bicho nem gente: o piso honesto de "tem algo pra ler ou achar aqui".
  * Puro e determinístico: `tools/densidade.ts` imprime, `density.test.ts` trava.
  */
 import { createOverworld, shrines } from "./overworld";
+import { minorText } from "./rpg/minorRewards";
 import { npcs } from "./rpg/story";
 import { groundAt } from "./world/field";
 import { finds } from "./world/finds";
@@ -112,7 +115,8 @@ export function densityReport(holeOver = 80): DensityReport {
 // ---- o que paga ---------------------------------------------------------------------------
 
 export type PayoffType = "lugar" | "achado" | "santuario" | "gente" | "bicho" | "marco" | "miudo";
-export type Payoff = { x: number; z: number; type: PayoffType };
+/** `named`: só os miúdos o trazem, dizendo se têm texto próprio. */
+export type Payoff = { x: number; z: number; type: PayoffType; named?: boolean };
 
 /**
  * Só o que se pode interagir e paga: lugar (descoberta), achado, santuário, gente, inimigo e bicho do mundo,
@@ -126,7 +130,8 @@ export function payoffs(): Payoff[] {
   for (const n of npcs()) out.push({ x: n.x, z: n.z, type: "gente" });
   for (const a of createOverworld(1).combat.actors) if (a.zone === "mundo") out.push({ x: a.pos.x, z: a.pos.z, type: "bicho" });
   for (const m of WAYMARKS) out.push({ x: m.x, z: m.z, type: "marco" });
-  for (const m of minors()) out.push({ x: m.x, z: m.z, type: "miudo" });
+  const ms = minors();
+  for (const m of ms) out.push({ x: m.x, z: m.z, type: "miudo", named: minorText(m, ms) !== null });
   return out;
 }
 
@@ -157,4 +162,13 @@ export function payoffReport(holeOver = 75, list: readonly Payoff[] = payoffs())
     max: quantile(dist, 1),
     holes,
   };
+}
+
+/** O que tem nome e história: lugar, achado, santuário, marco e os miúdos com texto próprio. Bicho e gente ficam de fora. */
+export function namedPayoffs(): Payoff[] {
+  return payoffs().filter((p) => p.type !== "bicho" && p.type !== "gente" && (p.type !== "miudo" || p.named === true));
+}
+
+export function namedReport(holeOver = 75): PayoffReport {
+  return payoffReport(holeOver, namedPayoffs());
 }

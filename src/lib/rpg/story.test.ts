@@ -17,6 +17,8 @@ import {
   SCALE_ARMOR_PRICES,
   SCALE_ARMOR_TIERS,
   scalesHeld,
+  scalesOwed,
+  SCALE_DEBT_MAX,
   POTION_PRICE,
   POTION_PRICE_ANGRY,
   POTION_PRICE_FRIEND,
@@ -726,6 +728,27 @@ describe("bolsa de poções", () => {
     const bad = JSON.parse(saveStory(s)) as Record<string, unknown>;
     bad.scaleArmor = SCALE_ARMOR_TIERS + 1;
     expect(loadStory(JSON.stringify(bad))).toBeNull();
+  });
+
+  it("dívida de escama: quem deve não tem escama na mão, e a próxima camada de couraça só vem depois de paga", () => {
+    const s = createStory();
+    s.scales = 2;
+    s.scalesLost = 3; // perdeu o duelo três vezes: deve 1
+    expect(scalesHeld(s)).toBe(0);
+    expect(scalesOwed(s)).toBe(1);
+    // com 2 escamas ganhas e 1 devida, a camada de 2 escamas não se forja
+    const t = startTalk(s, "bram");
+    const go = chooseTalk(s, t, optionIndex(s, t, "mostrar as escamas"));
+    if (!go.talk) throw new Error("sem conversa");
+    expect(viewTalk(s, go.talk).options[optionIndex(s, go.talk, "forjar")].enabled).toBe(false);
+    chooseTalk(s, go.talk, optionIndex(s, go.talk, "forjar"));
+    expect(s.scaleArmor).toBe(0);
+    // paga a dívida e sobra o bastante: forja
+    s.scales = 5; // 5 − 3 perdidas = 2
+    expect(scalesOwed(s)).toBe(0);
+    chooseTalk(s, go.talk, optionIndex(s, go.talk, "forjar"));
+    expect(s.scaleArmor).toBe(1);
+    expect(SCALE_DEBT_MAX).toBe(3);
   });
 
   it("troféus da bolsa: nada no começo; a Manopla e as escamas aparecem com nome e texto em português", () => {

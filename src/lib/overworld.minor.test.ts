@@ -1,16 +1,19 @@
 import { describe, expect, it } from "vitest";
 import {
   createOverworld,
+  hintedFinds,
+  hintedMarks,
   interact,
   loadGame,
   saveGame,
   stepOverworld,
   type Overworld,
 } from "./overworld";
+import { CARNE_HEAL, tocaOutcome } from "./rpg/minorRewards";
 import { NO_INPUT } from "./player";
 import { MARCO_XP } from "./rpg/minorRewards";
 import { groundAt } from "./world/field";
-import { MINOR_LABEL, minors } from "./world/minor";
+import { MINOR_LABEL, minors, type Minor } from "./world/minor";
 import { WAYMARKS } from "./world/sites";
 
 const DT = 1 / 120;
@@ -126,5 +129,73 @@ describe("save com marcos lidos e miúdos pegos", () => {
     const bad = JSON.parse(saveGame(createOverworld())) as Record<string, unknown>;
     bad.minorsTaken = [-1];
     expect(loadGame(JSON.stringify(bad))).toBeNull();
+  });
+});
+
+describe("tocas e bilhetes no mundo", () => {
+  const toca = (o: ReturnType<typeof tocaOutcome>, n = 0): Minor => {
+    const m = minors().filter((q) => q.kind === "toca" && tocaOutcome(q) === o)[n];
+    if (!m) throw new Error(`sem toca ${o}`);
+    return m;
+  };
+  const lobos = (s: Overworld): number => s.combat.actors.filter((a) => a.kind === "lobo" && a.zone === "mundo" && a.state !== "dead").length;
+
+  it("toca de lobo: um ou dois lobos acordam perto, já alertas, e não renascem nem entram no save", () => {
+    for (const [n, esperado] of [[0, 1], [1, 2]] as const) {
+      const s = createOverworld();
+      s.combat.actors = s.combat.actors.filter((a) => a.zone !== "mundo");
+      const m = toca("lobos", n);
+      s.prompt = { kind: "minor", label: "", id: m.id };
+      interact(s);
+      const novos = s.combat.actors.filter((a) => a.kind === "lobo");
+      expect(novos, `toca ${n}`).toHaveLength(esperado);
+      expect(lobos(s)).toBe(esperado);
+      for (const w of novos) {
+        expect(w.alerted).toBe(true);
+        expect(s.origin[w.id]).toBe(-1);
+        expect(Math.hypot(w.pos.x - m.x, w.pos.z - m.z)).toBeLessThan(12);
+      }
+    }
+  });
+
+  it("toca com carne: cura o besteiro ferido (sem passar da vida máxima)", () => {
+    const s = createOverworld();
+    s.player.hp = s.player.maxHp - 5;
+    const m = toca("fuga", 1);
+    s.prompt = { kind: "minor", label: "", id: m.id };
+    interact(s);
+    expect(s.player.hp).toBe(s.player.maxHp);
+    const t = createOverworld();
+    t.player.hp = 10;
+    t.prompt = { kind: "minor", label: "", id: m.id };
+    interact(t);
+    expect(t.player.hp).toBe(10 + CARNE_HEAL);
+  });
+
+  it("o bilhete da aljava marca uma pista no mapa (achado ou marco), arredondada pra grade, e some quando o lugar é resolvido", () => {
+    const s = createOverworld();
+    const a = minors().find((q) => q.kind === "aljava");
+    if (!a) throw new Error("sem aljava");
+    s.prompt = { kind: "minor", label: "", id: a.id };
+    interact(s);
+    const marcas = [...hintedFinds(s), ...hintedMarks(s)];
+    expect(marcas).toHaveLength(1);
+    if (s.story.heardMarks.length > 0) {
+      s.marksRead.push(s.story.heardMarks[0]);
+      expect(hintedMarks(s)).toHaveLength(0);
+    } else {
+      s.found.push(s.story.heardHints[0]);
+      expect(hintedFinds(s)).toHaveLength(0);
+    }
+  });
+
+  it("save com marcos ouvidos e ervas guardadas devolve os dois", () => {
+    const s = createOverworld();
+    s.story.heardMarks = [3];
+    s.story.herbs = 2;
+    const back = loadGame(saveGame(s));
+    if (!back) throw new Error("save não carregou");
+    expect(back.story.heardMarks).toEqual([3]);
+    expect(back.story.herbs).toBe(2);
   });
 });

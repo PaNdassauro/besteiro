@@ -9,7 +9,7 @@ import type { StructureKind } from "./types";
 
 export type MinorKind = "aljava" | "erva" | "alforje" | "pedra" | "toca";
 
-/** A ordem em que o gerador reparte os tipos (a cada 11 miúdos: 4 tocas, 3 aljavas, 2 pedras, 1 alforje e 1 erva; o que rende ouro e frasco é raro de propósito, ver `economy.test.ts`). */
+/** A ordem em que o gerador reparte os tipos (a cada 11 miúdos: 4 tocas, 3 aljavas, 2 pedras, 1 alforje e 1 erva; o que rende ouro ou frasco é raro de propósito, ver `economy.test.ts`). */
 export const MINOR_CYCLE: readonly MinorKind[] = ["aljava", "toca", "pedra", "alforje", "toca", "aljava", "erva", "pedra", "toca", "toca", "aljava"];
 
 export type Minor = { id: number; kind: MinorKind; x: number; z: number };

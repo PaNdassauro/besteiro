@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, REST, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
+import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, REST, WOLF_DRAW, wolfDrawScale, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
 import { NO_OUTLINE_LAYER } from "./obra";
 
 const BUDGET: Record<ActorLook, number> = {
@@ -443,5 +443,25 @@ describe("lobo: silhueta que se lê", () => {
 
   it("tem 13 malhas: o corpo, a cabeça, a mandíbula, a cauda, os olhos e oito segmentos de pata", () => {
     expect(meshes(new ActorModel("lobo"))).toHaveLength(13);
+  });
+});
+
+describe("lobo: tamanho do desenho pela distância", () => {
+  it("de perto é um lobo grande; a 24 m ou mais é desenhado com o dobro, e cresce sem pulo entre os dois", () => {
+    expect(wolfDrawScale(0)).toBeCloseTo(WOLF_DRAW.near, 5);
+    expect(wolfDrawScale(WOLF_DRAW.to)).toBeCloseTo(WOLF_DRAW.far, 5);
+    expect(wolfDrawScale(200)).toBeCloseTo(WOLF_DRAW.far, 5);
+    let last = wolfDrawScale(0);
+    for (let d = 1; d <= 30; d++) {
+      const s2 = wolfDrawScale(d);
+      expect(s2).toBeGreaterThanOrEqual(last);
+      expect(s2 - last).toBeLessThan(0.08);
+      last = s2;
+    }
+  });
+
+  it("a 20 m o lobo desenhado tem pelo menos 2,5 linhas de texto de altura (sem o aumento eram 1,4; 45 linhas, campo de visão de 72°)", () => {
+    const rowsPerMetre = (d: number): number => 45 / (2 * d * Math.tan((72 * Math.PI) / 360));
+    expect(0.9 * wolfDrawScale(20) * rowsPerMetre(20)).toBeGreaterThanOrEqual(2.5);
   });
 });

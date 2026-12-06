@@ -14,7 +14,7 @@ import { place } from "../lib/world/layout";
 import { MINOR_PIECE, minors } from "../lib/world/minor";
 import { WAYMARKS } from "../lib/world/sites";
 import { world } from "../lib/world/world";
-import { ActorModel, REST, type Pose } from "./actorModels";
+import { ActorModel, REST, wolfDrawScale, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
 import { DuelLayer } from "./duelLayer";
 import { FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
@@ -38,7 +38,7 @@ const FOG_HIGH_FROM = 35;
 const FOG_HIGH_GAIN = 9;
 /** Quanto o olho em acento do lobo encolhe com sol alto (0 = igual à noite). */
 export /** Até onde (m) um miúdo ou marco liga o aro de figura. */
-const CUT_RANGE = 90;
+const CUT_RANGE = 40;
 const EYE_DAY_SHRINK = 0.65;
 /** Até aqui o fogo do farol tem o tamanho real; além, cresce junto com a distância (~4 células na tela). */
 const BEACON_FULL = 28;
@@ -445,7 +445,9 @@ export class WorldView {
         this.foeX = a.pos.x;
         this.foeZ = a.pos.z;
       }
-      this.blob(a.pos.x, a.pos.y, a.pos.z, def.radius * 1.25);
+      const drawn = a.kind === "lobo" ? wolfDrawScale(d) : 1;
+      b.model.group.scale.setScalar(drawn);
+      this.blob(a.pos.x, a.pos.y, a.pos.z, def.radius * 1.25 * drawn);
       // o aro só custa quando há figura no quadro
       if (this.inView(a.pos.x, a.pos.y + def.height * 0.5, a.pos.z, def.height)) this.figures = true;
       b.pose.stride = a.stride;

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Site } from "../../lib/world/sites";
-import { FIGURE_GEO_MATERIAL, NO_OUTLINE_LAYER } from "../obra";
+import { CUT_GEO_MATERIAL, NO_OUTLINE_LAYER } from "../obra";
 import { buildStructure } from "../structures";
 
 /** Cor das brasas, chamas e janelas acesas: saturada de propósito, o filtro lê como acento. */
@@ -50,7 +50,7 @@ export function buildSites(sites: readonly Site[]): THREE.Group {
     mesh.receiveShadow = true;
     mesh.name = `sites:${key}`;
     // miúdos e marcos: classe de figura no passe de geometria (aro de papel na sombra, silhueta ao longe)
-    if (key.startsWith(CUT_PREFIX)) mesh.userData.geoMaterial = FIGURE_GEO_MATERIAL;
+    if (key.startsWith(CUT_PREFIX)) mesh.userData.geoMaterial = CUT_GEO_MATERIAL;
     group.add(mesh);
   }
   if (glow.length) {

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { chestGold, createOverworld, respawnsAt } from "./overworld";
+import { chestGold, createOverworld, perkHealed, respawnsAt } from "./overworld";
 import type { ActorKind } from "./rpg/actors";
 import { MEDIAN_BOT } from "./bot";
 import { botDuel, loadoutAt, valleyXp } from "./duelBot";
-import { expectedDamage, GAME_DAYS_LIVED, potionsBought, shrinePotions, type FoeGroup } from "./rpg/potionModel";
+import { bagSize, expectedDamage, GAME_DAYS_LIVED, levelHealPotions, potionsBought, shrinePotions, type FoeGroup } from "./rpg/potionModel";
 import {
   BESTA_PRICES,
   COIN_VALUE,
@@ -15,11 +15,12 @@ import {
   QUEST_GOLD,
   SEAL_BREAK_EVEN_POTIONS,
 } from "./rpg/story";
+import { createStory } from "./rpg/story";
 import { T } from "./tuning";
 import { crypt } from "./world/crypt";
 import { finds } from "./world/finds";
 import { minors } from "./world/minor";
-import { ALFORJE_GOLD, ERVAS_PER_FLASK, MARCOS_FLASKS } from "./rpg/minorRewards";
+import { ALJAVA_BOLTS, ERVAS_PER_FLASK, ESCONDERIJO_GOLD, FUGA_GOLD, MARCOS_FLASKS, tocaOutcome } from "./rpg/minorRewards";
 
 /** Ouro médio que um tipo de inimigo solta (média de muitas sementes da tabela real). */
 function avgDrop(kind: string): number {
@@ -81,15 +82,38 @@ function lootPotions(groups: readonly FoeGroup[]): number {
   return (kills * potions) / n;
 }
 
+/** Fração da vida máxima que falta, em média, quando o jogador escolhe a vantagem de um nível (SUPOSTO). */
+const MISSING_HP_AT_LEVEL_UP = 0.5;
+
+/**
+ * Cura de graça dos níveis, em poções: o equipamento no fim da partida (`loadoutAt` na última rodada de dragão) diz
+ * quantos níveis foram ganhos e quanta vida máxima as vantagens somaram; a REGRA (`perkHealed`) diz quanto cada
+ * escolha cura de uma vida com `MISSING_HP_AT_LEVEL_UP` faltando.
+ */
+function levelHeal(): number {
+  const load = loadoutAt(DRAGON_ROUNDS_PLAYED, valleyXp(createOverworld().combat.actors.map((a) => a.kind)));
+  const levels = load.level - 1;
+  const maxHp = load.stats.maxHp;
+  const gainPerLevel = (maxHp - T.playerHp) / levels;
+  const hp = maxHp * (1 - MISSING_HP_AT_LEVEL_UP);
+  return levelHealPotions(levels, perkHealed(hp, maxHp, gainPerLevel) - hp);
+}
+
 /**
  * Poções que uma partida inteira COMPRA, saídas do modelo de `rpg/potionModel.ts`. Medido: o dano do duelo do
- * dragão (bot mediano da arena). Suposto: os golpes que um mediano leva dos inimigos do vale (`HITS_TAKEN_PER_FOE`), que o
- * dano do vale vem antes da Manopla (conta cheio, a favor da poção), os dias vividos e as visitas ao santuário.
- * Arredondado: poção é inteira.
+ * dragão (bot mediano da arena). Pela regra: a cura dos níveis e a bolsa de cada visita ao santuário (3 de base, o
+ * frasco extra e o +1 dos 12 marcos, cada visita enche um a mais). Suposto: os golpes que um mediano leva dos inimigos
+ * do vale (`HITS_TAKEN_PER_FOE`), que o dano do vale vem antes da Manopla (conta cheio, a favor da poção), os dias
+ * vividos, as visitas ao santuário e a vida que falta na hora de subir de nível. Arredondado: poção é inteira.
  */
 const GROUPS = foeGroups();
 const DRAGON_DAMAGE = dragonDamage();
-const POTIONS_BOUGHT = Math.round(potionsBought(GROUPS, { days: GAME_DAYS_LIVED, lootPotions: lootPotions(GROUPS), extraDamage: DRAGON_DAMAGE }));
+const BAG = bagSize(loadoutAt(DRAGON_ROUNDS_PLAYED, valleyXp(createOverworld().combat.actors.map((a) => a.kind))).stats.maxFlasks - T.flasks, true);
+const LEVEL_HEAL = levelHeal();
+const LOOT_POTIONS = lootPotions(GROUPS);
+const POTIONS_BOUGHT = Math.round(
+  potionsBought(GROUPS, { days: GAME_DAYS_LIVED, bag: BAG, lootPotions: LOOT_POTIONS, levelHeal: LEVEL_HEAL, extraDamage: DRAGON_DAMAGE }),
+);
 
 type SealPath = "devolver" | "vender";
 
@@ -104,11 +128,13 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
     else kills += avgDrop(a.kind);
   }
   kills += 2 * avgDrop("bandido") + avgDrop("arqueiro"); // a emboscada da carta
-  // miúdos e marcos: o ouro do alforje e os frascos que de graça deixam de se comprar (ervas e o prêmio dos 12 marcos), ao preço da poção
+  // miúdos e marcos: o ouro das tocas (pele que fugiu, esconderijo) e os frascos que de graça deixam de se comprar (ervas e o prêmio dos 12 marcos), ao preço da poção
   const potionPrice = path === "vender" ? POTION_PRICE_ANGRY : POTION_PRICE_FRIEND;
   const miudos = minors();
-  const alforjes = miudos.filter((m) => m.kind === "alforje").length;
   const ervas = miudos.filter((m) => m.kind === "erva").length;
+  const tocas = miudos.filter((m) => m.kind === "toca").map(tocaOutcome);
+  // pior caso: toda carne de fuga encontra a vida cheia e vira ouro
+  const tocaGold = tocas.filter((o) => o === "fuga").length * FUGA_GOLD + tocas.filter((o) => o === "esconderijo").length * ESCONDERIJO_GOLD;
   const parts = {
     missoes: QUEST_GOLD.linhagem + (path === "vender" ? QUEST_GOLD.selovendido : QUEST_GOLD.selo) + QUEST_GOLD.peles + QUEST_GOLD.carta,
     achados: finds().length * avgChest,
@@ -117,7 +143,7 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
     abates: kills,
     matilha: respawning, // quem renasce, até o teto de abates
     dragao: DRAGON_GOLD, // só o primeiro: cada um da linhagem paga os mesmos 120 (ver overworld.rules.test.ts)
-    miudos: alforjes * ALFORJE_GOLD + Math.floor(ervas / ERVAS_PER_FLASK) * potionPrice, // aljava e toca pagam virote e XP: fora da conta
+    miudos: tocaGold + Math.floor(ervas / ERVAS_PER_FLASK) * potionPrice, // aljava, alforje, ninho e lobos pagam virote, XP e pista: fora da conta
     marcos: MARCOS_FLASKS * potionPrice, // ler os 12 marcos: +1 frasco máximo, que vem cheio
   };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts };
@@ -168,14 +194,30 @@ describe("economia do ouro", () => {
     expect((inc.parts.miudos + inc.parts.marcos) / inc.total).toBeLessThan(0.1);
   });
 
+  it("virote de miúdo não sobra: as aljavas somam 2 virotes cada, bem abaixo dos 6 de antes e perto de uma aljava cheia", () => {
+    const aljavas = minors().filter((m) => m.kind === "aljava").length;
+    const ANTES = aljavas * 6; // as aljavas davam 6 virotes cada
+    const depois = aljavas * ALJAVA_BOLTS;
+    expect(ANTES).toBe(126);
+    expect(depois).toBe(42);
+    expect(depois).toBeLessThan(ANTES / 2);
+    // todos os virotes de miúdos juntos mal passam de uma aljava cheia, numa partida inteira
+    expect(depois).toBeLessThanOrEqual(createStory().maxBolts * 1.1);
+  });
+
   it("o modelo de poções: dano esperado ÷ cura, menos o santuário em dias vividos, dá um número positivo e abaixo do que se precisaria sem santuário", () => {
     const damage = expectedDamage(GROUPS);
-    const semSantuario = Math.round(damage / T.flaskHeal);
+    const semSantuario = Math.round((damage + DRAGON_DAMAGE) / T.flaskHeal);
     expect(damage).toBeGreaterThan(0);
     expect(POTIONS_BOUGHT).toBeGreaterThan(0); // o santuário não zera a poção: ela continua custando ouro
     expect(POTIONS_BOUGHT).toBeLessThan(semSantuario);
-    // o santuário (dias vividos, T não conta) cobre uma parte real, mas não a maioria
-    expect(shrinePotions(GAME_DAYS_LIVED)).toBeLessThan(semSantuario * 0.6);
+    // o santuário (dias vividos, T não conta; bolsa com o frasco extra e o +1 dos marcos) cobre uma parte real, mas não a maioria
+    expect(shrinePotions(GAME_DAYS_LIVED, BAG), `bolsa ${BAG}`).toBeLessThan(semSantuario * 0.6);
+    // e tudo o que vem de graça (santuário, cura de nível, saque) deixa de cobrir a partida inteira: sobra poção a comprar
+    const free = shrinePotions(GAME_DAYS_LIVED, BAG) + LEVEL_HEAL + LOOT_POTIONS;
+    expect(free, `de graça ${free.toFixed(1)} de ${semSantuario}`).toBeLessThan(semSantuario * 0.85);
+    // subir de nível não cura tudo: a cura de nível (só a vida máxima que a vantagem soma) pesa pouco (cura cheia pagaria ~5 poções)
+    expect(LEVEL_HEAL, `nível cura ${LEVEL_HEAL.toFixed(2)} poções`).toBeLessThan(semSantuario * 0.1);
   });
 
   // ouro líquido de quem, depois do selo, compra M poções (as de Sága já descontam as duas que ela dá)

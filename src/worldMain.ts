@@ -6,6 +6,7 @@ import {
   choosePerk,
   createOverworld,
   hintedFinds,
+  hintedMarks,
   interact,
   loadGame,
   nearThreat,
@@ -574,7 +575,7 @@ function drawPanels(): void {
       drawPanel("diario", "DIÁRIO · ANOTAÇÕES", text, [], "N missões · J fechar");
       return;
     }
-    const hints = hintedFinds(game).length;
+    const hints = hintedFinds(game).length + hintedMarks(game).length;
     const body =
       `${lines}\n\n` +
       `  lugares descobertos   ${game.discovered.length} de ${places.length}\n` +
@@ -595,7 +596,7 @@ function drawPanels(): void {
     const won = trophies(st);
     const prizes = won.length ? `  troféus\n${won.map((t) => `  ${String(t.n).padStart(3)} × ${t.name}\n        ${t.desc}`).join("\n")}\n\n` : "";
     const body =
-      `${items}\n\n  ouro   ${st.gold}\n\n${prizes}` +
+      `${items}\n\n  ouro   ${st.gold}${st.herbs > 0 ? `   ervas de frasco ${st.herbs} (3 dão um frasco)` : ""}\n\n${prizes}` +
       `  nível ${st.level}   experiência ${st.xp} de ${next}\n` +
       `  dano do virote ${Math.round(game.stats.boltDamage + st.boltBonus)}   tempo pra rearmar ${num(game.stats.reload)} s   tiro na cabeça ×${num(game.stats.headMult)}\n` +
       `  vida ${Math.round(game.player.hp)} de ${game.player.maxHp}   fôlego ${game.player.maxStamina}`;
@@ -612,7 +613,7 @@ function drawPanels(): void {
     for (const i of game.marksRead) markers.push({ x: WAYMARKS[i].x, z: WAYMARKS[i].z, glyph: "+" });
     for (const id of game.minorsTaken) markers.push({ x: minors()[id].x, z: minors()[id].z, glyph: "+" });
     // pista ouvida de alguém: um `*` mais ou menos por ali (a posição vem arredondada de propósito)
-    for (const h of hintedFinds(game)) markers.push({ x: h.x, z: h.z, glyph: "*" });
+    for (const h of [...hintedFinds(game), ...hintedMarks(game)]) markers.push({ x: h.x, z: h.z, glyph: "*" });
     const p = game.player;
     // quantas linhas cabem: 88% da altura menos título, legenda e rodapé (a 12 px × 1,05 por linha)
     const mapRows = Math.max(24, Math.min(46, Math.floor((window.innerHeight * 0.88 - 170) / 12.6)));

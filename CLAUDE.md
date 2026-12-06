@@ -42,14 +42,20 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     de vale que tapam os buracos da medida de densidade), `finds.ts`
     (achados à mão), `minor.ts` (os miúdos: ~77 achados pequenos, posições fixas geradas por `tools/miudos.ts`),
     `crypt.ts` (a masmorra), `collide.ts`. Cada marco de beira de vale tem uma inscrição (E: nota de lore + XP; ler os 12
-    dá +1 frasco máximo) e cada miúdo uma interação única (`rpg/minorRewards.ts`; save: `marksRead`, `minorsTaken`).
+    dá +1 frasco máximo) e cada miúdo uma interação única, com texto próprio e consequência de regra (`rpg/minorRewards.ts`, textos em
+    `rpg/minorLore.ts`; save: `marksRead`, `minorsTaken`, e na história `heardMarks` e `herbs`). Aljava: 2 virotes e um
+    bilhete que marca no mapa o achado ou marco mais perto; alforje: uma história que aponta; erva: três enchem um
+    frasco e a que sobra espera; toca: desfecho fixo por id (fuga, lobos, esconderijo ou ninho).
   - `density.ts` — quão cheio é o vale, em número (`npx -y tsx tools/densidade.ts`): chão pisável, mato por
     hectare e a distância de cada ponto à coisa mais próxima, de dois jeitos: cenário (`densityReport`, tudo o que
     existe) e o que PAGA (`payoffReport`: lugar, achado, santuário, gente, bicho, marco, miúdo). `density.test.ts` trava
-    "médio porém ultra denso" nos dois (o que paga: mediana ≤ 23 m, p90 ≤ 33 m, máxima ≤ 47 m).
+    "médio porém ultra denso" nos três (o que paga: mediana ≤ 23 m, p90 ≤ 33 m, máxima ≤ 47 m; `namedReport`, só o que
+    tem nome e história, sem bicho nem gente: mediana ≤ 24 m, p90 ≤ 37 m, máxima ≤ 63 m).
   - `midgame.ts` — o `?mid`: um jogo pelo meio que passa pelos prêmios e pela experiência de verdade.
   - `game.ts`, `dragon.ts`, `player.ts`, `upgrades.ts`, `tuning.ts` — o duelo do dragão e o besteiro (herdados
-    da arena; `upgrades.ts` e `tuning.ts` valem pros dois modos). `hud.ts` barras, bússola, grade do HUD.
+    da arena; `upgrades.ts` e `tuning.ts` valem pros dois modos; a arena usa `T.arenaHpScale` na vida do dragão).
+    A curva da linhagem (rodadas 1 a 9) é travada em `lineage.test.ts` com dois bots (`bot.ts`: perfeito e mediano);
+    mexeu em `tuning.ts`? Rode esse teste. `hud.ts` barras, bússola, grade do HUD.
 - **Desenho em `src/render`**: só lê o estado.
   - `obra.ts` — o filtro. Passe de cor; passe de geometria (normal + profundidade) em que cada malha troca de
     material (`userData.geoMaterial`, ou o chapado pra quem está na `SILHOUETTE_LAYER`, ou o de normais); depois
@@ -60,19 +66,20 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     tinta recortada por contorno, chão em papel), de noite é larga. Sem xadrez de polaridade nem mistura de glifos
     vizinhos. **Hachura** (`HATCH`): de dia e só de longe (entra entre ~24 e ~56 m), o relevo que cai na tinta
     ganha curvas de nível em papel, presas ao mundo, com passo em potência de 2 pela distância (`contourStep`);
-    de perto o chão em sombra é uma marca lisa de papel sobre tinta (`GROUND_SHADE`), e árvore, pedra e casa
-    (tinta) se soltam dele. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
+    de perto (até 12–20 m) o chão em sombra é pontilhado de papel preso ao mundo (`GROUND_SHADE`), e árvore,
+    pedra e casa (tinta) se soltam dele. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
     entorno de 5 × 3 células é quase todo de um tom vai junto. **Longe em dois tons**: entre `calmNear` e `calmFar`
     o meio-tom some; o céu é sempre dois tons lisos. **Teatro de sombras** (`PUPPET`): de dia, gente e bicho além
-    de 3–6 m são silhueta de tinta com aro de papel. De dia a água é tinta com brilhos de papel e a besta é papel
-    com contorno. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
-    malha: 0,25 água (tom liso, traços e margem), 0,5 gente, bicho, miúdos e marcos (aro de papel; `cut` no site), 0,6 inimigo em combate e
+    de 2–4 m são silhueta de tinta com aro de papel (o risco do recorte fica, o de dentro some). De dia a água é
+    tinta com brilhos de papel e a besta é só contorno: o miolo segue o tom do fundo logo acima dela. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
+    malha: 0,25 água (tom liso, traços e margem), 0,5 gente, bicho, miúdos e marcos (aro de papel; `cut` no site, com `CUT_GEO_MATERIAL`, opaco), 0,6 inimigo em combate e
     dragão (aro em acento), 0,7 a besta (só silhueta), 0,85 o relevo (leva hachura), 1 o resto. Os cortes entre as classes saem das constantes
     (`GEO_CUTS`); material de marca é `transparent` + `NoBlending` + `forceSinglePass`, senão a marca some calada.
   - `worldView.ts` — a cena: relevo em ladrilhos, `world/propField.ts` (props instanciadas por pedaço, com
     modelo distante), `world/siteMeshes.ts`, `world/findSigns.ts` (o sinal de cada achado: fumaça, mastro,
-    menir…; fumaça e lona são malhas sem luz, senão a luz as estraga: poste listrado, lona preta na sombra), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
-    `actorModels.ts` (gente e bicho articulados), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
+    menir…; fumaça e lona são malhas sem luz, senão a luz as estraga: poste listrado, lona preta na sombra; o brilho
+    de "tem o que pegar" é papel com contorno e só de perto, nunca acento), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
+    `actorModels.ts` (gente e bicho articulados; o lobo é desenhado maior que a regra e cresce com a distância, `WOLF_DRAW`), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
     não entram no mapa de sombra (ele só se refaz por foco, sol ou cena: `shadowGate.ts`); cada um tem um disco no
     chão, numa instanciada só.
 - `src/worldMain.ts` — entrada do mundo: teclas, laço, HUD e painéis em DOM (presos à grade de células por

@@ -66,17 +66,18 @@ const cut = (v: number): string => v.toFixed(4);
 export const TONE_NIGHT = { lo: 0.04, hi: 0.95 } as const;
 export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
 /**
- * Sombra no chão: de dia e de perto, o relevo em sombra não é tinta chapada; é este tom (0 tinta .. 1 papel), que
- * a rampa desenha como uma marca só, igual em toda a mancha. Some entre 0,6× e 1,4× `HATCH.near`, onde a hachura
- * entra. O valor fica abaixo de 0,5 (a célula segue tinta com marca de papel: sombra é escura).
+ * Sombra no chão: de dia e de perto, o relevo em sombra não é tinta chapada. Uma em cada `1 / fill` células do
+ * mundo leva o tom `tone` (0 tinta .. 1 papel; a rampa o desenha como um ponto de papel) e as outras seguem tinta:
+ * pontilhado preso ao chão, irregular, e não uma grade certinha na frente da tela. Some entre `near` e `far`
+ * metros; a parede do vale ao longe é massa de tinta, e mais longe ainda leva hachura.
  */
-export const GROUND_SHADE = 0.12;
+export const GROUND_SHADE = { tone: 0.12, fill: 0.5, near: 12, far: 20 } as const;
 
 /**
  * Teatro de sombras: de dia, gente e bicho além de `far` metros são silhueta de tinta lisa com aro de papel;
  * aquém de `near` têm o detalhe de sempre (rosto, roupa). Entre os dois, a figura escurece aos poucos.
  */
-export const PUPPET = { near: 3, far: 6 } as const;
+export const PUPPET = { near: 2, far: 4 } as const;
 /**
  * Tom por área: de dia, uma célula sem traço cujo entorno (5 × 3 células) está a mais desta fração num tom liso
  * vai junto com ele. Abaixo de ~0,7 come peça fina de duas células; acima de ~0,8 não tira a mancha de uma.
@@ -129,6 +130,16 @@ GROUND_GEO_MATERIAL.onBeforeCompile = (shader) => {
   shader.fragmentShader = stampAlpha(shader.fragmentShader, GROUND_ALPHA);
 };
 GROUND_GEO_MATERIAL.customProgramCacheKey = () => "geo-chao";
+/**
+ * Material de geometria de miúdo e marco (malhas fixas e grandes): a classe de figura, mas **opaco** e só de
+ * frente, como a cor. O de gente e bicho é transparente e de dois lados: numa malha fixa de 128 m ia pro fim
+ * da fila, e peça aberta (couro, estandarte) virava silhueta por trás, onde a cor não desenha nada.
+ */
+export const CUT_GEO_MATERIAL = new THREE.MeshNormalMaterial({ side: THREE.FrontSide });
+CUT_GEO_MATERIAL.onBeforeCompile = (shader) => {
+  shader.fragmentShader = stampAlpha(shader.fragmentShader, FIGURE_ALPHA);
+};
+CUT_GEO_MATERIAL.customProgramCacheKey = () => "geo-recorte";
 /** Material de geometria de inimigo em combate e do dragão: figura com aro em acento. */
 export const HOSTILE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
   side: THREE.DoubleSide,
@@ -257,7 +268,10 @@ uniform float black; // abaixo disto é tinta lisa; acima de 1 - black, papel li
 uniform float calmNear; // o pontilhado some entre calmNear e calmFar (ao longe, tom chapado)
 uniform float calmFar;
 uniform float simpleFar; // além disto o contorno só usa traço simples
-uniform float groundFloor; // de dia, o chão em sombra de perto não cai abaixo disto (ver GROUND_SHADE)
+uniform float groundFloor; // de dia, tom dos pontos do chão em sombra de perto (ver GROUND_SHADE); 0 desliga
+uniform float groundFill;
+uniform float groundNear;
+uniform float groundFar;
 uniform float nearFloor; // de perto, o escuro não cai abaixo disto: parede na sombra mostra grão, não breu
 // aro de papel por fora de quem é "figura": 2 = de dia (gente, bicho e a besta, dois passos de célula);
 // 1 = no escuro (só figura escura, um passo: dragão contra o céu do crepúsculo, lobo à noite); 0 = sem aro
@@ -402,8 +416,22 @@ void main() {
     v = min(v, 1.0 - shade);
   }
   float held = step(${cut(GEO_CUTS.figureHi)}, texelFetch(tNormal, q, 0).a) * step(texelFetch(tNormal, q, 0).a, ${cut(GEO_CUTS.heldHi)});
-  // a besta de dia é papel com contorno de tinta: em tinta era a maior massa preta da tela
-  if (held > 0.5 && day > 0.45) v = 1.0;
+  // a besta de dia é só contorno: o miolo segue o tom do fundo logo acima dela (papel no campo, tinta na mata).
+  // Em tinta fixa era a maior massa preta da tela; em papel fixo, a maior mancha clara dentro da sombra
+  if (held > 0.5 && day > 0.45) {
+    ivec2 big = textureSize(tScene, 0);
+    float back = 0.0;
+    float seen = 0.0;
+    for (int i = 0; i < 8; i++) {
+      ivec2 o = ivec2(float(big.x) * (0.42 + 0.06 * float(i)), float(big.y) * 0.36);
+      float ao = texelFetch(tNormal, o, 0).a;
+      if (ao > ${cut(GEO_CUTS.figureHi)} && ao < ${cut(GEO_CUTS.heldHi)}) continue; // a própria besta
+      float lo2 = dot(texelFetch(tScene, o, 0).rgb, vec3(0.299, 0.587, 0.114));
+      back += smoothstep(lo, hi, pow(clamp(lo2 * exposure, 0.0, 1.0), gamma));
+      seen += 1.0;
+    }
+    v = seen < 0.5 || back / max(seen, 1.0) > 0.5 ? 1.0 : 0.0;
+  }
   // de perto e de dia, o escuro guarda um grão (a besta, silhueta chapada, fica de fora)
   v = max(v, nearFloor * (1.0 - smoothstep(calmNear * 0.5, calmNear * 1.4, dist)) * (1.0 - held));
 
@@ -446,11 +474,15 @@ void main() {
       }
     }
   }
-  // sombra no chão de perto é uma marca lisa e igual, não breu: árvore, pedra e casa (tinta) se soltam dela, e a
-  // parede do vale deixa de ser metade da tela em preto. Some onde a hachura entra (lá o relevo é curva de nível)
+  // sombra no chão de perto: pontos de papel presos ao mundo (uma célula do mundo sim, outra não, por sorteio
+  // fixo), e não breu. A grade tem ~1,5 célula de tela e dobra de tamanho com a distância
   bool floored = false;
-  if (groundFloor > 0.001 && v < groundFloor && groundAt(q)) {
-    float f = groundFloor * (1.0 - smoothstep(hatchNear * 0.6, hatchNear * 1.4, dist));
+  if (groundFloor > 0.001 && v < groundFloor && dist < groundFar && groundAt(q)) {
+    float rows = float(textureSize(tDepth, 0).y) / ${2 * SUB_Y}.0;
+    float g = exp2(floor(log2(max(dist, 0.5)))) * tanFov.y * 3.0 / rows;
+    vec3 P = worldAt(q, invDepth(q));
+    vec3 cellW = floor(P / g);
+    float f = hash21(cellW.xz + cellW.y * 17.0) < groundFill ? groundFloor * (1.0 - smoothstep(groundNear, groundFar, dist)) : 0.0;
     if (f > v) {
       v = f;
       floored = f > 0.01;
@@ -459,7 +491,8 @@ void main() {
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
     line = 1.0;
   }
-  if (shade > 0.5) line = 0.0;
+  // teatro de sombras: some o risco de dentro da figura; o do recorte fica (é ele que dá forma à silhueta)
+  if (shade > 0.5 && mark(q + ivec2(3, 0)) > 0.5 && mark(q - ivec2(3, 0)) > 0.5 && mark(q + ivec2(0, 3)) > 0.5 && mark(q - ivec2(0, 3)) > 0.5) line = 0.0;
   // água: tom liso (papel de dia, tinta de noite) e traços horizontais que correm e rareiam com a distância
   bool water = waterAt(q);
   if (water) {
@@ -478,9 +511,11 @@ void main() {
     // margem: onde a água encosta em terra ou em céu, um traço (sem ele o lago de dia é areia e não tem horizonte)
     if (shoreAt(q + ivec2(0, 2), q) || shoreAt(q + ivec2(0, -2), q) || shoreAt(q + ivec2(2, 0), q) || shoreAt(q + ivec2(-2, 0), q)) line = 1.0;
   }
+  bool ringed = false;
   if (halo > 0.5 && held < 0.5 && mark(q) < 0.5) {
     float ring = haloAt(q, invDepth(q));
     if (ring > 0.5) {
+      ringed = true;
       v = 1.0;
       line = 0.0;
       accent = ring > 1.5 ? 1.0 : 0.0;
@@ -489,7 +524,7 @@ void main() {
   // alfa: distância (0,9 perto: todo glifo de traço; 0,5 meia distância; 0,1 longe e céu; 0 água) + 0,1 se a
   // amostra é de figura, da besta ou de acento: o tom por área do casamento não mexe nelas
   // (chão hachurado nunca conta como "de perto": curva de nível é traço simples, colchete ali vira texto solto)
-  float keepTone = (mark(q) > 0.5 || held > 0.5 || accent > 0.5 || floored) ? 0.1 : 0.0;
+  float keepTone = (mark(q) > 0.5 || held > 0.5 || accent > 0.5 || floored || ringed) ? 0.1 : 0.0;
   float zone = dist < simpleFar && !hatched ? 0.9 : dist < (calmNear + calmFar) * 0.45 ? 0.5 : 0.1;
   gl_FragColor = vec4(v, accent, line, water ? 0.0 : zone + keepTone);
 }`;
@@ -685,6 +720,9 @@ type TuneKey =
   | "simpleFar"
   | "nearFloor"
   | "groundFloor"
+  | "groundFill"
+  | "groundNear"
+  | "groundFar"
   | "loDay"
   | "hiDay"
   | "polDither"
@@ -711,7 +749,7 @@ export class ObraPass {
   /** Piso de tom de perto com sol a pino (0 = desligado). */
   private nearFloorDay = 0;
   /** Tom do chão em sombra de perto com sol a pino (0 = breu; `?tune=groundFloor:0`). */
-  private groundFloorDay: number = GROUND_SHADE;
+  private groundFloorDay: number = GROUND_SHADE.tone;
   /** Quanto de hachura com sol a pino (0 desliga; `?tune=hatch:0`). */
   private hatchDay = 1;
   /** Quanto de tom por área com sol a pino (0 desliga; `?tune=area:0`). */
@@ -793,6 +831,9 @@ export class ObraPass {
         simpleFar: { value: 8 },
         nearFloor: { value: 0 },
         groundFloor: { value: 0 },
+        groundFill: { value: GROUND_SHADE.fill },
+        groundNear: { value: GROUND_SHADE.near },
+        groundFar: { value: GROUND_SHADE.far },
         halo: { value: 0 },
         day: { value: 1 },
         time: { value: 0 },

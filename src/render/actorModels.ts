@@ -1138,6 +1138,16 @@ const EAR_X = 0.1;
 
 // olhos em acento: crescem com a distância pra nunca ficarem menores que ~1 célula (ver `accentRadius`)
 const EYE_BASE = 0.03; // raio real
+/**
+ * O lobo é desenhado maior do que a regra o mede, e cresce com a distância: a 20 m um lobo de 0,9 m tem 2 × 3
+ * células e se lê como moita (quatro rodadas de crítica). De perto, ×`near` (lobo grande, de terra fria); de
+ * `to` metros em diante, ×`far`. A regra (alcance, raio, altura do acerto) não muda: quem mira no miolo acerta.
+ */
+export const WOLF_DRAW = { near: 1.3, far: 2, from: 6, to: 24 } as const;
+export function wolfDrawScale(dist: number): number {
+  const t = Math.min(1, Math.max(0, (dist - WOLF_DRAW.from) / (WOLF_DRAW.to - WOLF_DRAW.from)));
+  return WOLF_DRAW.near + (WOLF_DRAW.far - WOLF_DRAW.near) * t * t * (3 - 2 * t);
+}
 const EYE_K = 0.016; // ~1,6 célula de diâmetro a qualquer distância (campo de visão 72°, célula ~10 px): um bloco cheio, não um ponto
 const EYE_MAX = 0.5;
 /** Giro máximo da cabeça sobre o pescoço (rad). */

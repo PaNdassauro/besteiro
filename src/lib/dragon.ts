@@ -97,6 +97,11 @@ export function tellScale(d: Dragon): number {
   return Math.max(T.minTell, 1 - T.roundTell * (d.level - 1));
 }
 
+/** Pressa do sopro (bolas de fogo por segundo): acompanha a pressa até um teto menor, pra não virar jato de fogo. */
+export function fireHaste(d: Dragon): number {
+  return Math.min(T.maxFireHaste, haste(d));
+}
+
 /** Raio do corpo num ponto qualquer da espinha (t em unidades de vértebra). */
 export function radiusAt(t: number): number {
   const c = Math.min(SPINE_N - 1, Math.max(0, t));
@@ -123,8 +128,8 @@ export function spineAt(spine: readonly V3[], t: number): V3 {
   return { x: f(p0.x, p1.x, p2.x, p3.x), y: f(p0.y, p1.y, p2.y, p3.y), z: f(p0.z, p1.z, p2.z, p3.z) };
 }
 
-export function createDragon(level = 1): Dragon {
-  const hp = Math.round(T.dragonHp * (1 + T.roundHp * (level - 1)));
+export function createDragon(level = 1, hpScale = 1): Dragon {
+  const hp = Math.round(T.dragonHp * hpScale * (1 + T.roundHp * (level - 1)));
   const spine: V3[] = [];
   for (let i = 0; i < SPINE_N; i++) spine.push(v3(T.orbitR, T.orbitH, -i * SPACING));
   return {
@@ -286,7 +291,7 @@ export function stepDragon(s: State, dt: number): void {
       d.fireCd -= dt;
       while (d.fireCd <= 0) {
         spitFire(s);
-        d.fireCd += (d.enraged ? 0.22 : 0.13) / (haste(d) * d.species.fireRate);
+        d.fireCd += (d.enraged ? 0.22 : 0.13) / (fireHaste(d) * d.species.fireRate);
       }
       if (d.t > 2.2) setMode(d, "recover");
       break;

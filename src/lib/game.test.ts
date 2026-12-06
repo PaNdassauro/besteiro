@@ -294,6 +294,20 @@ describe("a luta inteira", () => {
     expect(s.status).toBe("lost");
   });
 
+  it("a arena começa do zero e tem dragão de arena: um quarto da vida, e o primeiro cai em menos de 60 s de jogo bom", () => {
+    const s = createGame(3, T.arenaHpScale);
+    expect(s.dragon.maxHp).toBe(Math.round(T.dragonHp * T.arenaHpScale));
+    let t = 0;
+    while (s.status === "playing" && s.round === 1 && t < 60) {
+      step(s, botInput(s), 1 / 120);
+      t += 1 / 120;
+    }
+    expect(s.round > 1 || s.status !== "playing").toBe(true);
+    expect(s.status).not.toBe("lost");
+    // o dragão seguinte da mesma partida herda a escala
+    expect(s.hpScale).toBe(T.arenaHpScale);
+  });
+
   it("jogando bem dá pra vencer (bot), em várias sementes", () => {
     for (const seed of [1, 2, 3, 4, 5]) {
       const s = createGame(seed);

@@ -16,6 +16,7 @@ import {
   saveGame,
   shrines,
   shrineSpent,
+  SHRINE_REFILL_MAX,
   SHRINE_RENEW_SECONDS,
   stepOverworld,
   type WorldEvent,
@@ -23,7 +24,7 @@ import {
   type Overworld,
 } from "./overworld";
 import { NO_INPUT, type Input } from "./player";
-import { DRAGON_GOLD, dragonXp, MANOPLA_MULT, SCALE_ARMOR_MULT, scalesHeld, startTalk, npcs, trophies } from "./rpg/story";
+import { DRAGON_GOLD, dragonXp, MANOPLA_MULT, SCALE_ARMOR_MULT, scalesHeld, scalesOwed, SCALE_ARMOR_TIERS, SCALE_DEBT_MAX, startTalk, npcs, trophies } from "./rpg/story";
 import { baseStats, HEAVY_BONUS, UPGRADES } from "./upgrades";
 import { barrowDoor, crypt, CRYPT_Y } from "./world/crypt";
 import { groundAt } from "./world/field";
@@ -343,13 +344,14 @@ describe("poções: teto, santuário e frasco extra", () => {
     expect(s.stats.maxFlasks).toBe(4);
     expect(s.story.maxFlasks).toBe(4);
     expect(s.story.items.pocao).toBe(4);
-    // vazio, não enche além do que o santuário dá
+    // vazio: o santuário dá no máximo SHRINE_REFILL_MAX (3), mesmo com a bolsa de 4; o resto é comprado ou achado
     s.story.items.pocao = 0;
     const sh = shrines()[0];
     put(s, sh.x + 0.8, sh.z + 0.8);
     s.prompt = { kind: "shrine", label: "" };
     interact(s);
-    expect(s.story.items.pocao).toBe(4);
+    expect(s.story.items.pocao).toBe(SHRINE_REFILL_MAX);
+    expect(SHRINE_REFILL_MAX).toBe(3);
   });
 
   it("o teto maior sobrevive ao salvar e carregar", () => {
@@ -606,6 +608,29 @@ describe("cume: o duelo não começa sozinho", () => {
   });
 });
 
+
+describe("subir de nível não cura tudo", () => {
+  it("a vantagem só cura o que soma de vida máxima: o couro reforçado cura os 30 que acrescenta, as outras não curam nada", () => {
+    const s = createOverworld();
+    s.player.hp = 40;
+    s.story.pendingPerks = 1;
+    s.perkOffers = ["heavy"];
+    expect(choosePerk(s, 0)).toBe(true);
+    expect(s.player.hp).toBe(40);
+    s.story.pendingPerks = 1;
+    s.perkOffers = ["hide"];
+    const maxBefore = s.player.maxHp;
+    expect(choosePerk(s, 0)).toBe(true);
+    expect(s.player.maxHp).toBe(maxBefore + 30);
+    expect(s.player.hp).toBe(70);
+    // vida cheia + couro reforçado: fica cheia (a cura nunca passa do novo máximo)
+    s.player.hp = s.player.maxHp;
+    s.story.pendingPerks = 1;
+    s.perkOffers = ["hide"];
+    choosePerk(s, 0);
+    expect(s.player.hp).toBe(s.player.maxHp);
+  });
+});
 
 describe("santuário: uma vez por dia vivido, por santuário", () => {
   const near = (s: Overworld, i: number): void => {
@@ -952,10 +977,11 @@ describe("dragão: escama gasta no Bram não volta ao carregar, e o XP segue a r
     expect(back?.story.items).toBeDefined();
   });
 
-  it("perder o duelo do dragão custa uma escama não gasta (com aviso); sem escama, ou com todas forjadas, nada; recarregar não devolve", () => {
+  it("perder o duelo do dragão custa uma escama não gasta (com aviso); morrer fora do duelo não custa escama; recarregar não devolve", () => {
     const lose = (s: Overworld): void => {
       startFirstDuel(s);
       if (!s.duel) throw new Error("sem duelo");
+      s.duel.player.iframes = 0; // acordou há pouco: ainda com a invulnerabilidade do respawn
       hurtPlayer(s.duel, 1e9);
       run(s, 2);
     };
@@ -983,13 +1009,6 @@ describe("dragão: escama gasta no Bram não volta ao carregar, e o XP segue a r
     expect(ev.some((e) => e.type === "toast" && e.text.includes("escama"))).toBe(true);
     const back = loadGame(saveGame(s));
     expect(back ? scalesHeld(back.story) : -1).toBe(2);
-    // escama já forjada não se perde: com 2 gastas na couraça e 0 na mão, perder o duelo não custa nada
-    s.story.scaleArmor = 1;
-    expect(scalesHeld(s.story)).toBe(0);
-    lose(s);
-    respawn(s);
-    expect(s.story.scalesLost).toBe(1);
-    expect(s.events.some((e) => e.type === "toast" && e.text.includes("escama"))).toBe(false);
     // e morrer fora do duelo (no mundo) nunca custa escama
     const w = createOverworld();
     calm(w);
@@ -997,6 +1016,80 @@ describe("dragão: escama gasta no Bram não volta ao carregar, e o XP segue a r
     hurtWorld(w, 1e9);
     respawn(w);
     expect(scalesHeld(w.story)).toBe(2);
+  });
+
+  it("perder o duelo sem escama sobrando vira dívida: a couraça só vem depois de paga, a dívida tem teto e sobrevive ao save", () => {
+    const s = createOverworld();
+    calm(s);
+    s.story.gold = 0;
+    expect(scalesHeld(s.story)).toBe(0);
+    const lose = (): void => {
+      startFirstDuel(s);
+      if (!s.duel) throw new Error("sem duelo");
+      s.duel.player.iframes = 0; // acordou há pouco: ainda com a invulnerabilidade do respawn
+      hurtPlayer(s.duel, 1e9);
+      run(s, 2);
+      respawn(s);
+    };
+    lose();
+    expect(scalesOwed(s.story)).toBe(1);
+    expect(s.events.some((e) => e.type === "toast" && e.text.includes("devendo"))).toBe(true);
+    // o dragão que cai a seguir paga a dívida: a escama dele não sobra
+    winDuel(s);
+    expect(s.story.scales).toBe(1);
+    expect(scalesHeld(s.story)).toBe(0);
+    expect(scalesOwed(s.story)).toBe(0);
+    // com 2 escamas ganhas e 1 devida, não dá pra forjar a primeira camada (2) até pagar a dívida
+    winDuel(s); // 2 ganhas, 0 perdidas além da dívida paga: a conta é 2 - 1
+    expect(scalesHeld(s.story)).toBe(1);
+    expect(s.story.scalesLost).toBe(1);
+    // teto: morrer sem parar não passa de SCALE_DEBT_MAX
+    for (let i = 0; i < SCALE_DEBT_MAX + 3; i++) lose();
+    expect(scalesOwed(s.story)).toBe(SCALE_DEBT_MAX);
+    // a dívida é do save: recarregar não a perdoa
+    const owed = scalesOwed(s.story);
+    const back = loadGame(saveGame(s));
+    expect(back ? scalesOwed(back.story) : -1).toBe(owed);
+  });
+
+  it("com a couraça completa a derrota no duelo não cobra escama: cobra o ouro de vez (sem saco pra buscar); sem a couraça completa o saco fica", () => {
+    const lose = (s: Overworld): void => {
+      startFirstDuel(s);
+      if (!s.duel) throw new Error("sem duelo");
+      s.duel.player.iframes = 0; // acordou há pouco: ainda com a invulnerabilidade do respawn
+      hurtPlayer(s.duel, 1e9);
+      run(s, 2);
+    };
+    const full = createOverworld();
+    calm(full);
+    full.story.scales = 9;
+    full.story.scaleArmor = SCALE_ARMOR_TIERS;
+    full.story.gold = 200;
+    lose(full);
+    respawn(full);
+    expect(full.story.scalesLost).toBe(0);
+    expect(full.story.gold).toBe(150);
+    expect(full.sack).toBeNull();
+    expect(full.events.some((e) => e.type === "toast" && e.text.includes("se perderam"))).toBe(true);
+    // salvar no meio do duelo vale o mesmo
+    const mid = createOverworld();
+    calm(mid);
+    mid.story.scaleArmor = SCALE_ARMOR_TIERS;
+    mid.story.scales = 9;
+    mid.story.gold = 200;
+    startFirstDuel(mid);
+    const back = loadGame(saveGame(mid));
+    expect(back?.story.gold).toBe(150);
+    expect(back?.sack).toBeNull();
+    // couraça incompleta: o ouro vai pro saco (recuperável) e a escama é cobrada
+    const part = createOverworld();
+    calm(part);
+    part.story.scales = 2;
+    part.story.gold = 200;
+    lose(part);
+    respawn(part);
+    expect(part.sack?.gold).toBe(50);
+    expect(scalesHeld(part.story)).toBe(1);
   });
 
   it("cada dragão da linhagem dá o XP da sua rodada (o segundo vale mais que o primeiro) e a couraça diminui o dano do duelo", () => {

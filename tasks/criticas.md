@@ -440,3 +440,75 @@ esquiva em 5, mira com 0,05 rad de erro).
 2. O lobo a menos de 5 m, em combate, ainda é um emaranhado.
 3. Custo do tom por área e da hachura em GPU de verdade: não medido.
 4. Arena do duelo, troca de malha do relevo, sombra ao correr, torre do farol de noite, bússola amontoada: adiados.
+
+## Rodada 6 — conferência das correções da rodada 5
+
+Galeria de 41 prints do commit `2501193`, de uma cópia congelada, com os mesmos cinco críticos. Notas:
+Ragnar 7 · Lúcia 6 · Dário 7 · Kenji 7 · Marina 7 (na rodada 5: 6, 6, 7, 7, 6). Subiu em dois e não caiu em nenhum.
+A diretora de arte segue em 6: "metade dos quadros de dia se sustenta, a outra metade chia".
+
+Vereditos:
+- **Ragnar**: "Médio, sim. Ultra denso, não: é denso de coleta, não de coisa que se lembra. Tirando o troco (toca,
+  aljava, alforje), a mediana sobe pra 28 m; contando só o que tem nome e história, 38 m." Ele refez a conta com
+  listas filtradas. E: "os 77 miúdos foram postos justamente onde a medida tinha vazio. A medida virou alvo."
+- **Lúcia**: cartaz: 11, 12, 21, 13, 16 e a cripta. Esconderia: 23, 39, 31, 15, 06, 24, 05.
+- **Dário**: mediu com script próprio: o primeiro dragão cai em 6 s pra quem fechou o vale, e a rodada 9 é um
+  muro (mediano ganha 1 de 8). "A dificuldade é só vida." O bot mediano "é um jogador bom, não mediano".
+- **Kenji**: bug da hachura e costura resolvidos; achou um novo (o tom por área come o aro de papel).
+- **Marina**: lago, lado do golpe e encostas resolvidos. "Ainda não vi um lobo em nenhum print."
+
+O que os cinco confirmaram como resolvido: hachura de perto, céu do crepúsculo, lago de dia, lado do golpe, besta de
+dia, relógio único de santuário, fumaça vista de lado, bug de coordenadas e costura da hachura.
+
+### Ragnar (mundo aberto) — 7
+| Ponto | O que foi feito |
+|---|---|
+| 56 dos 77 miúdos são troco (toca, aljava, alforje com frase repetida) | **feito**: os 77 têm texto próprio (teste falha se duas frases forem iguais, `rpg/minorLore.ts`). Aljava: 2 virotes e um bilhete que marca no mapa o achado ou marco mais próximo. Alforje: história de viajante + pista. Toca: quatro desfechos fixos por id, 7 de cada: bicho foge e deixa pele ou carne, **acorda 1 ou 2 lobos**, esconderijo com nota e pista, ninho. |
+| A medida virou alvo | **feito em parte**: terceiro relatório, "com nome" (lugar, achado, santuário, marco, miúdo; sem bicho nem gente): 124 pontos, mediana 22 m, p90 34 m, máxima 60 m. Travado, junto com a prova de que sem os miúdos a mediana passa de 28 m. Continua sendo conta minha sobre conteúdo meu. |
+| Lobo ilegível | **feito em parte**: desenhado ×1,3 de perto e até ×2 a 24 m (`WOLF_DRAW`), silhueta com o recorte desenhado. De longe é um bloco maior, não um lobo: a 25 m são ~3 linhas de texto. |
+| O acento virou "pegue aqui" | **feito**: brilho de baú, miúdo e marco em papel com contorno, só a menos de 8 m (`SPARK_RANGE`). |
+| Fitas dos marcos não aparecem | **feito em parte**: vara de 6,5 m, fitas de 3,6 m, uma clara e uma escura. No print 40 ainda não se impõem. |
+| Fumaça a 70 m na linha do vento vira coluna | **não feito**: de ponta a pluma é coluna mesmo. |
+| Duelo no meio do platô (quarta rodada), mastro na lona | **adiado**. |
+
+### Lúcia (direção de arte) — 6
+| Ponto | O que foi feito |
+|---|---|
+| Retícula mecânica de sombra | **feito como ela pediu**: pontos presos ao mundo, uma célula sim outra não por sorteio fixo, só até 12–20 m (`GROUND_SHADE`). O tom ficou em 0,12 (em 0,06 a rampa não desenha marca). |
+| Teatro de sombras: lobo moita, franja de `+` | **feito em parte**: `PUPPET` 2–4 m (ela pediu 1,5–3; a conversa acontece a ~2 m e o rosto sumia); só o risco de dentro some, o do recorte fica. A franja de meio-tom na borda continua. |
+| A besta vira bloco de papel na sombra | **feito**: o miolo da besta segue o tom do fundo logo acima dela (8 leituras numa linha fixa da tela). |
+| Acento com três donos | **feito** pro brilho de achado. O lume do farol segue solto de noite (adiado). |
+| Aro de miúdo e marco | fica; e deixou de ser comido pelo tom por área (bug do Kenji). |
+| Chão de dia com `:` e `+` (24, 26) | **não feito**. |
+
+### Kenji (engenharia gráfica) — 7
+| Ponto | O que foi feito |
+|---|---|
+| **Bug**: o tom por área come o aro de papel | **feito**: a amostra de aro entra em `keepTone`. |
+| Classe de figura em malha fixa: transparente, dois lados | **feito**: `CUT_GEO_MATERIAL`, opaco e só de frente, com `stampAlpha`. `CUT_RANGE` 90 → 40 m. |
+| Limiares do canal PREP → MATCH à mão; PREP sem `clamp` na borda | **adiado** (benigno hoje; anotado). |
+| MRT, medição em GPU, sombra ao correr, troca de malha | **adiado**: continua sem medição em GPU de verdade. |
+
+### Marina (joga pouco) — 7
+| Ponto | O que foi feito |
+|---|---|
+| Lobo: de perto gente ou toco, de longe moita | ver Ragnar. |
+| Quadradinho vermelho flutuando nos achados | **feito**: ver Ragnar. |
+| Marcos: fitas invisíveis, 40 "não tem nada" | **feito em parte**: ver Ragnar. |
+| Pontinhos: "tela de mosquiteiro" | **feito**: ver Lúcia. |
+| Faixa preta no céu do crepúsculo, bússola amontoada | **não feito**. |
+
+### Dário (sistemas) — 7
+| Ponto | O que foi feito |
+|---|---|
+| Primeiro dragão cai em 6 s; a curva é só vida; rodadas 6–8 sem medição | **feito**: `dragonHp` 520 → 3100, `roundHp` 2,3 → 0,2, `roundHaste` 0,15 → 0,5 (teto 3; o sopro só acelera até 1,6×). `lineage.test.ts` trava as rodadas 1 a 9, com 16 sementes. Mediano: rodada 1 vence 16/16 em 32 s perdendo 39% da vida; depois 16, 16, 12, 9, 5, 7, 6 e 3 de 16. Perfeito vence sempre. Nenhum golpe passa de 40% da vida (o teto era 60%). |
+| O bot mediano é bom demais | **feito**: também erra o pulo (1 em 5), o adiantamento da mira (±30%) e troca de lado em tempo irregular. Entra no duelo com um frasco a menos; a couraça dele conta a escama perdida. |
+| Morrer logo depois de forjar, ou com a couraça completa, sai de graça | **feito**: sem escama na mão a derrota vira dívida (`scalesOwed`, até 3; a próxima camada só vem depois de paga). Com a couraça completa, 25% do ouro se perde de vez. |
+| Modelo de poções ignora a cura do nível e o +1 dos marcos | **feito, e mudou regra**: com os dois na conta a razão renda/gasto estourava (≥ 1,6). Subir de nível não cura mais tudo (só a vida que a vantagem soma) e o santuário dá no máximo 3 frascos por visita. Razão final: 1,379 e 1,357 (teto 1,4: está colada). |
+| 126 virotes de aljava | **feito**: 2 por aljava (42 no total), travado no teste de economia. |
+| A terceira erva com frascos cheios se perde | **feito**: fica guardada (`story.herbs`) e aparece na bolsa. |
+| **Efeito colateral que eu peguei**: com 3100 de vida, a arena antiga (`?arena`, besteiro de base) passou a levar 135 s de jogo perfeito no primeiro dragão | **feito**: a arena tem escala própria (`T.arenaHpScale` 0,25, ~35 s), com teste. |
+
+O que continua frágil aqui, dito pelo próprio agente que calibrou: os limites estão colados nas 16 sementes fixas; a
+rodada 9 tem pressa 3× e aviso a 60%, e nenhum humano jogou; quem chega ao dragão sem equipar (dano 12) enfrenta uma
+luta de mais de dois minutos.

@@ -78,8 +78,9 @@ export function plumeRadius(u: number): number {
 }
 const FLAG_SEG = 5;
 const FLAG_RANGE = 280; // além disso (névoa) a bandeira nem se mexe
-const SPARK_RANGE = 15;
-const SPARK_R = 0.17;
+/** O brilho de "tem o que pegar aqui" só aparece a esta distância (m): de longe quem chama é a forma da coisa. */
+export const SPARK_RANGE = 8;
+const SPARK_R = 0.2;
 const LANTERN_R = 0.6;
 const LANTERN_FAR = 110;
 const BEAD_TRIS = 8; // octaedro
@@ -188,7 +189,8 @@ function pole(acc: Acc, x: number, z: number, h: number, lx: number, lz: number,
  * vocabulário de "aqui tem o que ler": pano sem luz, que sai papel mesmo na sombra da parede do vale (o marco
  * em si, de pedra, some na tinta).
  */
-export const RIBBON_POLE = 4.6;
+export const RIBBON_POLE = 6.5;
+const RIBBON_DARK = 0.03; // a fita escura: tinta mesmo com sol
 function ribbon(acc: Acc, x: number, z: number): void {
   const a = jit(x, z) * Math.PI * 2;
   const px = x + Math.cos(a) * 1.7;
@@ -197,15 +199,16 @@ function ribbon(acc: Acc, x: number, z: number): void {
   const wx = Math.cos(WIND_YAW);
   const wz = Math.sin(WIND_YAW);
   for (let k = 0; k < 2; k++) {
-    const len = 2.1 - k * 0.7;
-    const y = top[1] - 0.15 - k * 0.55;
-    const w = 0.55;
+    const len = 3.6 - k * 1.1;
+    const y = top[1] - 0.15 - k * 0.9;
+    const w = 0.9;
     const a0: V3 = [top[0], y, top[2]];
     const b0: V3 = [top[0] + wx * w, y - 0.1, top[2] + wz * w];
     // a ponta de baixo vai um pouco com o vento
     const a1: V3 = [top[0] + wx * 0.35, y - len, top[2] + wz * 0.35];
     const b1: V3 = [top[0] + wx * (w + 0.45), y - len + 0.15, top[2] + wz * (w + 0.45)];
-    acc.pale.quad2(a0, b0, b1, a1, CANVAS_PALE);
+    // uma clara e uma escura: contra o céu (papel) lê a escura, contra a encosta em sombra (tinta) lê a clara
+    acc.pale.quad2(a0, b0, b1, a1, k === 0 ? CANVAS_PALE : RIBBON_DARK);
   }
 }
 
@@ -407,6 +410,7 @@ export class FindSigns {
   private smoke: THREE.InstancedMesh | null = null;
   private smokeAt: V3[] = [];
   private beads: THREE.InstancedMesh;
+  private glints: THREE.InstancedMesh;
   private lanterns: V3[] = [];
   /** brilho do que ainda não foi pego: baú de achado (0), miúdo (1) ou marco não lido (2) */
   private sparks: Spark[] = [];
@@ -510,8 +514,15 @@ export class FindSigns {
       this.animated.push(mesh);
     }
 
-    // lanternas dos mastros e brilho dos baús ainda fechados: losangos em acento
-    this.beads = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }), this.lanterns.length + this.sparks.length);
+    // brilho de baú, miúdo e marco: losango de papel com contorno (o acento é do fogo e do golpe, não do prêmio)
+    this.glints = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), Math.max(1, this.sparks.length));
+    this.glints.frustumCulled = false;
+    this.glints.count = 0;
+    this.glints.name = "signs:glints";
+    this.group.add(this.glints);
+    this.animated.push(this.glints);
+    // lanternas dos mastros: losangos em acento
+    this.beads = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }), Math.max(1, this.lanterns.length));
     this.beads.layers.set(NO_OUTLINE_LAYER);
     this.beads.frustumCulled = false;
     this.beads.castShadow = false;
@@ -681,19 +692,23 @@ export class FindSigns {
       d.updateMatrix();
       this.beads.setMatrixAt(n++, d.matrix);
     }
+    this.beads.count = n;
+    this.beads.visible = n > 0;
+    this.beads.instanceMatrix.needsUpdate = n > 0;
+    n = 0;
     for (let i = 0; i < this.sparks.length; i++) {
       const sp = this.sparks[i];
       const dist = Math.hypot(sp.at[0] - cam.x, sp.at[2] - cam.z);
       if (dist > SPARK_RANGE || (sp.set === 0 ? found : sp.set === 1 ? taken : read).includes(sp.id)) continue;
-      const near = Math.min(1, (SPARK_RANGE - dist) / 3);
+      const near = Math.min(1, (SPARK_RANGE - dist) / 2);
       d.position.set(sp.at[0], sp.at[1] + 0.08 * Math.sin(t * 2 + sp.id), sp.at[2]);
       d.scale.setScalar(SPARK_R * near * (1 + 0.25 * Math.sin(t * 3 + sp.id)));
       d.rotation.y = t * 0.9;
       d.updateMatrix();
-      this.beads.setMatrixAt(n++, d.matrix);
+      this.glints.setMatrixAt(n++, d.matrix);
     }
-    this.beads.count = n;
-    this.beads.visible = n > 0;
-    this.beads.instanceMatrix.needsUpdate = n > 0;
+    this.glints.count = n;
+    this.glints.visible = n > 0;
+    this.glints.instanceMatrix.needsUpdate = n > 0;
   }
 }

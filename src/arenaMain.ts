@@ -3,6 +3,7 @@ import { chooseUpgrade, createGame, step, type GameEvent, type State } from "./l
 import { bar } from "./lib/hud";
 import { dragonName } from "./lib/kinds";
 import type { Input } from "./lib/player";
+import { T } from "./lib/tuning";
 import { upgradeById } from "./lib/upgrades";
 import { View } from "./render/view";
 import { Sfx } from "./sfx";
@@ -37,7 +38,7 @@ const view = new View(canvas);
 /** `?zoo`: vitrine do dragão, com a câmera orbitando de perto (use com `?demo`). */
 view.showcase = params.has("zoo");
 const sfx = new Sfx();
-let game: State = createGame(newSeed());
+let game: State = createGame(newSeed(), T.arenaHpScale);
 let started = demo;
 let best = Number(localStorage.getItem(BEST_KEY)) || 0;
 
@@ -58,7 +59,7 @@ const locked = () => document.pointerLockElement === canvas;
 const running = () => demo || (started && locked());
 
 function restart(): void {
-  game = createGame(newSeed());
+  game = createGame(newSeed(), T.arenaHpScale);
   yaw = 0;
   pitch = 0;
 }

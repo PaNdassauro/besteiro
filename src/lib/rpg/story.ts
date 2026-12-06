@@ -58,6 +58,10 @@ export type Story = {
   maxFlasks: number;
   /** Achados (ids de `finds()`) de que o besteiro ouviu falar: o mapa desenha um `?` aproximado. */
   heardHints: number[];
+  /** Marcos de beira de vale (índices de `WAYMARKS`) de que um bilhete falou: o mapa desenha um `*` aproximado até serem lidos. */
+  heardMarks: number[];
+  /** Ervas de frasco guardadas na bolsa (a cada 3 e com lugar na bolsa viram um frasco; as que sobram esperam). */
+  herbs: number;
   /** Notas lidas (ids de `lore.ts`), na ordem em que foram lidas. */
   notes: string[];
   /** Escamas de dragão ganhas: uma por dragão da linhagem abatido. As que Bram já forjou saem da conta (`scalesHeld`). */
@@ -87,6 +91,8 @@ export function createStory(): Story {
     pendingPerks: 0,
     maxFlasks: T.flasks,
     heardHints: [],
+    heardMarks: [],
+    herbs: 0,
     notes: [],
     scales: 0,
     scaleArmor: 0,
@@ -336,8 +342,15 @@ export const SCALE_ARMOR_TIERS = SCALE_ARMOR_PRICES.length;
 export const SCALE_ARMOR_MULT = 0.92;
 /** Escamas que a couraça já gastou. */
 const scalesSpent = (s: Pick<Story, "scaleArmor">): number => SCALE_ARMOR_PRICES.slice(0, s.scaleArmor).reduce((a, b) => a + b, 0);
-/** Escamas na bolsa: as ganhas, menos as que Bram forjou e as que a morte no duelo levou. */
-export const scalesHeld = (s: Pick<Story, "scales" | "scaleArmor" | "scalesLost">): number => Math.max(0, s.scales - scalesSpent(s) - s.scalesLost);
+type ScaleBook = Pick<Story, "scales" | "scaleArmor" | "scalesLost">;
+/** Saldo de escamas: as ganhas, menos as que Bram forjou e as que a morte no duelo levou. Negativo = dívida. */
+const scalesNet = (s: ScaleBook): number => s.scales - scalesSpent(s) - s.scalesLost;
+/** Escamas na bolsa (nunca negativo: quem deve não tem escama nenhuma pra gastar). */
+export const scalesHeld = (s: ScaleBook): number => Math.max(0, scalesNet(s));
+/** Escamas que o besteiro deve ao cume: perder o duelo sem escama sobrando vira dívida, paga com os próximos dragões. */
+export const scalesOwed = (s: ScaleBook): number => Math.max(0, -scalesNet(s));
+/** Teto da dívida: morrer sem parar não afunda o jogo (3 dragões a mais pra sair do buraco). */
+export const SCALE_DEBT_MAX = 3;
 /** Preço em escamas da próxima camada, ou null se a couraça já está inteira. */
 export const scaleArmorPrice = (s: Pick<Story, "scaleArmor">): number | null => SCALE_ARMOR_PRICES[s.scaleArmor] ?? null;
 /** Quanto do dano o besteiro leva (1 sem troféu de defesa): Manopla e couraça de escama se multiplicam. */
@@ -346,7 +359,7 @@ export const damageTakenMult = (s: Pick<Story, "flags" | "scaleArmor">): number 
 
 /** Troféus permanentes que a bolsa lista: o que vale, com nome e texto em português. */
 export type Trophy = { id: "manopla" | "escama" | "couraEscama"; name: string; desc: string; n: number };
-export function trophies(s: Pick<Story, "flags" | "scales" | "scaleArmor" | "scalesLost">): Trophy[] {
+export function trophies(s: Pick<Story, "flags"> & ScaleBook): Trophy[] {
   const out: Trophy[] = [];
   if (hasManopla(s)) {
     out.push({ id: "manopla", name: "Manopla do Guardião", desc: "Ossos e ferro frio do fundo do túmulo. Você apanha 15% menos, em qualquer luta.", n: 1 });
@@ -1448,6 +1461,8 @@ const storySchema = z
     // campos novos: os saves antigos não os têm
     maxFlasks: z.number().int().min(1).default(T.flasks),
     heardHints: z.array(z.number().int()).default([]),
+    heardMarks: z.array(z.number().int().min(0)).default([]),
+    herbs: count.default(0),
     notes: z.array(z.string()).default([]),
     scales: count.default(0),
     scaleArmor: count.max(SCALE_ARMOR_TIERS).default(0),

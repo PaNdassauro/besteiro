@@ -75,17 +75,25 @@ describe("regra de tom", () => {
 
 describe("teatro de sombras", () => {
   it("a figura tem detalhe na distância de conversa e é silhueta na de tiro", () => {
-    // conversa acontece a menos de 3 m; besta, arco e o bote do lobo, a mais de 6
-    expect(PUPPET.near).toBeGreaterThanOrEqual(2.5);
-    expect(PUPPET.far).toBeLessThanOrEqual(7);
+    // conversa acontece a uns 2 m; besta, arco e o bote do lobo, a mais de 4
+    expect(PUPPET.near).toBeGreaterThanOrEqual(2);
+    expect(PUPPET.far).toBeLessThanOrEqual(5);
     expect(PUPPET.far - PUPPET.near).toBeGreaterThanOrEqual(2);
   });
 });
 
 describe("sombra no chão", () => {
-  it("de perto o chão em sombra é uma marca de papel sobre tinta: mais claro que a tinta dos objetos, ainda escuro", () => {
-    expect(GROUND_SHADE).toBeGreaterThan(0.05); // abaixo disto a rampa não põe marca nenhuma: volta o breu
-    expect(GROUND_SHADE).toBeLessThan(0.3); // acima vira grade pesada de "+" e a sombra deixa de ser sombra
+  it("de perto o chão em sombra é pontilhado de papel sobre tinta: mais claro que a tinta dos objetos, ainda escuro", () => {
+    expect(GROUND_SHADE.tone).toBeGreaterThan(0.05); // abaixo disto a rampa não põe marca nenhuma: volta o breu
+    expect(GROUND_SHADE.tone).toBeLessThan(0.3); // acima vira grade pesada de "+" e a sombra deixa de ser sombra
+    // nem toda célula leva ponto (grade cheia parecia tela de mosquiteiro), e a maioria não fica vazia
+    expect(GROUND_SHADE.fill).toBeGreaterThanOrEqual(0.3);
+    expect(GROUND_SHADE.fill).toBeLessThanOrEqual(0.6);
+  });
+
+  it("o pontilhado acaba antes de a hachura de longe começar: os dois nunca se sobrepõem", () => {
+    expect(GROUND_SHADE.far).toBeLessThanOrEqual(HATCH.near * 0.6);
+    expect(GROUND_SHADE.far - GROUND_SHADE.near).toBeGreaterThanOrEqual(6);
   });
 });
 

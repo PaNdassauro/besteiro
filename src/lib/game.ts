@@ -45,6 +45,8 @@ export type State = {
   status: Status;
   rng: number;
   round: number; // 1 = primeiro dragão
+  /** Multiplica a vida de todo dragão desta partida (1 no mundo; a arena usa `T.arenaHpScale`). */
+  hpScale: number;
   stats: Stats;
   /** Melhorias oferecidas depois de uma vitória (ids). */
   offers: string[];
@@ -61,18 +63,19 @@ export type State = {
   dmgTaken?: number;
 };
 
-export function createGame(seed = 1): State {
+export function createGame(seed = 1, hpScale = 1): State {
   const stats = baseStats();
   return {
     time: 0,
     status: "playing",
     rng: seed,
     round: 1,
+    hpScale,
     stats,
     offers: [],
     player: createPlayer(stats),
     bow: { loaded: true, reloadT: 0, kick: 0 },
-    dragon: createDragon(1),
+    dragon: createDragon(1, hpScale),
     bolts: [],
     fireballs: [],
     waves: [],
@@ -152,7 +155,7 @@ export function chooseUpgrade(s: State, index: number): boolean {
   p.drinkT = 0;
   p.focus = 0;
   s.round += 1;
-  s.dragon = createDragon(s.round);
+  s.dragon = createDragon(s.round, s.hpScale);
   s.bow = { loaded: true, reloadT: 0, kick: 0 };
   s.bolts = [];
   s.fireballs = [];

@@ -9,6 +9,14 @@ import { add, dist, rand, scale, sub } from "./vec";
  * e de modo demonstração (`?demo`).
  */
 export function botInput(s: State): Input {
+  return decide(s, 1, Math.floor(s.time / 1.5) % 2 === 0 ? 1 : -1);
+}
+
+/**
+ * A decisão do perfeito. `leadMul` escala o adiantamento da mira (1 = exato) e `side` é o lado do passo; o
+ * perfeito usa 1 e o metrônomo de 1,5 s, o mediano erra os dois (`makeBot`).
+ */
+function decide(s: State, leadMul: number, side: 1 | -1): Input {
   const d = s.dragon;
   const p = s.player;
   const eye = eyePos(p);
@@ -16,14 +24,13 @@ export function botInput(s: State): Input {
   // mira no pescoço, onde o corpo vai estar quando o virote chegar
   const target = d.spine[2];
   const eta = dist(eye, target) / T.boltSpeed;
-  const lead = add(target, scale(d.vel, eta));
+  const lead = add(target, scale(d.vel, eta * leadMul));
   lead.y += 0.5 * T.boltGravity * eta * eta;
   const to = sub(lead, eye);
   const yaw = Math.atan2(-to.x, -to.z);
   const pitch = Math.atan2(to.y, Math.hypot(to.x, to.z));
 
-  // troca o lado do passo a cada 1,5 s; perto da borda, volta pro centro
-  const side = Math.floor(s.time / 1.5) % 2 === 0 ? 1 : -1;
+  // perto da borda, volta pro centro
   const nearEdge = Math.hypot(p.pos.x, p.pos.z) > T.arenaR * 0.7;
 
   const pc = bodyCenter(p);
@@ -61,13 +68,20 @@ function centerwardZ(s: State, yaw: number): number {
  * Habilidade de um bot: o perfeito é o teto de um jogador; o mediano erra como gente.
  *  - `reaction`: atraso (s) entre o perigo aparecer e o bot esquivar ou pular;
  *  - `dodgeMiss`: chance de ignorar de vez uma esquiva (a cada vez que o perigo começa);
- *  - `aimError`: erro de mira (rad, sorteado em cada fatia de 0,4 s), pra cada lado.
+ *  - `aimError`: erro de mira (rad, sorteado em cada fatia de 0,4 s), pra cada lado;
+ *  - `leadError`: erro do adiantamento da mira (fração do adiantamento exato, sorteada a cada fatia, pra cada lado);
+ *  - `sideJitter`: variação (fração de 1,5 s) de quanto o bot demora a trocar o lado do passo.
+ * O pulo erra na mesma taxa da esquiva (`dodgeMiss`).
  */
-export type BotSkill = { reaction: number; dodgeMiss: number; aimError: number };
+export type BotSkill = { reaction: number; dodgeMiss: number; aimError: number; leadError: number; sideJitter: number };
 
-export const PERFECT_BOT: BotSkill = { reaction: 0, dodgeMiss: 0, aimError: 0 };
-/** O jogador mediano: reage em 0,25 s, erra 1 esquiva em 5 e mira com ~3° de erro (a 20 m, ~1 m de desvio). */
-export const MEDIAN_BOT: BotSkill = { reaction: 0.25, dodgeMiss: 0.2, aimError: 0.05 };
+export const PERFECT_BOT: BotSkill = { reaction: 0, dodgeMiss: 0, aimError: 0, leadError: 0, sideJitter: 0 };
+/**
+ * O jogador mediano: reage em 0,25 s; erra 1 esquiva em 5 e 1 pulo em 5 (a mesma taxa); mira com ~3° de erro (a 20 m,
+ * ~1 m de desvio) e adianta o tiro com 30% de erro pra mais ou pra menos; troca o lado do passo entre 0,75 e 2,25 s
+ * (±50% dos 1,5 s do metrônomo do perfeito).
+ */
+export const MEDIAN_BOT: BotSkill = { reaction: 0.25, dodgeMiss: 0.2, aimError: 0.05, leadError: 0.3, sideJitter: 0.5 };
 
 /** Quanto dura a esquiva ignorada (s): depois disso o bot tenta de novo se o perigo continua. */
 const MISS_WINDOW = 0.5;
@@ -75,7 +89,7 @@ const AIM_SLICE = 0.4;
 
 /** Um bot com defeito: mesma decisão do perfeito, mas atrasada, às vezes sem esquiva e com a mira trêmula. Sorteio por semente. */
 export function makeBot(skill: BotSkill, seed: number): (s: State) => Input {
-  if (skill.reaction === 0 && skill.dodgeMiss === 0 && skill.aimError === 0) return botInput;
+  if (Object.values(skill).every((v) => v === 0)) return botInput;
   let rng = seed * 2654435761 + 97;
   const roll = (): number => {
     const [v, next] = rand(rng);
@@ -84,12 +98,21 @@ export function makeBot(skill: BotSkill, seed: number): (s: State) => Input {
   };
   const history: { t: number; dash: boolean; jump: boolean }[] = [];
   let prevDash = false;
+  let prevJump = false;
   let ignoreUntil = -1;
+  let ignoreJumpUntil = -1;
+  let side: 1 | -1 = 1;
+  let nextSwitch = 1.5;
+  let noiseLead = 0;
   let slice = -1;
   let noiseYaw = 0;
   let noisePitch = 0;
   return (s) => {
-    const perfect = botInput(s);
+    if (s.time >= nextSwitch) {
+      side = side === 1 ? -1 : 1;
+      nextSwitch = s.time + 1.5 * (1 + (roll() * 2 - 1) * skill.sideJitter);
+    }
+    const perfect = decide(s, 1 + noiseLead, side);
     history.push({ t: s.time, dash: perfect.dash, jump: perfect.jump });
     // o que o bot "viu" há `reaction` segundos
     let seen = history[0];
@@ -104,12 +127,16 @@ export function makeBot(skill: BotSkill, seed: number): (s: State) => Input {
     if (seen.dash && !prevDash && roll() < skill.dodgeMiss) ignoreUntil = s.time + MISS_WINDOW;
     prevDash = seen.dash;
     const dash = seen.dash && s.time >= ignoreUntil;
+    if (seen.jump && !prevJump && roll() < skill.dodgeMiss) ignoreJumpUntil = s.time + MISS_WINDOW;
+    prevJump = seen.jump;
+    const jump = seen.jump && s.time >= ignoreJumpUntil;
     const sl = Math.floor(s.time / AIM_SLICE);
     if (sl !== slice) {
       slice = sl;
       noiseYaw = (roll() * 2 - 1) * skill.aimError;
       noisePitch = (roll() * 2 - 1) * skill.aimError;
+      noiseLead = (roll() * 2 - 1) * skill.leadError;
     }
-    return { ...perfect, dash, jump: seen.jump, yaw: perfect.yaw + noiseYaw, pitch: perfect.pitch + noisePitch };
+    return { ...perfect, dash, jump, yaw: perfect.yaw + noiseYaw, pitch: perfect.pitch + noisePitch };
   };
 }

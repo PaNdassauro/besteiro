@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { minors } from "../../lib/world/minor";
 import { allSites, WAYMARKS } from "../../lib/world/sites";
-import { FIGURE_GEO_MATERIAL } from "../obra";
+import { CUT_GEO_MATERIAL } from "../obra";
 import { buildSites, CUT_PREFIX } from "./siteMeshes";
 
 describe("miúdos e marcos recortados do chão", () => {
@@ -19,7 +19,7 @@ describe("miúdos e marcos recortados do chão", () => {
   it("as malhas recortadas levam a classe de figura no passe de geometria, e só elas", () => {
     const group = buildSites(sites);
     const meshes = group.children.filter((c): c is THREE.Mesh => c instanceof THREE.Mesh);
-    const marked = meshes.filter((m) => m.userData.geoMaterial === FIGURE_GEO_MATERIAL);
+    const marked = meshes.filter((m) => m.userData.geoMaterial === CUT_GEO_MATERIAL);
     expect(marked.length).toBeGreaterThan(0);
     expect(marked.every((m) => m.name.startsWith(`sites:${CUT_PREFIX}`))).toBe(true);
     expect(meshes.filter((m) => m.name.startsWith(`sites:${CUT_PREFIX}`)).length).toBe(marked.length);

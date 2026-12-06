@@ -3,6 +3,8 @@
  * guarda quais o besteiro já leu (`Story.notes`) e `journalNotes` as devolve na ordem em que foram lidas.
  * O id das notas de achado é `<tipo>.<id do achado>`.
  */
+import { ALFORJE_NOTES, ALJAVA_NOTES, ESCONDERIJO_NOTES } from "./minorLore";
+
 export type Note = { title: string; text: string };
 
 /**
@@ -70,6 +72,9 @@ export const NOTES: Readonly<Record<string, Note>> = {
   },
   ...Object.fromEntries(MARCO_NOTES.map((n, i): [string, Note] => [`marco.${i}`, n])),
   ...Object.fromEntries(PEDRA_NOTES.map((n, i): [string, Note] => [`pedra.${i}`, n])),
+  ...Object.fromEntries(ALJAVA_NOTES.map((n, i): [string, Note] => [`aljava.${i}`, n])),
+  ...Object.fromEntries(ALFORJE_NOTES.map((n, i): [string, Note] => [`alforje.${i}`, n])),
+  ...Object.fromEntries(ESCONDERIJO_NOTES.map((n, i): [string, Note] => [`esconderijo.${i}`, n])),
 };
 
 export const noteIds = (): string[] => Object.keys(NOTES);

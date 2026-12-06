@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { finds, type FindKind } from "../../lib/world/finds";
 import { allSites, WAYMARKS } from "../../lib/world/sites";
 import { TONE_DAY, TONE_NIGHT } from "../obra";
-import { FindSigns, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, TRI_BUDGET } from "./findSigns";
+import { FindSigns, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -93,7 +93,7 @@ describe("sinais dos achados", () => {
     expect(groove.color.r).toBeLessThan(0.1);
   });
 
-  it("cada marco de beira de vale ganha uma vara com duas fitas claras (pano sem luz, 8 triângulos)", () => {
+  it("cada marco de beira de vale ganha uma vara com duas fitas, uma clara e uma escura (pano sem luz, 8 triângulos)", () => {
     const bare = new FindSigns(finds(), allSites());
     const withMarks = new FindSigns(finds(), allSites(), WAYMARKS);
     const tris = (f: FindSigns): number => (f.group.getObjectByName("signs:pale") as THREE.Mesh).geometry.getAttribute("position").count / 3;
@@ -103,7 +103,7 @@ describe("sinais dos achados", () => {
   it("miúdo e marco brilham de perto enquanto não foram pegos ou lidos, e apagam depois", () => {
     const m = { id: 7, x: 30, z: 30, top: 1 };
     const s2 = new FindSigns([], [], [{ x: 60, z: 60 }], [m]);
-    const beads = s2.group.getObjectByName("signs:beads") as THREE.InstancedMesh;
+    const beads = s2.group.getObjectByName("signs:glints") as THREE.InstancedMesh;
     s2.update(0, { x: 31, y: 2, z: 30 }, 1, []);
     expect(beads.count).toBe(1);
     s2.update(0, { x: 31, y: 2, z: 30 }, 1, [], [7]);
@@ -136,18 +136,23 @@ describe("sinais dos achados", () => {
     expect(smoke.count).toBe(signs.info.filter((i) => i.smoke).length * PUFFS);
   });
 
-  it("o brilho do baú só acende a menos de 15 m e some quando o achado já foi aberto; a lanterna só cresce de noite", () => {
+  it("o brilho do baú é de papel (não de acento), só acende de perto e some quando o achado já foi aberto; a lanterna só cresce de noite", () => {
     const beads = signs.group.getObjectByName("signs:beads") as THREE.InstancedMesh;
+    const glints = signs.group.getObjectByName("signs:glints") as THREE.InstancedMesh;
     const lanterns = signs.info.filter((i) => i.kind === "mirante").length;
     const f = finds().find((x) => x.kind === "carroca");
     if (!f) throw new Error("sem carroça");
-    const near = { x: f.loot.x + 6, y: 2, z: f.loot.z };
+    const near = { x: f.loot.x + SPARK_RANGE - 3, y: 2, z: f.loot.z };
     signs.update(0, near, 1, []);
-    expect(beads.count).toBe(lanterns + 1);
+    expect(beads.count).toBe(lanterns);
+    expect(glints.count).toBe(1);
+    // papel: branco puro, sem saturação (o filtro só lê como acento o que é saturado)
+    const c = (glints.material as THREE.MeshBasicMaterial).color;
+    expect(Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)).toBeLessThan(0.05);
     signs.update(0, near, 1, [f.id]);
-    expect(beads.count).toBe(lanterns);
-    signs.update(0, { x: f.loot.x + 40, y: 2, z: f.loot.z }, 1, []);
-    expect(beads.count).toBe(lanterns);
+    expect(glints.count).toBe(0);
+    signs.update(0, { x: f.loot.x + SPARK_RANGE + 4, y: 2, z: f.loot.z }, 1, []);
+    expect(glints.count).toBe(0);
     // de dia a lanterna do mirante mais longe tem o mesmo tamanho a 30 m e a 200 m; de noite cresce até ×3
     const m = new THREE.Matrix4();
     const first = finds().find((x) => x.kind === "mirante");

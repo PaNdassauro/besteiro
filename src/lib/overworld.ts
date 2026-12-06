@@ -25,6 +25,9 @@ import {
   damageTakenMult,
   DRAGON_GOLD,
   scalesHeld,
+  scalesOwed,
+  SCALE_ARMOR_TIERS,
+  SCALE_DEBT_MAX,
   loadStory,
   lootFor,
   needsOre,
@@ -45,7 +48,8 @@ import { barrowDoor, crypt, CRYPT_ENV, CRYPT_Y } from "./world/crypt";
 import { groundAt, waterLevel } from "./world/field";
 import { finds, type Find } from "./world/finds";
 import { HALF, PLACES, place, type PlaceId } from "./world/layout";
-import { MINOR_LABEL, MINOR_REACH, minors } from "./world/minor";
+import { MINOR_LABEL, MINOR_REACH, minors, type Minor } from "./world/minor";
+import { hash2 } from "./world/noise";
 import { allSites, WAYMARKS } from "./world/sites";
 import { world } from "./world/world";
 
@@ -319,7 +323,17 @@ function freeSpot(x: number, z: number, zone: Sack["zone"] = "mundo"): { x: numb
 }
 
 /** O que morrer custa e onde se acorda: o mesmo cálculo serve ao `respawn` e ao `saveGame` de quem está morto ou no duelo. */
-type Death = { lost: number; sack: Sack | null; home: { x: number; z: number }; atShrine: boolean; scaleLost: number };
+type Death = {
+  lost: number;
+  sack: Sack | null;
+  home: { x: number; z: number };
+  atShrine: boolean;
+  /** Escamas que a derrota no duelo leva (0 ou 1); `scaleDebt`: não havia escama sobrando, vira dívida. */
+  scaleLost: number;
+  scaleDebt: boolean;
+  /** Couraça completa, perdeu no duelo: o ouro da taxa não deixa saco (não se recupera). */
+  goldGone: boolean;
+};
 
 function deathOutcome(s: Overworld): Death {
   const lost = Math.floor(s.story.gold * DEATH_TAX);
@@ -329,13 +343,19 @@ function deathOutcome(s: Overworld): Death {
   const where = inside ? { x: s.player.pos.x, z: s.player.pos.z } : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
   const sackZone: Sack["zone"] = s.zone === "cripta" ? "cripta" : "mundo";
   // o saco novo substitui o velho: quem morre de novo antes de buscá-lo perde o que ficou nele
-  const sack: Sack | null = lost > 0 ? { ...freeSpot(where.x, where.z, sackZone), gold: lost, zone: sackZone } : null;
+  // couraça completa: não há mais escama a cobrar, então a derrota no duelo cobra o ouro de vez (sem saco pra buscar)
+  const inDuel = s.zone === "duelo";
+  const armorFull = s.story.scaleArmor >= SCALE_ARMOR_TIERS;
+  const goldGone = inDuel && armorFull && lost > 0;
+  const sack: Sack | null = lost > 0 && !goldGone ? { ...freeSpot(where.x, where.z, sackZone), gold: lost, zone: sackZone } : null;
   const odila = s.discovered.includes("vau") ? npcs().find((n) => n.id === "odila") : undefined;
   const base = odila ? { x: odila.x + 1.5, z: odila.z + 1.5 } : place("estrada");
   const home = freeSpot(base.x, base.z);
-  // depois dos reforços de Bram o ouro não tem destino: perder o duelo do dragão custa uma escama (a que não foi forjada)
-  const scaleLost = s.zone === "duelo" && scalesHeld(s.story) > 0 ? 1 : 0;
-  return { lost, sack, home, atShrine: odila !== undefined, scaleLost };
+  // perder o duelo do dragão custa uma escama; sem escama sobrando vira dívida (até SCALE_DEBT_MAX) e a próxima camada
+  // da couraça só vem depois de paga. Com a couraça completa não há escama a cobrar: vale o ouro (acima).
+  const scaleLost = inDuel && !armorFull && scalesOwed(s.story) < SCALE_DEBT_MAX ? 1 : 0;
+  const scaleDebt = scaleLost > 0 && scalesHeld(s.story) === 0;
+  return { lost, sack, home, atShrine: odila !== undefined, scaleLost, scaleDebt, goldGone };
 }
 
 /**
@@ -371,8 +391,8 @@ export function respawn(s: Overworld): void {
   s.stuck = {};
   const where = d.atShrine ? "no santuário" : "na estrada";
   s.events.push({ type: "respawn" });
-  const gold = d.lost > 0 ? ` ${d.lost} de ouro ficaram onde você caiu.` : "";
-  const scale = d.scaleLost > 0 ? " Uma escama de dragão se perdeu no cume." : "";
+  const gold = d.lost > 0 ? (d.goldGone ? ` ${d.lost} de ouro se perderam no cume.` : ` ${d.lost} de ouro ficaram onde você caiu.`) : "";
+  const scale = d.scaleLost === 0 ? "" : d.scaleDebt ? ` Você fica devendo uma escama ao cume (deve ${scalesOwed(s.story)}).` : " Uma escama de dragão se perdeu no cume.";
   s.events.push({ type: "toast", text: `você acorda ${where}.${gold}${scale}` });
 }
 
@@ -413,6 +433,8 @@ function nearestShrine(s: Overworld): { i: number; d: number } | null {
  * que só gira `hours`, não adianta nada.
  */
 export const SHRINE_RENEW_SECONDS = DAY_SECONDS;
+/** Frascos que a água dá por visita, no máximo (a bolsa base): bolsa maior não faz o santuário dar mais. */
+export const SHRINE_REFILL_MAX = 3;
 /**
  * A água de Brumafria já se deu neste dia vivido? Vale pra todos os santuários juntos: eles ficam na mesma estrada, e
  * um relógio por santuário daria 3 enchimentos em 30 s. (Marca no futuro, de save estragado, não trava: conta como renovada.)
@@ -447,7 +469,7 @@ function findPrompt(s: Overworld): Prompt | null {
   const sh = s.story.items.pocao < s.story.maxFlasks ? nearestShrine(s) : null;
   if (sh !== null && (!n || sh.d < n.dist)) {
     if (shrineSpent(s)) return { kind: "shrine", label: "a água de Brumafria já se deu: volte depois de um dia de estrada", used: true };
-    return { kind: "shrine", label: `beber da água do santuário: encher os frascos (${s.story.items.pocao}/${s.story.maxFlasks})`, used: false };
+    return { kind: "shrine", label: `beber da água do santuário: encher os frascos, até ${SHRINE_REFILL_MAX} (${s.story.items.pocao}/${s.story.maxFlasks})`, used: false };
   }
   if (n) return { kind: "npc", label: `falar com ${n.npc.name}`, npc: n.npc };
   const door = barrowDoor();
@@ -584,7 +606,10 @@ export function interact(s: Overworld): number | null {
       const m = minors()[pr.id];
       if (m && !s.minorsTaken.includes(m.id)) {
         s.minorsTaken.push(m.id);
-        pushStory(s, minorReward(s.story, m, minors(), s.minorsTaken));
+        const r = minorReward(s.story, m, minors(), { found: s.found, marksRead: s.marksRead, hp: s.player.hp, maxHp: s.player.maxHp });
+        pushStory(s, r.events);
+        if (r.effect?.type === "heal") s.player.hp = Math.min(s.player.maxHp, s.player.hp + r.effect.hp);
+        else if (r.effect?.type === "wolves") wakeWolves(s, m, r.effect.n);
       }
       return null;
     }
@@ -595,10 +620,12 @@ export function interact(s: Overworld): number | null {
         s.events.push({ type: "toast", text: "a água de Brumafria já se deu. Volte depois de um dia de estrada." });
         return null;
       }
-      const missing = s.story.maxFlasks - s.story.items.pocao;
+      // a água dá no máximo SHRINE_REFILL_MAX frascos por visita, qualquer que seja a bolsa (o frasco extra e o +1 dos
+      // marcos aumentam o que se carrega, não o que o santuário dá): senão a poção deixa de custar ouro
+      const missing = Math.min(s.story.maxFlasks - s.story.items.pocao, SHRINE_REFILL_MAX);
       if (missing > 0) give(s, "pocao", missing);
       if (near) s.shrineAt = s.time;
-      s.events.push({ type: "toast", text: "a água do santuário é fria e amarga. Os frascos se enchem. A água de Brumafria só volta depois de um dia de estrada." });
+      s.events.push({ type: "toast", text: `a água do santuário é fria e amarga. Os frascos se enchem (até ${SHRINE_REFILL_MAX}). A água de Brumafria só volta depois de um dia de estrada.` });
       return null;
     }
     case "sack":
@@ -636,6 +663,17 @@ export type Ambusher = { kind: "bandido" | "arqueiro"; x: number; z: number };
 function spawnAmbusher(s: Overworld, a: Ambusher): void {
   const actor = spawn(s.combat, a.kind, "mundo", a.x, a.z, groundAt(a.x, a.z));
   s.origin[actor.id] = -1;
+}
+
+/** A toca era de lobo: `n` lobos acordam em volta dela, já de olho no besteiro (não renascem e não entram no save). */
+function wakeWolves(s: Overworld, m: Minor, n: number): void {
+  for (let k = 0; k < n; k++) {
+    const a = hash2(m.id, k, 61) * 2 * Math.PI;
+    const spot = freeSpot(m.x + Math.cos(a) * 4, m.z + Math.sin(a) * 4);
+    const wolf = spawn(s.combat, "lobo", "mundo", spot.x, spot.z, groundAt(spot.x, spot.z));
+    wolf.alerted = true;
+    s.origin[wolf.id] = -1;
+  }
 }
 
 /** Quem da emboscada ainda está de pé. */
@@ -677,16 +715,26 @@ export function chooseDialogue(s: Overworld, i: number): void {
   if (s.story.items.carta > 0) ambush(s);
 }
 
+/**
+ * A vida depois de escolher uma vantagem: a regra de cura do nível. Subir de nível NÃO cura tudo (isso era uma
+ * cura grátis a cada nível, que sozinha pagava ~5 poções por partida): só cura o que a vantagem soma de vida
+ * máxima (o "couro reforçado" cura os 30 que acrescenta; as outras não curam nada).
+ */
+export function perkHealed(hp: number, maxHp: number, maxHpGain: number): number {
+  return Math.min(maxHp, hp + Math.max(0, maxHpGain));
+}
+
 /** Gasta um nível numa das vantagens oferecidas. */
 export function choosePerk(s: Overworld, i: number): boolean {
   const up = upgradeById(s.perkOffers[i] ?? "");
   if (!up || s.story.pendingPerks <= 0) return false;
+  const hpBefore = s.player.maxHp;
   up.apply(s.stats);
   const p = s.player;
   p.maxHp = s.stats.maxHp;
   p.stamina = Math.min(s.stats.maxStamina, p.stamina + Math.max(0, s.stats.maxStamina - p.maxStamina));
   p.maxStamina = s.stats.maxStamina;
-  p.hp = p.maxHp;
+  p.hp = perkHealed(p.hp, p.maxHp, p.maxHp - hpBefore);
   // no mundo aberto o frasco é a poção da bolsa: a vantagem sobe o teto da bolsa de vez (e o frasco novo já vem cheio)
   s.story.maxFlasks = s.stats.maxFlasks;
   if (up.id === "flask") give(s, "pocao", 1);
@@ -887,6 +935,12 @@ export function hintedFinds(s: Pick<Overworld, "story" | "found">): { id: number
   return finds()
     .filter((f) => s.story.heardHints.includes(f.id) && !s.found.includes(f.id))
     .map((f) => ({ id: f.id, x: snap(f.x), z: snap(f.z) }));
+}
+
+/** Marcos de beira de vale de que um bilhete falou e que ainda não foram lidos, também aproximados pra grade de `HINT_GRID`. */
+export function hintedMarks(s: Pick<Overworld, "story" | "marksRead">): { id: number; x: number; z: number }[] {
+  const snap = (v: number): number => (Math.floor(v / HINT_GRID) + 0.5) * HINT_GRID;
+  return WAYMARKS.flatMap((m, id) => (s.story.heardMarks.includes(id) && !s.marksRead.includes(id) ? [{ id, x: snap(m.x), z: snap(m.z) }] : []));
 }
 
 /** Tem inimigo acordado por perto? (a escolha de vantagem espera a briga acabar) */

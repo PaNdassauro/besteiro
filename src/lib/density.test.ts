@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { densityReport, DENSITY_STEP, payoffReport, payoffs, reachFromRoad, things } from "./density";
+import { densityReport, DENSITY_STEP, namedPayoffs, namedReport, payoffReport, payoffs, reachFromRoad, things } from "./density";
 import { MARCO_NOTES } from "./rpg/lore";
 import { minors } from "./world/minor";
 import { WAYMARKS } from "./world/sites";
@@ -76,5 +76,30 @@ describe("mapa denso de conteúdo que paga (e não só de cenário)", () => {
       expect(ok, `${m.kind} ${m.x},${m.z}`).toBe(true);
     }
     expect(DENSITY_STEP).toBe(10);
+  });
+});
+
+describe("mapa denso do que tem nome e história", () => {
+  const n = namedReport();
+
+  it("só conta lugar, achado, santuário, marco e miúdo com texto próprio e consequência: bicho e gente ficam de fora", () => {
+    const list = namedPayoffs();
+    expect(list.some((t) => t.type === "bicho" || t.type === "gente")).toBe(false);
+    expect(n.byType.bicho + n.byType.gente).toBe(0);
+    expect(n.byType.miudo).toBe(minors().length); // todos os 77 têm texto próprio
+    expect(n.count).toBe(11 + 21 + 3 + 12 + 77);
+  });
+
+  // sem bicho nem gente a medida é mais dura que a de "paga": trava o número real de agora, com pequena folga
+  it("de metade do chão pisável há algo com nome a menos de 24 m, de nove décimos a menos de 37 m, e de qualquer ponto a menos de 63 m", () => {
+    expect(n.median).toBeLessThanOrEqual(24);
+    expect(n.p90).toBeLessThanOrEqual(37);
+    expect(n.max).toBeLessThanOrEqual(63);
+    expect(n.holes).toEqual([]);
+  });
+
+  it("sem os miúdos o que tem nome fica muito mais longe (a mediana passa de 28 m): eles são conteúdo, não enchimento", () => {
+    const semMiudos = payoffReport(75, namedPayoffs().filter((t) => t.type !== "miudo"));
+    expect(semMiudos.median).toBeGreaterThan(28);
   });
 });
