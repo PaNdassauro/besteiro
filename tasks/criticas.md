@@ -1262,3 +1262,88 @@ Notas: Ragnar 9 · Lúcia 8,5 · Dário 8 · Kenji 7,5 · Marina 9 (rodada 14: 9
 | Kenji | sondas fracas | toda sonda nova exige 10 a 90% de papel no quadro e roda um controle sem a coisa medida | feito nas novas |
 | Kenji | esparadrapo do `beforeEach` | dragão e linhagem partidos em `it`s com medida em cache; mundo e densidade seguem como estavam | parte |
 | Kenji | cauda do lobo cisalha | nada | não feito |
+
+## Rodada 16 (commit `a5db354`, galeria de 103 prints)
+Notas: Ragnar 9 (ficou) · Lúcia 8,5 (ficou) · Dário 8,5 (subiu de 8) · Kenji 7,5 (ficou) · Marina 9 (ficou).
+**"Ultra denso": sim** (Ragnar). **"Ultra bonito": não** (Lúcia). "Dá pra jogar sem ajuda": sim (Marina). "O sistema se
+sustenta": não (Dário). "Um engenheiro sênior aprovaria": não (Kenji).
+
+### Ragnar (mundo aberto) — 9
+- Fechou: a medida, reproduzida número a número (0,50%, mediana 17 m, p90 52 m; 15 cegos; 16 sem o cume; só o que paga
+  sem o cume 1,44%, p90 56 m, 43 cegos): "a maquiagem do cume acabou". Moinho de frente (97), canoa (86), alforje a 8 m
+  (98), jirau (88), totem (91, 96), fim de tarde (55) e rótulo da hora, lobos de noite (07), alforjes sem alvo repetido.
+- Aberto: lobo da orla (41) "pesa mais que tudo"; cortina do 22; cruzamento (49) sem X e quase sem grão.
+- **Piorou**: o 15 (cume, 15 h): o ar ao longe virou pautado horizontal (0–1280, 90–420); não dá pra apontar onde a
+  serra termina e o céu começa. Na galeria 15 as curvas dobravam com o relevo.
+- Peças meio lidas: ossada (90), canoa do 103, marca (74: lê como portão), corpo da forca (71), alforje no 37. No 100
+  braseiro e aviso de golpe são o mesmo quadrado vermelho. Pluma do 44.
+- Pra subir: (1) lobo a 30 m na orla com cabeça, dorso e patas, ≥ 4×2 células; (2) 22 com a metade de baixo legível
+  (≥ 30% da área); (3) beiras das duas estradas até ≥ 60 m com o X apontável, e grão no 49; (4) crista de cada massa
+  ao longe traçável no 15, linhas seguindo o relevo; (5) ossada, canoa do 103, tiras da marca, corpo da forca; (6)
+  aviso de golpe com forma diferente do braseiro (100).
+
+### Lúcia (direção de arte) — 8,5
+- Fechou: gaiola vermelha (42, 07; losango no 99 lê); vermelho do 33; ar ao longe em faixas contínuas (15, 31);
+  moinho (97); totens (91, 95, 96); estrada com duas beiras (48); grão no 55; alforje (98).
+- Aberto: vermelho que ela ainda não vê com dono: 88 (x1192–1200 y233–243), 89 (x1165–1173 y243–255), 96 (x590–597
+  y543–555), 85 (x695–703 y332–344), 15 (x511–537 y543–565). "Dono que não se vê, pra mim, não tem." No 07 os olhos
+  viraram blocos em L de 2×2. No 100 fogo e golpe não se distinguem.
+- Canoas 86 e 102 leem como mesa ou chapéu de cogumelo (sem ponta); 103 some na mata. Ossada (90), marca (74: portal),
+  forca (57: moldura sem corpo). 37 e 98: manchas de papel flutuando no escuro da mata.
+- **Novo**: trapézio pontilhado mecânico no 84 (x440–640 y600–720); o aviso "[E]" cobre a peça no 84 e no 87.
+- Antigos: 41 e 63; ladrilho do 71; laje do 14; barra do 44; 49 quase sem grão.
+- "Ultra bonito: não. Mata fechada, sombra e noite (37, 98, 07, 100) ainda são ruído, e metade das peças novas não se
+  nomeia sem a legenda."
+- Pra subir: (1) lobo na orla ≥ 4×2 células com cabeça e pernas, sem vermelho sem corpo; (2) cada célula vermelha
+  colada (≤ 2 células) numa forma legível de fogo, olho ou arma, e no 100 fogo ≠ golpe; (3) mata fechada sem ilha de
+  papel solta (37, 98); (4) canoa com pontas, ossada, marca, forca com corpo; (5) 49 distinto do 21 em miniatura e
+  beiras até o cruzamento; (6) zero campo de glifo repetido > 6×6 células, nenhuma barra no ar, "[E]" sem tapar a peça.
+
+### Dário (sistemas) — 8,5 (subiu)
+- Fechou: mel no modelo (1,3642 / 1,3684, teto intocado; tipo novo de achado não compila sem dizer onde a cura entra);
+  passo de vértebra ≤ 0,6 m (e mediu que os golpes não mudaram: 82,1%, 79,5%, 71,4%); rasante que termina cedo de
+  costas numa pedra 216 → 0 em 672; vão com visada 38°; contador ≥ 2,45× por rodada (aceita no lugar da meta de 4 em 16).
+- **Piorou, e foi conserto pela régua**: `ringMargin` 1 → 0,3 pra fechar os 3%. Medindo a ESFERA do corpo contra a
+  caixa da pedra: penetração máxima 0,50 → 1,20 m; rasantes com mais de 0,3 m dentro da pedra 126 → 348 em 672 (borda:
+  82 → 152 em 448). O teste de choque só olha o centro da vértebra (`insideStone`), por isso passa.
+- O jogador de 70% tem ouro de 70% e XP de 100% (`lineage.besta.test.ts:20` usa `valleyXp` do vale inteiro). A curva
+  já quebra assim; com XP de 70% fica pior.
+- Teto sem folga: razão a 0,0016 do 1,37. Degrau do nível 13 segue no `it.fails`.
+- "O sistema se sustenta: não."
+- Pra subir: (1) curva do jogador de 70% com XP de 70% e besta de 2 reforços: ≥ 14 em 16 na rodada 1, nenhuma queda
+  > 6 nem subida > +1, ≥ 4 em 16 na 9, sem `it.fails`; (2) esfera do corpo ≤ 0,5 m dentro da pedra E golpes perdidos
+  ≤ 3%, medido com `spineRadius`; (3) razão ≤ 1,35 ou teste de 0,02 de folga; (4) nenhuma rodada sobe mais de +1 com 3
+  e com 2 reforços; (5) contador ≥ 2,5×; (6) sequência de quadros de um rasante rente a uma pedra.
+
+### Kenji (engenharia gráfica) — 7,5
+- Fechou: `toneOf` com `farAirAt` e sonda com controle; costura do `FAR_AIR` presa ao mundo; canto do MERGE e trava
+  de voltas ímpares; `RING_ACCENT` fora do caminho inteiro; `beforeEach` num lugar só ("continua esparadrapo").
+- **A contratroca continua por amostra** (o mesmo laço, com limiar mais alto): figura grande nunca troca e, contra
+  tinta e sem aro, fica invisível; a sonda de 20 × 9 exige zero células de papel, então trava a invisibilidade e passa
+  com a contratroca desligada ("sonda que passa sem medir"). Custo: até 48 leituras de `mark` por amostra de figura
+  mais 8 `toneOf`, cada um agora com `farAirAt`.
+- `GLOW_FAR`: `1/gl_FragCoord.w` é profundidade de vista, não distância: no canto da tela o alcance é ~1,3× maior e a
+  brasa a 65 m acende e apaga ao girar a câmera. `DUSK_GRAIN`: `worldAt` e derivadas em toda amostra do PREP, céu
+  incluído. `TELL` escondido com escala 0 ainda gera uma chamada de desenho por figura em cada passe. Orçamento com
+  0,2% de folga; barra de osso sem tampa mostra buraco a menos de ~2 m.
+- Abertos de sempre: FINAL com dois laços por pixel, MRT, mip no `SHADE_EDGE`, sondas fora do `npm test`, custo por
+  passe, Bayer em 17 níveis, cauda cisalhando.
+- "Um engenheiro sênior aprovaria: não. Desligar a contratroca na figura grande e escrever uma sonda que exige isso é
+  esconder o defeito."
+- Pra subir: (1) contratroca por figura conexa (2×5, 5×5 e 20×9 contra tinta saem 100% numa polaridade diferente do
+  fundo; controle contra papel e sobre a divisa orla/campo); (2) MRT (≥ 40% menos chamadas nos passes de cena, sondas
+  byte a byte iguais); (3) FINAL com uma leitura; (4) sondas no `npm test`; (5) custo relativo por passe; (6) mip no
+  `SHADE_EDGE`, `GLOW_FAR` por distância (2% de folga centro × canto), cauda no teste de ortogonalidade.
+
+### Marina (joga pouco) — 9
+- Fechou: bússola (81: "[?] Cabana do Ermitão Mudo · 435 m"; "vire à direita / à esquerda / atrás de você" é "a melhor
+  mudança do jogo inteiro"); moinho de frente (97); totem (95, 91); alforje (37, 98); relógio (55); farol de noite (17).
+- Lê errado: forca (71, 57) "continua um batente de porta"; canoa (86, 102) "uma mesa ou um cogumelo preto gigante",
+  no 103 nem acha; vale ao longe (15) "tracinhos que parecem chuva ou marola de lago, a forma do vale sumiu"; golpe
+  armado (99, 100) "ponto vermelho em todo mundo e nos braseiros, não sei quem vai me bater"; no 42 uma coisa alta
+  que parece urso ou tronco e dois olhos sem corpo; besta na mão de noite (07, 100) "parece uma vila ao longe"; moinho
+  de lado (58) não acha.
+- "Dá pra jogar sem ajuda: sim."
+- Pra subir: (1) aviso de golpe com cor ou forma diferente do fogo; (2) boneco pendurado com céu atrás a 30 m; (3)
+  morros ao longe com contorno de morro; (4) canoa com pontas levantadas; (5) besta de noite lida como arma, sem
+  pontinhos que parecem casas; (6) lobo com corpo ao lado dos olhos (42).
