@@ -3,7 +3,7 @@ import type { Find, FindKind } from "../../lib/world/finds";
 import { groundAt } from "../../lib/world/field";
 import { MINOR_SIGN, type MinorKind } from "../../lib/world/minor";
 import type { Site } from "../../lib/world/sites";
-import { NO_OUTLINE_LAYER } from "../obra";
+import { CUT_GEO_MATERIAL, NO_OUTLINE_LAYER } from "../obra";
 import { Builder } from "../structures";
 import { GLOW_COLOR } from "./siteMeshes";
 
@@ -84,6 +84,16 @@ export const SPARK_RANGE = 30;
 /** O brilho é um fuso em pé: meia altura e meia largura crescem com a distância (a 30 m, ~3 linhas por ~1,5 coluna). */
 export const SPARK_TALL = { min: 0.7, k: 0.046 } as const;
 const SPARK_R = 0.2;
+/**
+ * O brilho tem duas metades, a de cima papel e a de baixo tinta, que trocam de lugar a cada `SPARK_BLINK` s. Um
+ * losango só de papel sumia no chão claro ao sol (sobrava o contorno); assim uma das metades sempre contrasta com o
+ * fundo, e a troca é o piscar.
+ */
+export const SPARK_BLINK = 0.6;
+/** Neste instante o brilho `id` está de ponta-cabeça (tinta em cima)? Cada um com sua fase. */
+export function sparkFlipped(t: number, id: number): boolean {
+  return Math.floor(t / SPARK_BLINK + id * 0.37) % 2 === 1;
+}
 /** O brilho nunca fica menor que ~1,4 célula de tela: raio mínimo por metro de distância. */
 const SPARK_K = 0.022;
 const LANTERN_R = 0.6;
@@ -197,6 +207,18 @@ function pole(acc: Acc, x: number, z: number, h: number, lx: number, lz: number,
 export const RIBBON_POLE = 6.5;
 export const RIBBON_W = 1.8; // a 60 m, quase 2 colunas: com 0,9 a fita era um risco que a mata comia
 const RIBBON_DARK = 0.03; // a fita escura: tinta mesmo com sol
+/** O losango do brilho: as quatro faces de cima em papel, as quatro de baixo em tinta. */
+export function glintGeometry(): THREE.BufferGeometry {
+  const base = new THREE.OctahedronGeometry(1);
+  const g = base.index ? base.toNonIndexed() : base;
+  const pos = g.getAttribute("position");
+  const col = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i += 3) col.fill(pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2) > 0 ? 1 : RIBBON_DARK, i * 3, i * 3 + 9);
+  g.setAttribute("color", new THREE.BufferAttribute(col, 3));
+  return g;
+}
+/** Tufo de erva: meia largura (m) da lâmina escura no pé (a clara tem 60 % disso). */
+export const ERVA = { wide: 0.75 } as const;
 function ribbon(acc: Acc, x: number, z: number): void {
   const a = jit(x, z) * Math.PI * 2;
   const px = x + Math.cos(a) * 1.7;
@@ -247,46 +269,84 @@ function lantern(acc: Acc, at: V3): void {
   acc.extraTop = Math.max(acc.extraTop, at[1] + LANTERN_R);
 }
 
-/**
- * O sinal de cada tipo de miúdo: uma peça alta e magra, cada uma com um recorte seu, pra se ler o tipo de longe
- * (alturas em `MINOR_SIGN`). Fica no lugar depois de pego, como um baú aberto fica; o que some é o brilho.
- */
 /** Altura da estaca fincada em (px, pz) pra ponta ficar `top` acima do chão do miúdo em (x, z): em encosta o pé dela sobe ou desce. */
 function stake(x: number, z: number, px: number, pz: number, top: number): number {
   return Math.max(1.5, top + groundAt(x, z) - groundAt(px, pz));
 }
 
-const MINOR_BUILDERS: Record<MinorKind, (acc: Acc, x: number, z: number, top: number) => void> = {
-  // vara reta com flâmula: alguém marcou onde largou a aljava
+/** As duas malhas dos sinais de miúdo: madeira com luz e pano sem luz. Separadas das dos achados pra poderem sumir. */
+type MinorAcc = { solid: Builder; pale: Builder };
+
+/** Estaca do chão até `h` (a ponta anda `lx, lz`). Devolve a ponta. */
+function post(b: Builder, x: number, z: number, h: number, lx: number, lz: number, thick: number, tone: number): V3 {
+  const [, y] = ground(x, z);
+  const top: V3 = [x + lx, y + h, z + lz];
+  b.bar([x, y - 0.3, z], top, thick, tone, ENDS);
+  return top;
+}
+
+/**
+ * Pano em cruz (dois planos a 90°): tem largura de qualquer lado que se olhe, ao contrário da bandeira, que de ponta
+ * some. Em três faixas, escura, clara e escura: pano claro some no chão claro e, na mata, é mais uma fresta de céu
+ * entre as copas. O escuro lê no campo ao sol; na sombra quem o solta do fundo é o aro de papel (classe de recorte).
+ */
+function cloth(b: Builder, at: V3, wTop: number, wBot: number, h: number, tone: number): void {
+  for (const [ax, az] of [[1, 0], [0, 1]] as const) {
+    for (let k = 0; k < 3; k++) {
+      const w0 = wTop + ((wBot - wTop) * k) / 3;
+      const w1 = wTop + ((wBot - wTop) * (k + 1)) / 3;
+      const y0 = at[1] - (h * k) / 3;
+      const y1 = at[1] - (h * (k + 1)) / 3;
+      b.quad2(
+        [at[0] - ax * w0 * 0.5, y0, at[2] - az * w0 * 0.5],
+        [at[0] + ax * w0 * 0.5, y0, at[2] + az * w0 * 0.5],
+        [at[0] + ax * w1 * 0.5, y1, at[2] + az * w1 * 0.5],
+        [at[0] - ax * w1 * 0.5, y1, at[2] - az * w1 * 0.5],
+        k === 1 ? tone : RIBBON_DARK,
+      );
+    }
+  }
+}
+
+/**
+ * O sinal de cada tipo de miúdo: uma peça alta, cada uma com um recorte seu, que se lê até uns 12 m (`MINOR_READ`;
+ * a 25 m é uma mancha de 3 colunas entre os arbustos). Alturas em `MINOR_SIGN`. Some quando o miúdo é pego: sinal
+ * de pé em lugar vazio é pista que mente.
+ */
+const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, top: number) => void> = {
+  // vara reta com um pano largo no alto: alguém marcou onde largou a aljava
   aljava(acc, x, z, top) {
-    const tip = pole(acc, x + 0.9, z, stake(x, z, x + 0.9, z, top), 0.15, 0.1, 0.14, WOOD_PALE);
-    flag(acc, [tip[0], tip[1] - 0.1, tip[2]], 1.5, 0.7, CANVAS_PALE);
+    const tip = post(acc.solid, x + 0.9, z, stake(x, z, x + 0.9, z, top), 0.15, 0.1, 0.16, WOOD_PALE);
+    cloth(acc.pale, tip, 1.5, 0.5, 1.2, CANVAS_PALE);
   },
   // forquilha torta com o saco pendurado
   alforje(acc, x, z, top) {
-    const tip = pole(acc, x + 1, z + 0.3, stake(x, z, x + 1, z + 0.3, top - 0.5), -0.7, 0.2, 0.16, WOOD);
+    const tip = post(acc.solid, x + 1, z + 0.3, stake(x, z, x + 1, z + 0.3, top - 0.5), -0.7, 0.2, 0.16, WOOD);
     acc.solid.bar(tip, [tip[0] - 0.9, tip[1] + 0.5, tip[2] + 0.1], 0.12, WOOD, ENDS);
-    acc.pale.quad2([tip[0] - 0.75, tip[1] + 0.3, tip[2]], [tip[0] - 0.15, tip[1] + 0.3, tip[2]], [tip[0] - 0.05, tip[1] - 0.9, tip[2]], [tip[0] - 0.85, tip[1] - 0.9, tip[2]], CANVAS_PALE);
-    acc.pale.quad2([tip[0] - 0.45, tip[1] + 0.3, tip[2] - 0.3], [tip[0] - 0.45, tip[1] + 0.3, tip[2] + 0.3], [tip[0] - 0.45, tip[1] - 0.9, tip[2] + 0.4], [tip[0] - 0.45, tip[1] - 0.9, tip[2] - 0.4], CANVAS_PALE);
+    cloth(acc.pale, [tip[0] - 0.45, tip[1] + 0.3, tip[2]], 0.6, 0.85, 1.2, CANVAS_PALE);
   },
-  // feixe de hastes claras, mais altas que o mato
+  // tufo alto em leque, mais alto que o mato: três lâminas escuras e três claras intercaladas. No chão claro lê a
+  // escura, na sombra a clara (um tufo só claro sumia no capim ao sol)
   erva(acc, x, z, top) {
-    for (let k = 0; k < 5; k++) {
-      const a = (k / 5) * Math.PI * 2 + jit(x, z);
-      const [bx, by, bz] = ground(x + Math.cos(a) * 0.25, z + Math.sin(a) * 0.25);
-      const h = top * (0.7 + 0.3 * jit(x + k, z));
-      // sem luz (pano claro): na sombra da mata a haste segue papel
-      acc.pale.bar([bx, by - 0.2, bz], [bx + Math.cos(a) * 0.55, by + h, bz + Math.sin(a) * 0.55], 0.11, CANVAS_PALE, ENDS);
+    const [, y] = ground(x, z);
+    for (let k = 0; k < 6; k++) {
+      const a = (k / 6) * Math.PI + jit(x, z);
+      const ax = Math.cos(a);
+      const az = Math.sin(a);
+      const dark = k % 2 === 0;
+      const w = dark ? ERVA.wide : ERVA.wide * 0.6;
+      const h = dark ? top : top * 0.8;
+      acc.pale.quad2([x - ax * w, y - 0.1, z - az * w], [x + ax * w, y - 0.1, z + az * w], [x + ax * w * 0.3, y + h, z + az * w * 0.3], [x - ax * w * 0.3, y + h, z - az * w * 0.3], dark ? RIBBON_DARK : CANVAS_PALE);
     }
   },
-  // um pano amarrado no alto da pedra riscada
+  // um pano claro, maior que a pedra, amarrado numa vara atrás dela
   pedra(acc, x, z, top) {
-    const tip = pole(acc, x, z + 0.55, stake(x, z, x, z + 0.55, top), 0, 0.1, 0.12, WOOD_PALE);
-    flag(acc, [tip[0], tip[1] - 0.1, tip[2]], 1.1, 0.5, RIBBON_DARK);
+    const tip = post(acc.solid, x, z + 0.55, stake(x, z, x, z + 0.55, top), 0, 0.1, 0.14, WOOD_PALE);
+    cloth(acc.pale, tip, 1.3, 1.1, 1.1, CANVAS_PALE);
   },
   // estaca em T com ossos pendurados: aviso de caçador
   toca(acc, x, z, top) {
-    const tip = pole(acc, x + 1.5, z + 0.4, stake(x, z, x + 1.5, z + 0.4, top), 0.1, 0, 0.16, WOOD);
+    const tip = post(acc.solid, x + 1.5, z + 0.4, stake(x, z, x + 1.5, z + 0.4, top), 0.1, 0, 0.16, WOOD);
     const y = tip[1] - 0.25;
     acc.solid.bar([tip[0] - 0.8, y, tip[2]], [tip[0] + 0.8, y, tip[2]], 0.13, WOOD, ENDS);
     for (const dx of [-0.6, 0, 0.6]) acc.pale.bar([tip[0] + dx, y, tip[2]], [tip[0] + dx, y - 0.8 - 0.3 * jit(x + dx, z), tip[2]], 0.12, CANVAS_PALE, ENDS);
@@ -456,6 +516,11 @@ export class FindSigns {
   readonly info: SignInfo[] = [];
   /** o sinal alto de cada miúdo: até onde sobe acima do chão dele (m) */
   readonly minorInfo: { id: number; kind: MinorKind; top: number }[] = [];
+  /** o trecho de cada miúdo nas duas malhas de sinal (índices no vetor de posições), pra apagar quando é pego */
+  private minorSpans: { id: number; solid: [number, number]; pale: [number, number]; gone: boolean }[] = [];
+  private minorSolid: THREE.BufferAttribute | null = null;
+  private minorPale: THREE.BufferAttribute | null = null;
+  private takenSeen = -1;
   /** tudo o que se mexe: nunca projeta sombra (o mapa de sombra só se refaz quando algo muda) */
   readonly animated: THREE.Mesh[] = [];
   private flags: FlagSpec[] = [];
@@ -513,16 +578,17 @@ export class FindSigns {
       ribbon(acc, m.x, m.z);
       sparkOf.push({ id: i, set: 2, at: [m.x, groundAt(m.x, m.z) + 2.3, m.z] });
     });
+    const macc: MinorAcc = { solid: new Builder(), pale: new Builder() };
     for (const m of minors) {
-      const fixed = [acc.solid, acc.pale];
+      const fixed = [macc.solid, macc.pale];
       const starts = fixed.map((b) => b.pos.length);
-      acc.extraTop = -Infinity;
-      MINOR_BUILDERS[m.kind](acc, m.x, m.z, MINOR_SIGN[m.kind].top);
-      let top = acc.extraTop;
+      MINOR_BUILDERS[m.kind](macc, m.x, m.z, MINOR_SIGN[m.kind].top);
+      let top = -Infinity;
       fixed.forEach((b, n) => {
         for (let i = starts[n] + 1; i < b.pos.length; i += 3) top = Math.max(top, b.pos[i]);
       });
       this.minorInfo.push({ id: m.id, kind: m.kind, top: top - groundAt(m.x, m.z) });
+      this.minorSpans.push({ id: m.id, solid: [starts[0], macc.solid.pos.length], pale: [starts[1], macc.pale.pos.length], gone: false });
       sparkOf.push({ id: m.id, set: 1, at: [m.x, groundAt(m.x, m.z) + m.top + 0.45, m.z] });
     }
     this.flags = acc.flags;
@@ -543,6 +609,25 @@ export class FindSigns {
       const m = new THREE.Mesh(acc.pale.build(), this.paleMat);
       m.castShadow = true;
       m.name = "signs:pale";
+      this.group.add(m);
+    }
+
+    // sinais dos miúdos: duas malhas só deles (o trecho de cada um some quando é pego)
+    if (macc.solid.triCount > 0) {
+      const m = new THREE.Mesh(macc.solid.build(), solid.material);
+      m.castShadow = true;
+      m.receiveShadow = true;
+      m.name = "signs:minors";
+      m.userData.geoMaterial = CUT_GEO_MATERIAL;
+      this.minorSolid = m.geometry.getAttribute("position") as THREE.BufferAttribute;
+      this.group.add(m);
+    }
+    if (macc.pale.triCount > 0) {
+      const m = new THREE.Mesh(macc.pale.build(), this.paleMat);
+      m.castShadow = true;
+      m.name = "signs:minorsPale";
+      m.userData.geoMaterial = CUT_GEO_MATERIAL;
+      this.minorPale = m.geometry.getAttribute("position") as THREE.BufferAttribute;
       this.group.add(m);
     }
 
@@ -579,8 +664,8 @@ export class FindSigns {
       this.animated.push(mesh);
     }
 
-    // brilho de baú, miúdo e marco: losango de papel com contorno (o acento é do fogo e do golpe, não do prêmio)
-    this.glints = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: 0xffffff, fog: false }), Math.max(1, this.sparks.length));
+    // brilho de baú, miúdo e marco: losango meio papel, meio tinta (o acento é do fogo e do golpe, não do prêmio)
+    this.glints = new THREE.InstancedMesh(glintGeometry(), new THREE.MeshBasicMaterial({ color: 0xffffff, vertexColors: true, fog: false }), Math.max(1, this.sparks.length));
     this.glints.frustumCulled = false;
     this.glints.count = 0;
     this.glints.name = "signs:glints";
@@ -657,7 +742,34 @@ export class FindSigns {
     // o sulco do menir só brilha de noite (a pista diz isso); de dia é um risco de tinta na pedra
     this.grooveMat.color.copy(GROOVE_DAY).lerp(GROOVE_NIGHT, Math.min(1, Math.max(0, (0.5 - day) / 0.3)));
     this.updateSmoke(clock);
+    if (taken.length !== this.takenSeen) this.hideTaken(taken);
     this.updateBeads(clock, cam, day, found, taken, read);
+  }
+
+  /** Apaga (colapsa num ponto) o sinal alto dos miúdos já pegos. Só roda quando a lista muda; pego não volta. */
+  private hideTaken(taken: readonly number[]): void {
+    this.takenSeen = taken.length;
+    for (const sp of this.minorSpans) {
+      if (sp.gone || !taken.includes(sp.id)) continue;
+      sp.gone = true;
+      for (const [attr, [from, to]] of [[this.minorSolid, sp.solid], [this.minorPale, sp.pale]] as const) {
+        if (!attr || to <= from) continue;
+        const arr = attr.array as Float32Array;
+        for (let i = from; i < to; i += 3) {
+          arr[i] = arr[from];
+          arr[i + 1] = arr[from + 1];
+          arr[i + 2] = arr[from + 2];
+        }
+        attr.needsUpdate = true;
+      }
+    }
+  }
+
+  /** Quantos triângulos de sinal alto o miúdo `id` ainda desenha (0 depois de pego). */
+  minorSignTris(id: number): number {
+    const sp = this.minorSpans.find((m) => m.id === id);
+    if (!sp || sp.gone) return 0;
+    return (sp.solid[1] - sp.solid[0] + sp.pale[1] - sp.pale[0]) / 9;
   }
 
   private updateFlags(t: number, cx: number, cz: number): void {
@@ -771,10 +883,11 @@ export class FindSigns {
       const wide = Math.max(SPARK_R, SPARK_K * dist) * near * (1 + 0.25 * Math.sin(t * 3 + sp.id));
       d.position.set(sp.at[0], sp.at[1] + half + 0.08 * Math.sin(t * 2 + sp.id), sp.at[2]);
       d.scale.set(wide, half, wide);
-      d.rotation.y = t * 0.9;
+      d.rotation.set(sparkFlipped(t, sp.id) ? Math.PI : 0, t * 0.9, 0);
       d.updateMatrix();
       this.glints.setMatrixAt(n++, d.matrix);
     }
+    d.rotation.set(0, 0, 0);
     this.glints.count = n;
     this.glints.visible = n > 0;
     this.glints.instanceMatrix.needsUpdate = n > 0;

@@ -11,11 +11,11 @@
 import { createOverworld, shrines } from "./overworld";
 import { minorText } from "./rpg/minorRewards";
 import { npcs } from "./rpg/story";
-import { groundAt } from "./world/field";
+import { field, groundAt, sample } from "./world/field";
 import { finds } from "./world/finds";
 import { HALF, PLACES, place } from "./world/layout";
 import { MINOR_SIGN, minors } from "./world/minor";
-import { findSign, FIXED_SIGN, seen, type Sign } from "./world/signReach";
+import { findSign, FIXED_SIGN, FOREST_DENSE, FOREST_MAX, seen, type Sign } from "./world/signReach";
 import { WAYMARKS } from "./world/sites";
 import { world } from "./world/world";
 
@@ -177,14 +177,19 @@ export function namedReport(holeOver = 75): PayoffReport {
 
 // ---- o que se vê --------------------------------------------------------------------------
 
-/** O sinal de cada coisa que paga: miúdo (`MINOR_SIGN`), achado por tipo, e os fixos de `signReach.ts`. */
-export function signs(): Sign[] {
+/**
+ * O sinal de cada coisa que paga. Só os FIXOS contam por padrão (lugar, achado, santuário, marco, miúdo): gente e
+ * bicho andam, então não seguram a medida. `moving` os inclui (a medida antiga, só pra comparar).
+ */
+export function signs(moving = false): Sign[] {
   const out: Sign[] = [];
   for (const p of PLACES) out.push({ x: p.x, z: p.z, type: "lugar", ...FIXED_SIGN.lugar });
   for (const f of finds()) out.push(findSign(f));
   for (const k of shrines()) out.push({ x: k.x, z: k.z, type: "santuario", ...FIXED_SIGN.santuario });
-  for (const n of npcs()) out.push({ x: n.x, z: n.z, type: "gente", ...FIXED_SIGN.gente });
-  for (const a of createOverworld(1).combat.actors) if (a.zone === "mundo") out.push({ x: a.pos.x, z: a.pos.z, type: "bicho", ...FIXED_SIGN.bicho });
+  if (moving) {
+    for (const n of npcs()) out.push({ x: n.x, z: n.z, type: "gente", ...FIXED_SIGN.gente });
+    for (const a of createOverworld(1).combat.actors) if (a.zone === "mundo") out.push({ x: a.pos.x, z: a.pos.z, type: "bicho", ...FIXED_SIGN.bicho });
+  }
   for (const m of WAYMARKS) out.push({ x: m.x, z: m.z, type: "marco", ...FIXED_SIGN.marco });
   for (const m of minors()) out.push({ x: m.x, z: m.z, type: "miudo", ...MINOR_SIGN[m.kind] });
   return out;
@@ -200,34 +205,48 @@ export type VisibleReport = {
   max: number;
   /** Fração dos pontos pisáveis sem nada à vista. */
   nothing: number;
+  /** A mesma fração, só dos pontos EM ABERTO (máscara de mata ≤ `FOREST_DENSE`), contra todos os pontos pisáveis. */
+  nothingOpen: number;
+  /** E dos pontos DENTRO de mata densa (`nothing` = `nothingOpen` + `nothingForest`). */
+  nothingForest: number;
+  /** De um ponto sem nada à vista, quanto se anda em linha reta (m) até um ponto pisável de onde se vê algo. */
+  walkToSee: { median: number; p90: number; max: number };
   /** Pontos sem nada à vista ou com o mais próximo além de `holeOver` m, do pior pro melhor. */
   holes: { x: number; z: number; d: number }[];
 };
 
 /**
- * "O que se VÊ de onde estou": de cada ponto da mesma grade, distância ao sinal visível mais próximo (alcance do
- * sinal, relevo e no máximo ~25 m de mata densa no caminho: um modelo, não árvore por árvore).
+ * "O que se VÊ de onde estou": de cada ponto da mesma grade, distância ao sinal FIXO visível mais próximo (alcance do
+ * sinal, relevo e no máximo `FOREST_MAX` de mata densa no caminho: um modelo, não árvore por árvore).
  */
-export function visibleReport(holeOver = 75, list: readonly Sign[] = signs()): VisibleReport {
+export function visibleReport(holeOver = 75, list: readonly Sign[] = signs(), forestMax = FOREST_MAX): VisibleReport {
   const reach = reachFromRoad();
   const dist: number[] = [];
   const holes: { x: number; z: number; d: number }[] = [];
+  const pts: { x: number; z: number; d: number; dense: boolean }[] = [];
   for (let x = -HALF + DENSITY_STEP; x < HALF; x += DENSITY_STEP) {
     for (let z = -HALF + DENSITY_STEP; z < HALF; z += DENSITY_STEP) {
       if (!reach(x, z)) continue;
       let d = Infinity;
       for (const s of list) {
         if (Math.hypot(s.x - x, s.z - z) >= d) continue;
-        const v = seen(x, z, s);
+        const v = seen(x, z, s, forestMax);
         if (v !== null && v < d) d = v;
       }
       dist.push(d);
+      pts.push({ x, z, d, dense: sample(field().forest, x, z) > FOREST_DENSE });
       if (d > holeOver) holes.push({ x, z, d });
     }
   }
   dist.sort((a, b) => a - b);
   holes.sort((a, b) => b.d - a.d);
   const seenOnly = dist.filter((d) => Number.isFinite(d));
+  const sees = pts.filter((p) => Number.isFinite(p.d));
+  const walk = pts
+    .filter((p) => !Number.isFinite(p.d))
+    .map((p) => Math.min(...sees.map((o) => Math.hypot(o.x - p.x, o.z - p.z))))
+    .sort((a, b) => a - b);
+  const blind = pts.filter((p) => !Number.isFinite(p.d));
   return {
     walkableHa: (dist.length * DENSITY_STEP * DENSITY_STEP) / 10000,
     count: list.length,
@@ -235,6 +254,9 @@ export function visibleReport(holeOver = 75, list: readonly Sign[] = signs()): V
     p90: quantile(dist, 0.9),
     max: seenOnly.length ? seenOnly[seenOnly.length - 1] : Infinity,
     nothing: (dist.length - seenOnly.length) / dist.length,
+    nothingOpen: blind.filter((p) => !p.dense).length / dist.length,
+    nothingForest: blind.filter((p) => p.dense).length / dist.length,
+    walkToSee: walk.length ? { median: quantile(walk, 0.5), p90: quantile(walk, 0.9), max: walk[walk.length - 1] } : { median: 0, p90: 0, max: 0 },
     holes,
   };
 }

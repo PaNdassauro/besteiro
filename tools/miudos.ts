@@ -3,18 +3,22 @@
 // alvo, põe um miúdo ali perto, em chão seco, alcançável a pé, fora de água e de colisor e longe de outras peças;
 // repete. Só imprime: cole o resultado em `DATA` de minor.ts. Pra refazer, esvazie `DATA` antes (os miúdos
 // que já existem viram colisor e peça do mundo, e a conta sairia diferente).
+// `--mais N` ACRESCENTA N miúdos (ids novos no fim, os antigos não mexem) mirando a medida "o que se vê"
+// (`visibleReport`): a cada vez, o lugar que mais tira ponto de chão de mais de 40 m do sinal visível mais perto.
 import { HALF, roadDist } from "../src/lib/world/layout";
-import { DENSITY_STEP, payoffReport, payoffs, reachFromRoad } from "../src/lib/density";
+import { DENSITY_STEP, payoffReport, payoffs, reachFromRoad, signs, visibleReport } from "../src/lib/density";
+import { seen } from "../src/lib/world/signReach";
 import { groundAt, waterLevel } from "../src/lib/world/field";
-import { MINOR_CYCLE, minors, type MinorKind } from "../src/lib/world/minor";
+import { MINOR_CYCLE, MINOR_SIGN, minors, type MinorKind } from "../src/lib/world/minor";
 import { world } from "../src/lib/world/world";
 
-if (minors().length > 0) {
+const MAIS = process.argv.indexOf("--mais");
+if (MAIS < 0 && minors().length > 0) {
   console.error("minor.ts já tem miúdos: esvazie DATA e rode de novo.");
   process.exit(1);
 }
 
-const TARGET = Number(process.argv[2] ?? 45);
+const TARGET = Number(MAIS < 0 ? (process.argv[2] ?? 45) : 45);
 /** Quão longe do ponto-buraco se aceita pôr o miúdo (m). */
 const SEARCH = 14;
 const reach = reachFromRoad();
@@ -62,6 +66,66 @@ function nearFree(x: number, z: number): P | null {
     }
   }
   return null;
+}
+
+/** Meta da medida nova: p90 de 40 m. */
+const VIS = 40;
+
+/** Acrescenta `n` miúdos aos que já existem, escolhendo o lugar que mais ajuda a medida "o que se vê". */
+function addVisible(n: number): void {
+  const start = minors().length;
+  const fixed = signs();
+  const pts: { x: number; z: number; d: number }[] = [];
+  for (let x = -HALF + DENSITY_STEP; x < HALF; x += DENSITY_STEP) {
+    for (let z = -HALF + DENSITY_STEP; z < HALF; z += DENSITY_STEP) {
+      if (!reach(x, z)) continue;
+      let d = Infinity;
+      for (const t of fixed) {
+        if (Math.hypot(t.x - x, t.z - z) >= d) continue;
+        const v = seen(x, z, t);
+        if (v !== null && v < d) d = v;
+      }
+      pts.push({ x, z, d });
+    }
+  }
+  const cand: P[] = [];
+  for (let x = -HALF + 8; x <= HALF - 8; x += 4) for (let z = -HALF + 8; z <= HALF - 8; z += 4) if (fits(x, z)) cand.push({ x, z });
+  for (let k = 0; k < n; k++) {
+    const kind = MINOR_CYCLE[(start + k) % MINOR_CYCLE.length];
+    const sg = MINOR_SIGN[kind];
+    let best: { c: P; score: number } | null = null;
+    for (const c of cand) {
+      if (!fits(c.x, c.z)) continue;
+      const s0 = { x: c.x, z: c.z, top: sg.top, range: sg.range, type: "miudo" };
+      let score = 0;
+      for (const p of pts) {
+        if (Math.hypot(p.x - c.x, p.z - c.z) > sg.range) continue;
+        const v = seen(p.x, p.z, s0);
+        if (v === null || v >= p.d) continue;
+        if (p.d > VIS && v <= VIS) score += 1;
+        else if (p.d === Infinity) score += 0.3;
+        else if (p.d > VIS) score += 0.1;
+      }
+      if (!best || score > best.score) best = { c, score };
+    }
+    if (!best || best.score <= 0) break;
+    const s0 = { x: best.c.x, z: best.c.z, top: sg.top, range: sg.range, type: "miudo" };
+    for (const p of pts) {
+      if (Math.hypot(p.x - best.c.x, p.z - best.c.z) > sg.range) continue;
+      const v = seen(p.x, p.z, s0);
+      if (v !== null && v < p.d) p.d = v;
+    }
+    chosen.push({ kind, ...best.c });
+    console.error(`+${chosen.length} ${kind} ${best.c.x},${best.c.z} ganho ${best.score.toFixed(1)}`);
+  }
+  const ds = pts.map((p) => p.d).sort((a, b) => a - b);
+  console.error(`depois (${start + chosen.length} miúdos): mediana ${ds[Math.floor((ds.length - 1) * 0.5)]} · p90 ${ds[Math.floor((ds.length - 1) * 0.9)]} · sem nada ${((ds.filter((d) => d === Infinity).length / ds.length) * 100).toFixed(1)}%`);
+  for (const c of chosen) console.log(`  ["${c.kind}", ${c.x}, ${c.z}],`);
+}
+
+if (MAIS >= 0) {
+  addVisible(Number(process.argv[MAIS + 1] ?? 15));
+  process.exit(0);
 }
 
 const skipped: P[] = [];

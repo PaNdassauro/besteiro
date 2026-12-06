@@ -80,8 +80,8 @@ export const ACTOR: Record<ActorKind, ActorDef> = {
 /**
  * O lobo é desenhado maior do que o corpo da regra e cresce com a distância: a 20 m um lobo de 0,9 m tem 2 × 3
  * células e se lê como moita. De perto, ×`near`; de `to` metros em diante, ×`far`. A caixa de acerto do virote
- * acompanha o desenho (`hitBox`): quem mira na cabeça desenhada acerta. Colisão de corpo, alcance do bote e IA
- * seguem o corpo da regra.
+ * acompanha o desenho só até `WOLF_HIT_MAX` (`hitBox`): de longe o desenho é maior que o que se acerta, pra o lobo não
+ * cair de graça antes do contato. Colisão de corpo, alcance do bote e IA seguem o corpo da regra.
  */
 export const WOLF_DRAW = { near: 1.3, far: 2, from: 6, to: 24 } as const;
 export function wolfDrawScale(dist: number): number {
@@ -95,10 +95,14 @@ export function wolfDrawScale(dist: number): number {
  * a 0,55 m do centro pra cada lado, a 0,62 m do chão) cobrem de ponta a ponta e deixam de fora o que o desenho não tem.
  */
 export const WOLF_BODY = { span: 0.55, y: 0.62, r: 0.6 } as const;
+/** Escala máxima da caixa de acerto do lobo (o desenho passa disso a longe: ×2 a 24 m, mas a esfera para em ×1,4). */
+export const WOLF_HIT_MAX = 1.2;
+/** Escala da caixa de acerto do lobo a `dist` m do besteiro: a do desenho, até `WOLF_HIT_MAX`. */
+export const wolfHitScale = (dist: number): number => Math.min(WOLF_HIT_MAX, wolfDrawScale(dist));
 
 /** As duas esferas de acerto de um lobo com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro (ombro primeiro). */
 export function wolfSpheres(feet: V3, yaw: number, dist: number): { c: V3; r: number }[] {
-  const k = wolfDrawScale(dist);
+  const k = wolfHitScale(dist);
   const fx = -Math.sin(yaw) * WOLF_BODY.span * k;
   const fz = -Math.cos(yaw) * WOLF_BODY.span * k;
   const y = feet.y + WOLF_BODY.y * k;
@@ -108,11 +112,21 @@ export function wolfSpheres(feet: V3, yaw: number, dist: number): { c: V3; r: nu
   ];
 }
 
-/** Altura e raio de acerto do virote contra um bicho a `dist` m do besteiro (o lobo: só a altura do crítico e o alcance; o corpo é `wolfSpheres`). */
+/** Altura e raio de acerto do virote contra um bicho a `dist` m do besteiro (o lobo: só o alcance do teste; o corpo é `wolfSpheres`). */
 export function hitBox(kind: ActorKind, dist: number): { height: number; radius: number } {
   const def = ACTOR[kind];
-  const k = kind === "lobo" ? wolfDrawScale(dist) : 1;
+  const k = kind === "lobo" ? wolfHitScale(dist) : 1;
   return { height: def.height * k, radius: def.radius * k };
+}
+
+/**
+ * Altura (acima dos pés) a partir da qual o virote é crítico: os 22% de cima do corpo. A do lobo é a dos 22% de cima
+ * da caixa de acerto (as esferas, até `WOLF_HIT_MAX`), não a do desenho nem a da regra: com a altura da regra (0,9 m) a
+ * linha do crítico ficava ABAIXO do centro da esfera e quem mira no meio do lobo desenhado acertava crítico 3 vezes em 4.
+ */
+export function critHeight(kind: ActorKind, dist: number): number {
+  if (kind === "lobo") return (WOLF_BODY.y + WOLF_BODY.r) * wolfHitScale(dist) * CRIT_FRAC;
+  return ACTOR[kind].height * CRIT_FRAC;
 }
 
 /** Os virotes do besteiro. */
@@ -179,6 +193,11 @@ const LEASH = 70; // longe assim de casa, desiste da caça
 const RETURN_OK = 60; // voltando pra casa, só repara no besteiro abaixo disso (evita pisca-pisca)
 const WANDER_R = 12; // além disso do lar, o passeio vira volta pra casa
 const PACK_R = 18; // alerta que se espalha pelo bando
+/** A matilha de lobos (mesmo lar) acorda junta a até esta distância (m): um virote que acerta ou passa a menos de `WOLF_NEAR_MISS` alerta todos. */
+export const WOLF_PACK_R = 40;
+export const WOLF_NEAR_MISS = 3;
+/** O lobo alertado a mais disto do besteiro (m) corre reto no bote: só espreita de viés de perto. */
+export const WOLF_RUSH_FAR = 20;
 const CORPSE_T = 40;
 const HURT_T = 0.25;
 const CONE = (50 * Math.PI) / 180; // meio ângulo de um cone de 100°
@@ -356,6 +375,16 @@ export function spawnWorld(c: Combat): void {
 
 // --- geometria -------------------------------------------------------------------------------
 /** O menor t entre os que tocaram (null se nenhum). */
+/** Menor distância do ponto `p` ao segmento a→b. */
+function segPointDist(a: V3, b: V3, p: V3): number {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const dz = b.z - a.z;
+  const l2 = dx * dx + dy * dy + dz * dz;
+  const u = l2 < 1e-12 ? 0 : clamp(((p.x - a.x) * dx + (p.y - a.y) * dy + (p.z - a.z) * dz) / l2, 0, 1);
+  return Math.hypot(a.x + dx * u - p.x, a.y + dy * u - p.y, a.z + dz * u - p.z);
+}
+
 const firstHit = (ts: readonly (number | null)[]): number | null => ts.reduce<number | null>((m, t) => (t !== null && (m === null || t < m) ? t : m), null);
 
 /** Primeiro t em [0,1] em que o segmento a→b toca a cápsula (pés→cabeça, raio r). */
@@ -402,7 +431,9 @@ const calm = (a: Actor): boolean => a.state === "idle" || a.state === "wander";
 function alertMates(c: Combat, a: Actor): void {
   for (const m of c.actors) {
     if (m === a || m.zone !== a.zone || m.state === "dead" || m.returning || FACTION[m.kind] !== FACTION[a.kind]) continue;
-    if (hdist(m.pos.x, m.pos.z, a.pos.x, a.pos.z) > PACK_R) continue;
+    // a matilha (lobos do mesmo lar) acorda junta a até WOLF_PACK_R; os outros bandos, a PACK_R
+    const sameDen = a.kind === "lobo" && m.home.x === a.home.x && m.home.z === a.home.z;
+    if (hdist(m.pos.x, m.pos.z, a.pos.x, a.pos.z) > (sameDen ? WOLF_PACK_R : PACK_R)) continue;
     m.alerted = true;
     if (calm(m)) {
       m.state = "chase";
@@ -435,6 +466,7 @@ function damageActor(c: Combat, a: Actor, dmg: number, ev: CombatEvent[]): void 
     a.attack = 0;
     a.speed = 0;
     ev.push({ type: "kill", kind: a.kind, pos: { ...a.pos }, id: a.id });
+    if (a.kind === "lobo") alertMates(c, a); // o lobo que cai de uma vez também avisa a matilha
     return;
   }
   provoke(c, a, ev);
@@ -539,10 +571,12 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
         best = t;
         target = a;
       }
+      // o virote que passa perto de um lobo também acorda a matilha
+      if (a.kind === "lobo" && t === null && calm(a) && segPointDist(s.pos, next, v3(a.pos.x, a.pos.y + 0.6, a.pos.z)) < WOLF_NEAR_MISS) provoke(c, a, out.events);
     }
     if (best !== null && target) {
       const at = lerp(s.pos, next, best);
-      const crit = at.y >= target.pos.y + hitBox(target.kind, hdist(target.pos.x, target.pos.z, ctx.player.pos.x, ctx.player.pos.z)).height * CRIT_FRAC;
+      const crit = at.y >= target.pos.y + critHeight(target.kind, hdist(target.pos.x, target.pos.z, ctx.player.pos.x, ctx.player.pos.z));
       const dmg = Math.round(s.dmg * (crit ? ctx.stats.headMult : 1));
       out.events.push({ type: "hit", pos: at, dmg, crit, kind: target.kind, id: target.id, back: !s.splinter });
       damageActor(c, target, dmg, out.events);
@@ -818,7 +852,7 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
       if (a.kind === "lobo") {
         // espreita de viés: anda em espiral, o corpo atravessado à linha até o besteiro (de longe se vê o flanco,
         // não uma coluna de frente); a cabeça é que olha pra ele. Perto do bote a espiral fecha e ele vai reto.
-        const ang = FLANK_ANGLE * flankTurn(a, d);
+        const ang = d > WOLF_RUSH_FAR ? 0 : FLANK_ANGLE * flankTurn(a, d); // de longe corre reto no bote
         const cs = Math.cos(ang);
         const sn = Math.sin(ang);
         mx = ux * cs - uz * sn;

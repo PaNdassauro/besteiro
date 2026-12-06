@@ -15,6 +15,7 @@ import {
   ESCONDERIJO_GOLD,
   FUGA_GOLD,
   MARCO_XP,
+  MARCOS_CORE,
   MARCOS_FLASKS,
   marcoReward,
   minorReward,
@@ -38,7 +39,7 @@ const tocasOf = (o: ReturnType<typeof tocaOutcome>): Minor[] => ofKind("toca").f
 const toasts = (ev: StoryEvent[]): string[] => ev.flatMap((e) => (e.type === "toast" ? [e.text] : []));
 
 describe("miúdos: cada um com texto próprio", () => {
-  it("os 77 têm texto e nenhuma frase se repete entre eles (nem com as notas de marco)", () => {
+  it("todos têm texto e nenhuma frase se repete entre eles (nem com as notas de marco)", () => {
     const texts = all.map((m) => minorText(m, all));
     expect(texts.filter((t) => t === null)).toHaveLength(0);
     expect(new Set(texts).size).toBe(all.length);
@@ -124,11 +125,11 @@ describe("pistas dos miúdos: o alvo é fixo, existe e bate com o texto", () => 
   /** Até onde um alvo pode ficar do miúdo que aponta: 200 m, um terço da largura do vale (640 m), uns três minutos a pé. */
   const MAX_TARGET_M = 200;
 
-  it("são 35 os que apontam: 21 aljavas, 7 alforjes e 7 esconderijos de toca, e os outros miúdos não apontam", () => {
-    expect(pointers).toHaveLength(35);
+  it("são 42 os que apontam: 21 aljavas, 11 alforjes e 10 esconderijos de toca, e os outros miúdos não apontam", () => {
+    expect(pointers).toHaveLength(42);
     expect(pointers.filter((p) => p.m.kind === "aljava")).toHaveLength(21);
-    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(7);
-    expect(pointers.filter((p) => p.m.kind === "toca")).toHaveLength(7);
+    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(11);
+    expect(pointers.filter((p) => p.m.kind === "toca")).toHaveLength(10);
   });
 
   it("todo texto de pista tem alvo que existe (achado de finds, marco de WAYMARKS ou miúdo de minors)", () => {
@@ -379,13 +380,41 @@ describe("pedra riscada e marcos", () => {
     for (let i = 0; i < 12; i++) {
       read.push(i);
       expect(stats.maxFlasks, `antes do ${i + 1}º`).toBe(before);
-      last = marcoReward(s, stats, i, read, 12);
-      if (i === 0) expect(toasts(last)[0]).toContain("marco 1 de 12");
+      last = marcoReward(s, stats, i, read, WAYMARKS.length);
+      if (i === 0) expect(toasts(last)[0]).toContain(`marco 1 de ${WAYMARKS.length}`);
     }
     expect(s.xp).toBe(12 * MARCO_XP);
     expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS);
     expect(s.items.pocao).toBe(s.maxFlasks);
     expect(toasts(last).join(" ")).toContain("+1 frasco máximo");
+  });
+
+  it("os marcos de 12 em diante (postos depois) dão nota e XP, mas nunca frasco: o prêmio não infla nem repete num save que já leu os 12", () => {
+    expect(WAYMARKS.length).toBeGreaterThan(MARCOS_CORE);
+    const s = createStory();
+    const stats = baseStats();
+    const before = stats.maxFlasks;
+    const read: number[] = Array.from({ length: MARCOS_CORE }, (_, i) => i); // save antigo: os 12 já lidos
+    for (let i = MARCOS_CORE; i < WAYMARKS.length; i++) {
+      read.push(i);
+      marcoReward(s, stats, i, read, WAYMARKS.length);
+      expect(s.notes).toContain(`marco.${i}`);
+    }
+    expect(stats.maxFlasks).toBe(before);
+    expect(s.xp).toBe((WAYMARKS.length - MARCOS_CORE) * MARCO_XP);
+  });
+
+  it("os 12 primeiros dão o frasco em qualquer ordem, mesmo com os novos lidos antes, e uma vez só", () => {
+    const s = createStory();
+    const stats = baseStats();
+    const before = stats.maxFlasks;
+    const order = [...Array.from({ length: WAYMARKS.length }, (_, i) => i)].reverse();
+    const read: number[] = [];
+    for (const i of order) {
+      read.push(i);
+      marcoReward(s, stats, i, read, WAYMARKS.length);
+    }
+    expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS);
   });
 });
 

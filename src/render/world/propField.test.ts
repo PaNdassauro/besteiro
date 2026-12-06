@@ -3,7 +3,9 @@ import { describe, expect, it } from "vitest";
 import { place } from "../../lib/world/layout";
 import { world } from "../../lib/world/world";
 import { PROP_FAR_KINDS } from "../props";
-import { FAR_ENTER, FAR_EXIT, groupProps, PROP_CHUNK, PROP_FAR_CELL, PropField, PROP_RANGE, wantsFar } from "./propField";
+import { FOREST_DENSE } from "../../lib/world/signReach";
+import { forestAt } from "../../lib/world/terrain";
+import { castsShadow, FAR_ENTER, FAR_EXIT, groupProps, PROP_CHUNK, PROP_FAR_CELL, PropField, PROP_RANGE, TREES, wantsFar } from "./propField";
 
 describe("groupProps", () => {
   const w = world();
@@ -25,6 +27,26 @@ describe("groupProps", () => {
     expect(total).toBe(w.props.length);
     expect(seen.size).toBe(w.props.length);
   }, 30_000); // o mundo tem centenas de milhares de props: com a máquina carregada passa dos 5 s padrão
+
+  it("árvore em mata densa não projeta sombra; a de borda e de campo projeta, e cada grupo é de um tipo só", () => {
+    let dense = 0;
+    let open = 0;
+    for (const g of groups) {
+      for (const p of g.props) expect(castsShadow(p)).toBe(g.casts);
+      if (!TREES.has(g.kind)) continue;
+      for (const p of g.props) {
+        expect(forestAt(p.x, p.z) > FOREST_DENSE).toBe(!g.casts);
+        if (g.casts) open++;
+        else dense++;
+      }
+    }
+    // a mata densa tem a maior parte das árvores, mas sobra árvore solta com sombra pra assentar no chão
+    expect(dense).toBeGreaterThan(open);
+    expect(open).toBeGreaterThan(500);
+    // pedra, tronco caído e arbusto projetam em qualquer lugar; capim nunca
+    expect(castsShadow({ kind: "boulder", x: 240, z: -15 })).toBe(true);
+    expect(castsShadow({ kind: "grass", x: 0, z: 0 })).toBe(false);
+  }, 30_000);
 
   it("os tipos com versão distante se dividem em células de 64 m; os outros ficam no pedaço", () => {
     let far = 0;

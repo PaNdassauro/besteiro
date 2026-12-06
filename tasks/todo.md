@@ -81,7 +81,9 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 ### E6: conferência das correções
 - [x] Galeria nova da cópia congelada e **Personas** (rodadas 6, 7 e 8), conferindo item por item das tabelas.
 - [x] O que saiu das rodadas 6, 7 e 8 (tabelas em `tasks/criticas.md`).
-- [ ] Galeria da rodada 9 e personas conferindo a leva da rodada 8; PR atualizado (sem merge: precisa de permissão).
+- [x] Galeria da rodada 9 e personas conferindo a leva da rodada 8 (8 · 7 · 8 · 7 · 8); correções na tabela "O que foi
+  feito com a rodada 9" de `tasks/criticas.md`.
+- [ ] Galeria da rodada 10 e personas conferindo a leva da rodada 9; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

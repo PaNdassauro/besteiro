@@ -627,6 +627,13 @@ export const WAYMARKS: readonly { x: number; z: number; kind: WaymarkKind }[] = 
   { x: 208, z: 282, kind: "ruina" },
   { x: 250, z: -262, kind: "cova" },
   { x: 242, z: 250, kind: "estatua" },
+  // 12 a 17: postos no meio do vale e na serra, onde nada aparecia em aberto (ver `visibleReport`); só os 12 primeiros contam pro frasco
+  { x: 52, z: 164, kind: "moledro" },
+  { x: -84, z: -150, kind: "menir" },
+  { x: 200, z: 64, kind: "cova" },
+  { x: -116, z: 6, kind: "estatua" },
+  { x: 172, z: 236, kind: "ruina" },
+  { x: -276, z: 36, kind: "varal" },
 ];
 
 function waymarks(b: Builder): void {

@@ -102,3 +102,13 @@
 - **Print que serve de prova tem de provar que o alvo está no quadro.** O 41 ("lobos de longe") foi julgado por três
   rodadas e os lobos estavam atrás das árvores: as manchas no campo eram moitas. Antes de mandar um print a um
   crítico, projetar o alvo na tela (`matrixWorld` → coordenada de pixel) e conferir que não há nada na frente.
+- **Substituição por fatia: conferir a ordem e o tamanho da fatia antes do `replace`.** Um `s.replace(s[a:b], novo)`
+  com `b < a` troca a string vazia e insere `novo` entre todos os caracteres (o arquivo foi a 800 mil linhas). Usar
+  `assert 0 <= a < b` e `assert s.count(alvo) == 1`, e mandar a saída do `tsc` pra arquivo.
+- **Mudar a ordem de um sorteio muda todo print que depende dele.** Mover as matilhas deslocou os bandidos e o print
+  do forte ficou sem inimigo por uma rodada. Depois de mexer em quem nasce onde, reconferir o alvo de cada print.
+- **"Escuro demais" tem três donos: albedo, luz e sombra projetada.** Subi o albedo do chão da mata duas vezes sem
+  efeito; era o mapa de sombra. Antes de mexer, apagar um de cada vez e ver qual muda o quadro.
+- **Alcance de sinal é coisa medida em print, não desejada.** Os miúdos estavam com 24–32 m de alcance na medida de
+  densidade; projetando o sinal na tela, a 25 m ele tem 3 colunas e não se distingue. Todo número de "se vê a X m"
+  precisa de um print a X m com a caixa do alvo conferida.

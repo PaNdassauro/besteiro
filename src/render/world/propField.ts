@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { SNOW_LINE } from "../../lib/world/terrain";
+import { FOREST_DENSE } from "../../lib/world/signReach";
+import { forestAt, SNOW_LINE } from "../../lib/world/terrain";
 import { variantOf } from "../../lib/world/scatter";
 import type { Prop, PropKind } from "../../lib/world/types";
 import type { World } from "../../lib/world/world";
@@ -26,6 +27,16 @@ export const PROP_RANGE: Record<PropKind, number> = {
 /** Miúdo demais pra ganhar contorno: viraria risco em toda célula do chão. */
 const NO_LINE: ReadonlySet<PropKind> = new Set(["grass", "flowers", "fern", "reeds"]);
 const CASTS: ReadonlySet<PropKind> = new Set(["pine", "pineTall", "birch", "deadTree", "boulder", "rock", "log", "bush", "stump"]);
+/**
+ * Árvores: dentro de mata densa não projetam sombra. Copa sobre copa cobria o chão inteiro de tinta e a mata de
+ * dia lia como noite; sem a sombra o chão segue papel e tronco, bicho e sinal se recortam nele. Na borda e no
+ * campo a sombra da árvore continua (é ela que assenta a árvore solta no chão).
+ */
+export const TREES: ReadonlySet<PropKind> = new Set(["pine", "pineTall", "birch", "deadTree"]);
+/** A prop projeta sombra? Tudo de `CASTS`, menos árvore em mata densa (`FOREST_DENSE`). */
+export function castsShadow(p: Pick<Prop, "kind" | "x" | "z">): boolean {
+  return CASTS.has(p.kind) && !(TREES.has(p.kind) && forestAt(p.x, p.z) > FOREST_DENSE);
+}
 /** Folhagem que balança com o vento (o topo mais que a base). */
 const SWAYS: Record<PropKind, number> = {
   pine: 0.05,
@@ -76,6 +87,8 @@ export type PropGroup = {
   cz: number;
   kind: PropKind;
   variant: number;
+  /** O grupo projeta sombra (`castsShadow`): árvore de mata densa e árvore de borda ficam em grupos separados. */
+  casts: boolean;
   props: Prop[];
   minX: number;
   maxX: number;
@@ -94,10 +107,11 @@ export function groupProps(props: readonly Prop[]): PropGroup[] {
     const cz = Math.floor(p.z / PROP_CHUNK);
     const variant = variantOf(p, PROP_VARIANTS[p.kind]);
     const sub = PROP_FAR_KINDS.has(p.kind) ? `${Math.floor(p.x / PROP_FAR_CELL)},${Math.floor(p.z / PROP_FAR_CELL)}` : `${cx},${cz}`;
-    const key = `${sub},${p.kind},${variant}`;
+    const casts = castsShadow(p);
+    const key = `${sub},${p.kind},${variant},${casts ? 1 : 0}`;
     let g = groups.get(key);
     if (!g) {
-      g = { cx, cz, kind: p.kind, variant, props: [], minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+      g = { cx, cz, kind: p.kind, variant, casts, props: [], minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
       groups.set(key, g);
     }
     g.props.push(p);
@@ -259,7 +273,7 @@ export class PropField {
       sphere.radius += SWAYS[kind] * h * maxScale * 1.5;
     }
     mesh.frustumCulled = true;
-    mesh.castShadow = CASTS.has(kind);
+    mesh.castShadow = slot.group.casts;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.visible = false;

@@ -1,5 +1,5 @@
 /**
- * Os textos dos miúdos: um por miúdo, nenhum repetido (`minorRewards.test.ts` confere os 77). Bilhetes de aljava,
+ * Os textos dos miúdos: um por miúdo, nenhum repetido (`minorRewards.test.ts` confere todos). Bilhetes de aljava,
  * histórias de alforje e papéis de esconderijo viram notas do diário; as pedras estão em `lore.ts`; o resto
  * (tocas, ervas) é aviso curto na tela. Cada pool é indexado pela ORDEM do miúdo entre os do mesmo tipo
  * (tocas: entre as do mesmo desfecho, ver `tocaOutcome`).
@@ -48,7 +48,7 @@ export const ALJAVA_NOTES: readonly PointNote[] = [
 ];
 
 /**
- * 7 histórias de viajante, na ordem dos alforjes. Os alforjes da viajante, da pescadora e do soldado são o elo do
+ * 11 histórias de viajante, na ordem dos alforjes. Os alforjes da viajante, da pescadora e do soldado são o elo do
  * meio de uma cadeia e apontam pro esconderijo seguinte.
  */
 export const ALFORJE_NOTES: readonly PointNote[] = [
@@ -59,10 +59,14 @@ export const ALFORJE_NOTES: readonly PointNote[] = [
   { title: "Alforje da viajante", text: "Ela veio de longe atrás de um irmão e parou aqui pra amarrar a bota. No alforje, uma seta de carvão leva ao esconderijo onde o irmão guardava o que não contava a ninguém.", target: miudo(67) },
   { title: "Alforje do tropeiro", text: "Um tropeiro subiu a crista pra ver se o vale tinha fim. O alforje ficou na trilha, com um rabisco do mirante da gralha e uma cruz onde ele não quis passar.", target: achado(1) },
   { title: "Alforje do vendedor de agulhas", text: "Vendia agulhas e jurou ter visto uma estátua se mexer. Está no alforje, em duas linhas e num desenho torto: a estátua sem nome, ao pé da serra.", target: marco(5) },
+  { title: "Alforje do atravessador", text: "Atravessava mercadoria sem pagar a estrada e parou aqui pra contar o lucro. No alforje, a conta e um rabisco da barraca escondida a oeste da Mina Velha, onde o contrabandista guarda os caixotes.", target: achado(10) },
+  { title: "Alforje do contador de ninhos", text: "Contava ninhos de dragão pra dar a conta ao vale e achou o número grande demais. No alforje, só a conta riscada e um desenho do varal de peles onde os outros contadores penduram os couros.", target: marco(7) },
+  { title: "Alforje do guia de serra", text: "Levava viajantes pelo atalho da serra e cobrava em histórias. No alforje, um nó de corda e o desenho do varal onde ele deixava o recibo, pendurado num couro.", target: marco(17) },
+  { title: "Alforje da cozinheira de acampamento", text: "Cozinhava pros falsos caçadores até descobrir que o cervo era do vizinho. No alforje, uma colher de pau e o mapa da barraca onde largou o panelão.", target: achado(16) },
 ];
 
 /**
- * 7 papéis de esconderijo (desfecho da toca), na ordem das tocas desse desfecho: pagam um troco e apontam. Os da
+ * 10 papéis de esconderijo (desfecho da toca), na ordem das tocas desse desfecho: pagam um troco e apontam. Os da
  * pescadora, do irmão e do guarda fecham as três cadeias e apontam cada um pro achado que a cadeia contava.
  */
 export const ESCONDERIJO_NOTES: readonly PointNote[] = [
@@ -73,6 +77,9 @@ export const ESCONDERIJO_NOTES: readonly PointNote[] = [
   { title: "Esconderijo da pescadora", text: "“Guardei aqui o que o rio devolveu e a última coisa que quis dizer. Está riscada na pedra que brilha de noite, no fundo da mata, onde ninguém lê.”", target: achado(4) },
   { title: "Esconderijo do irmão", text: "“Três moedas e o fim da história: o lago não devolveu o remo, e eu fiquei. Quem me procura, procure a cova de pedras na beira, que fiz com as próprias mãos.”", target: achado(20) },
   { title: "Esconderijo do guarda", text: "“O que o capitão não sabe: aqui tem um mapa do que ele esconde. É a estátua sem rosto, a leste do forte, e quem manda nela não é de pedra.”", target: achado(9) },
+  { title: "Esconderijo do mensageiro cansado", text: "“Troco pra quem passar. Fiquei entre ir e ficar e acabei guardando o dinheiro e indo. No menir das duas estradas, o sulco de ‘ficar’ gastou-se por minha conta.”", target: marco(8) },
+  { title: "Esconderijo do vigia da cinza", text: "“Aqui um troco pra quem não tem pressa. O resto do que sei está gravado no alto do muro da guarda, junto do aviso das brasas, que ninguém lê até o fogo descer.”", target: marco(9) },
+  { title: "Esconderijo do vigia do desfiladeiro", text: "“Duas moedas e um aviso: o menir lá embaixo marca a última vista do vale. Quem sobe sem ler o menir sobe duas vezes.”", target: marco(13) },
 ];
 
 /** Desfechos de uma toca (sorteados por id, ver `tocaOutcome`). */
@@ -91,6 +98,7 @@ export const TOCA_TEXTS: Readonly<Record<Exclude<TocaOutcome, "esconderijo">, re
     "Uma lebre cruza as suas pernas e deixa um tufo de pelo bom de curtir. Vale uns trocados.",
     "Era uma toca de lebres, com a refeição de ontem ainda morna. Você come em pé e se levanta mais forte.",
     "Uma raposa velha foge da toca; na entrada, a pele da que não fugiu a tempo. Dá algum dinheiro.",
+    "Um coelho dispara da toca e esquece o resto do almoço. Você se serve sem culpa e se sente mais inteiro.",
   ],
   lobos: [
     "Rosnado no escuro: a toca era de lobo, e a ninhada tem pai.",
@@ -100,6 +108,10 @@ export const TOCA_TEXTS: Readonly<Record<Exclude<TocaOutcome, "esconderijo">, re
     "Você enfia a cabeça e ouve uma respiração que não é a sua. Hora da besta.",
     "Um uivo curto do fundo e passos no chão atrás de você.",
     "A toca era um aviso pra quem sabe ler pegadas. Agora é tarde.",
+    "Um rosnado seco no escuro e o brilho de dentes. A toca tem dono, e o dono acaba de voltar da caça.",
+    "Cheiro de bicho molhado e um osso de cervo na entrada. Do fundo vem um passo lento e pesado.",
+    "A toca fede a carniça e a lã molhada. No escuro, um par de olhos baixos e um rosnado de quem já jantou e ainda quer mais.",
+    "A entrada da toca está lisa de tanto passar corpo grande. Antes de você pensar em recuar, o chão treme.",
   ],
   ninho: [
     "Filhotes de raposa dormem enrolados. Você sai sem acordar ninguém e se sente um bom vizinho.",
@@ -112,7 +124,7 @@ export const TOCA_TEXTS: Readonly<Record<Exclude<TocaOutcome, "esconderijo">, re
   ],
 };
 
-/** 7 avisos de erva de frasco, um por erva (a contagem das três vem à parte). */
+/** 8 avisos de erva de frasco, um por erva (a contagem das três vem à parte). */
 export const ERVA_TEXTS: readonly string[] = [
   "Erva de frasco, de folha larga e cheiro de cobre. O sumo fecha cortes.",
   "Um tufo de erva de frasco ao pé de um tronco podre, que é onde ela gosta.",
@@ -121,6 +133,7 @@ export const ERVA_TEXTS: readonly string[] = [
   "Erva de frasco numa fresta de pedra, teimosa como todo remédio bom.",
   "Uma erva de frasco com orvalho nas pontas. Você a guarda sem amassar.",
   "A última erva da trilha, mais amarga que as outras e a mais forte.",
+  "Erva de frasco numa clareira pequena, sozinha e viçosa. Você colhe e agradece a quem plantou, se foi alguém.",
 ];
 
 /**

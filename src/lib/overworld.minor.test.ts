@@ -53,7 +53,7 @@ describe("marcos: ler a inscrição (E)", () => {
     expect(s.story.xp).toBe(MARCO_XP);
   });
 
-  it("os 12 lidos dão o frasco máximo extra, que fica no save", () => {
+  it("os marcos lidos dão o frasco máximo extra uma vez só, que fica no save", () => {
     const s = createOverworld();
     const before = s.stats.maxFlasks;
     for (let i = 0; i < WAYMARKS.length; i++) {

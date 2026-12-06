@@ -183,12 +183,18 @@ describe("TerrainLod", () => {
 });
 
 describe("chão de mata fechada", () => {
-  it("é escuro o bastante pra seguir tinta ao sol (sem mancha de sol camuflando o chão); campina e estrada seguem claras", () => {
+  it("é papel como o campo (a mata de dia não lê como noite), sem faixa mais escura na borda; a estrada segue clara", () => {
     const tone = (forest: number, road: number): number => groundTone(40, 40, 20, 0.1, forest, road, 50, 50);
-    expect(tone(1, 50)).toBeLessThan(0.25);
     expect(tone(0, 50)).toBeGreaterThan(0.42);
-    expect(tone(0, 50) - tone(1, 50)).toBeGreaterThan(0.25);
-    // a estrada que atravessa a mata é papel: é ela que se segue lá dentro
+    // da campina à mata fechada o tom só sobe: nenhuma cobertura intermediária fica abaixo do campo
+    let last = tone(0, 50);
+    for (let f = 0.1; f <= 1.001; f += 0.1) {
+      expect(tone(f, 50)).toBeGreaterThanOrEqual(last);
+      last = tone(f, 50);
+    }
+    expect(tone(1, 50) - tone(0, 50)).toBeCloseTo(FOREST_FLOOR.lift, 5);
+    expect(FOREST_FLOOR.lift).toBeGreaterThan(0);
+    expect(FOREST_FLOOR.lift).toBeLessThanOrEqual(0.1);
     expect(tone(1, 0)).toBeGreaterThan(0.6);
     expect(FOREST_FLOOR.from).toBeLessThan(FOREST_FLOOR.to);
   });

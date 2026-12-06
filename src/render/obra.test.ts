@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { ACCENT_SOLID, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { ACCENT_COMPACT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -129,8 +129,9 @@ describe("sombra no chão", () => {
     expect(GROUND_SHADE.fill).toBeLessThanOrEqual(0.6);
   });
 
-  it("o pontilhado acaba antes de a hachura de longe começar: os dois nunca se sobrepõem", () => {
-    expect(GROUND_SHADE.far).toBeLessThanOrEqual(HATCH.near * 0.6);
+  it("o pontilhado se cruza com a hachura de longe: ele some depois de ela entrar (sem faixa pálida entre os dois)", () => {
+    expect(GROUND_SHADE.far).toBeGreaterThanOrEqual(HATCH.near * 0.6 + 6);
+    expect(GROUND_SHADE.far).toBeLessThanOrEqual(HATCH.near);
     expect(GROUND_SHADE.far - GROUND_SHADE.near).toBeGreaterThanOrEqual(5);
   });
 });
@@ -169,11 +170,14 @@ describe("acento, besta e moldura de dano (rodada 8)", () => {
   });
 
   it("a faixa de dano tem de 1 a 3 linhas de texto: aviso na borda, não cortina", () => {
-    expect(HURT_BAND).toBeGreaterThanOrEqual(2);
+    expect(HURT_BAND).toBeGreaterThanOrEqual(1);
     expect(HURT_BAND).toBeLessThanOrEqual(4);
   });
 
-  it("os pontos de sombra do chão vão até onde a hachura entra (sem anel de tinta chapada entre os dois)", () => {
-    expect(GROUND_SHADE.far).toBeCloseTo(HATCH.near * 0.6, 5);
+  it("fonte compacta de acento é bloco; aro do golpe armado é traço (nunca chega ao limiar do bloco)", () => {
+    expect(RING_ACCENT).toBeLessThan(ACCENT_SOLID);
+    expect(RING_ACCENT).toBeGreaterThan(0.3); // ainda tinge a marca quando cobre a maior parte da célula
+    expect(ACCENT_COMPACT).toBeGreaterThanOrEqual(6); // um par de olhos de 2 × 1 células com vão cabe
+    expect(ACCENT_COMPACT).toBeLessThan(12); // o canto de uma mancha grande (4 × 3) não cabe
   });
 });

@@ -4,7 +4,7 @@ import { finds, type FindKind } from "../../lib/world/finds";
 import { allSites, WAYMARKS } from "../../lib/world/sites";
 import { TONE_DAY, TONE_NIGHT } from "../obra";
 import { minors, MINOR_PIECE, MINOR_SIGN } from "../../lib/world/minor";
-import { FindSigns, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
+import { FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -113,6 +113,16 @@ describe("sinais dos achados", () => {
       expect(i.top, `${i.kind} ${i.id}`).toBeLessThanOrEqual(MINOR_SIGN[i.kind].top + 1.6); // a estaca fica ao lado: em encosta o pé dela sobe
     }
     expect(kinds.size).toBe(5);
+    // pego, o sinal alto some (sinal de pé em lugar vazio é pista que mente); os outros ficam
+    const [first, second] = all;
+    expect(s2.minorSignTris(first.id)).toBeGreaterThan(0);
+    s2.update(0, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
+    expect(s2.minorSignTris(first.id)).toBe(0);
+    expect(s2.minorSignTris(second.id)).toBeGreaterThan(0);
+    for (const name of ["signs:minors", "signs:minorsPale"]) {
+      const pos = (s2.group.getObjectByName(name) as THREE.Mesh).geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) expect(Number.isFinite(pos.getY(i))).toBe(true);
+    }
     // o fuso do brilho, no fim do alcance, tem pelo menos 2 linhas de texto de altura (linha ≈ 0,032 × distância)
     expect(2 * SPARK_TALL.k * SPARK_RANGE).toBeGreaterThanOrEqual(2 * 0.032 * SPARK_RANGE);
     for (const k of Object.keys(MINOR_SIGN) as (keyof typeof MINOR_SIGN)[]) expect(MINOR_SIGN[k].range, k).toBeLessThanOrEqual(SPARK_RANGE + 4);
@@ -167,6 +177,32 @@ describe("sinais dos achados", () => {
     // papel: branco puro, sem saturação (o filtro só lê como acento o que é saturado)
     const c = (glints.material as THREE.MeshBasicMaterial).color;
     expect(Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)).toBeLessThan(0.05);
+    // metade papel, metade tinta (cinza, nunca acento): uma das duas contrasta com qualquer fundo
+    const g = glintGeometry();
+    const pos = g.getAttribute("position");
+    const col = g.getAttribute("color");
+    let up = 0;
+    let down = 0;
+    for (let i = 0; i < pos.count; i += 3) {
+      const top = pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2) > 0;
+      for (let k = 0; k < 3; k++) {
+        expect(col.getX(i + k)).toBe(col.getY(i + k));
+        expect(col.getY(i + k)).toBe(col.getZ(i + k));
+        if (top) expect(col.getX(i + k)).toBeGreaterThan(0.9);
+        else expect(col.getX(i + k)).toBeLessThan(0.1);
+      }
+      if (top) up++;
+      else down++;
+    }
+    expect(up).toBe(4);
+    expect(down).toBe(4);
+    expect((glints.material as THREE.MeshBasicMaterial).vertexColors).toBe(true);
+    // as metades trocam a cada SPARK_BLINK, e dois brilhos vizinhos não piscam juntos
+    expect(sparkFlipped(0, 0)).toBe(false);
+    expect(sparkFlipped(SPARK_BLINK * 1.01, 0)).toBe(true);
+    expect(sparkFlipped(SPARK_BLINK * 2.01, 0)).toBe(false);
+    expect(new Set([0, 1, 2, 3, 4, 5].map((id) => sparkFlipped(0, id))).size).toBe(2);
+    expect(SPARK_BLINK).toBeGreaterThanOrEqual(0.4); // mais rápido que isso é estrobo
     signs.update(0, near, 1, [f.id]);
     expect(glints.count).toBe(0);
     signs.update(0, { x: f.loot.x + SPARK_RANGE + 4, y: 2, z: f.loot.z }, 1, []);

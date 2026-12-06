@@ -1161,7 +1161,7 @@ export { WOLF_DRAW, wolfDrawScale };
 const EYE_K = 0.016; // ~1,6 célula de diâmetro a qualquer distância (campo de visão 72°, célula ~10 px): um bloco cheio, não um ponto
 const EYE_MAX = 0.5;
 /** Giro máximo da cabeça sobre o pescoço (rad). */
-const WOLF_HEAD_TURN = 1.1;
+export const WOLF_HEAD_TURN = 1.1;
 /** Quanto o cone do olho avança pra frente, em raios: é o que sobra dele pra quem vê o lobo de lado. */
 export const EYE_LONG = 1.5;
 const EYE_SPREAD = 2; // meia-distância entre os olhos, em raios (o vão cresce junto, senão viram uma mancha só)

@@ -25,6 +25,12 @@ import {
   WOLF_BODY,
   WOLF_DRAW,
   wolfDrawScale,
+  WOLF_HIT_MAX,
+  wolfHitScale,
+  WOLF_NEAR_MISS,
+  WOLF_PACK_R,
+  WOLF_RUSH_FAR,
+  critHeight,
   WORLD_ARENA,
   type Actor,
   type ActorKind,
@@ -137,11 +143,13 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
     tick(r, 4);
     return count(r, "hit") > 0;
   };
-  const k24 = wolfDrawScale(24);
-  const k3 = wolfDrawScale(3);
+  const k24 = wolfHitScale(24); // a esfera cresce só até WOLF_HIT_MAX
+  const k3 = wolfHitScale(3);
 
   it("a 24 m, de lado: um virote na altura do ombro e outro na da anca acertam; um palmo adiante do focinho e atrás da cauda erram", () => {
-    expect(k24).toBeCloseTo(2, 5);
+    expect(wolfDrawScale(24)).toBeCloseTo(2, 5);
+    expect(k24).toBe(WOLF_HIT_MAX); // a 24 m o desenho é ×2 e a esfera ×1,2: a esfera é 60% do desenho
+    expect(k24 / wolfDrawScale(24)).toBeCloseTo(0.6, 5);
     const y = WOLF_BODY.y * k24;
     const span = WOLF_BODY.span * k24;
     const reach = (WOLF_BODY.span + WOLF_BODY.r) * k24; // focinho e cauda
@@ -152,7 +160,7 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
     expect(hitsSide(24, reach + 0.15, y)).toBe(false); // atrás da cauda
   });
 
-  it("de perto (×1,3) a caixa segue justa: o desenho tem ~2,9 m, e meio metro além do focinho já erra", () => {
+  it("de perto (3 m: o desenho é ×1,3 e a esfera ×1,2) a caixa segue justa: meio metro além do focinho já erra", () => {
     const y = WOLF_BODY.y * k3;
     const reach = (WOLF_BODY.span + WOLF_BODY.r) * k3;
     expect(hitsSide(3, 0, y)).toBe(true);
@@ -163,7 +171,7 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
     expect(hitsSide(3, 0, y + WOLF_BODY.r * k3 + 0.3)).toBe(false);
   });
 
-  it("de frente a caixa é estreita (só o raio das esferas, ×escala): um virote a 1 m do eixo erra de perto e acerta a 24 m", () => {
+  it("de frente a caixa é estreita (só o raio das esferas, ×escala): um virote a 1 m do eixo erra de perto e erra a 24 m também (a esfera para em ×1,2: raio 0,72)", () => {
     const hitsFront = (dist: number, off: number): boolean => {
       const r = makeRig();
       put(r, "lobo", 0, -dist);
@@ -173,14 +181,15 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
     };
     expect(hitsFront(3, 0)).toBe(true);
     expect(hitsFront(24, 0)).toBe(true);
-    expect(hitsFront(3, 1)).toBe(false); // raio 0,6 × 1,3 = 0,78
-    expect(hitsFront(24, 1)).toBe(true); // raio 0,6 × 2 = 1,2
+    expect(hitsFront(3, 1)).toBe(false); // raio 0,6 × 1,2 = 0,72
+    expect(hitsFront(24, 1)).toBe(false); // sem o ×2 do desenho (raio 1,2) que acertaria
   });
 
-  it("só o lobo ganha caixa maior: o bandido segue com o raio da regra, e a escala vem de WOLF_DRAW (×1,3 perto, ×2 longe, só cresce)", () => {
+  it("só o lobo ganha caixa maior: o bandido segue com o raio da regra, e o desenho vem de WOLF_DRAW (×1,3 perto, ×2 longe, só cresce) e a caixa para em WOLF_HIT_MAX", () => {
+    expect(WOLF_HIT_MAX).toBeLessThan(WOLF_DRAW.far); // a esfera é menor que o desenho de longe
     expect(hitBox("bandido", 24)).toEqual({ height: ACTOR.bandido.height, radius: ACTOR.bandido.radius });
-    expect(hitBox("lobo", 0).radius).toBeCloseTo(ACTOR.lobo.radius * WOLF_DRAW.near, 5);
-    expect(hitBox("lobo", 24).radius).toBeCloseTo(ACTOR.lobo.radius * WOLF_DRAW.far, 5);
+    expect(hitBox("lobo", 0).radius).toBeCloseTo(ACTOR.lobo.radius * WOLF_HIT_MAX, 5); // perto: ×1,3 do desenho, travado em ×1,2
+    expect(hitBox("lobo", 24).radius).toBeCloseTo(ACTOR.lobo.radius * WOLF_HIT_MAX, 5); // longe: ×2 do desenho, travado em ×1,2
     let last = 0;
     for (let d = 0; d <= 40; d += 2) {
       const k = wolfDrawScale(d);
@@ -671,6 +680,69 @@ describe("bichos", () => {
   });
 });
 
+describe("a matilha acorda junta", () => {
+  const den = { x: 0, z: -34 };
+  const pack = (r: Rig, homes: readonly { x: number; z: number }[]): Actor[] =>
+    homes.map((h, i) => {
+      const w = put(r, "lobo", h.x + i * 3, h.z - i * 2, Math.PI); // de costas pro besteiro: ninguém o vê sozinho
+      w.home = h;
+      return w;
+    });
+  const awake = (a: Actor): boolean => a.alerted && a.state === "chase";
+
+  it("um virote que acerta um lobo alerta todos do mesmo lar a até 40 m (WOLF_PACK_R), e só esses", () => {
+    expect(WOLF_PACK_R).toBe(40);
+    const r = makeRig(3);
+    const [hit, mate, far, stranger] = pack(r, [den, den, den, { x: 5, z: -33 }]);
+    far.pos = v3(den.x, 0, den.z - 38); // do mesmo lar, a 38 m do alvo
+    stranger.pos = v3(den.x + 25, 0, den.z); // outro lar, a 25 m (além dos 18 m dos bandos comuns)
+    bolt(r, hit.pos.x, 0.8, hit.pos.z + 3); // acerta o primeiro lobo
+    tick(r, 4);
+    expect(count(r, "hit")).toBe(1);
+    expect(awake(hit) && awake(mate) && awake(far)).toBe(true);
+    expect(stranger.alerted).toBe(false);
+    // do mesmo lar, mas a 45 m do alvo: segue dormindo
+    const r2 = makeRig(3);
+    const [hit2, , beyond] = pack(r2, [den, den, den]);
+    beyond.pos = v3(den.x, 0, den.z - 45);
+    bolt(r2, hit2.pos.x, 0.8, hit2.pos.z + 3);
+    tick(r2, 4);
+    expect(beyond.alerted).toBe(false);
+  });
+
+  it("um virote que passa a menos de 3 m (WOLF_NEAR_MISS) de um lobo acorda a matilha; a 6 m, não", () => {
+    expect(WOLF_NEAR_MISS).toBe(3);
+    const wake = (off: number): boolean => {
+      const r = makeRig(4);
+      const [w, mate] = pack(r, [den, den]);
+      bolt(r, w.pos.x + off, 0.8, w.pos.z + 6);
+      tick(r, 12);
+      return awake(w) && awake(mate);
+    };
+    expect(wake(2.5)).toBe(true);
+    expect(wake(6)).toBe(false);
+  });
+
+  it("o lobo que cai de uma vez (crítico) também acorda os outros", () => {
+    const r = makeRig(5);
+    const [w, mate] = pack(r, [den, den]);
+    w.hp = 1;
+    bolt(r, w.pos.x, 0.8, w.pos.z + 3);
+    tick(r, 4);
+    expect(w.state).toBe("dead");
+    expect(awake(mate)).toBe(true);
+  });
+
+  it("a zona do crítico do lobo é a dos 22% de cima da caixa de acerto (não a do desenho nem a da regra)", () => {
+    for (const dist of [3, 24]) {
+      const top = (WOLF_BODY.y + WOLF_BODY.r) * wolfHitScale(dist);
+      expect(critHeight("lobo", dist)).toBeCloseTo(top * 0.78, 5);
+      expect(critHeight("lobo", dist)).toBeGreaterThan(wolfHitScale(dist) * WOLF_BODY.y); // acima do centro das esferas
+    }
+    expect(critHeight("bandido", 10)).toBeCloseTo(ACTOR.bandido.height * 0.78, 5);
+  });
+});
+
 describe("lutas contra o relevo de arena", () => {
   /** Um besteiro que não faz nada: o bando acaba com ele. */
   it("parado ao lado de uma matilha, morre", () => {
@@ -686,6 +758,39 @@ describe("lutas contra o relevo de arena", () => {
     }
     expect(died).toBeGreaterThan(0);
     expect(died / 120).toBeLessThan(60);
+  });
+
+  /**
+   * Besteiro parado a 30 m de uma matilha de 4 em campo aberto, atirando no ritmo da recarga na carcaça do lobo mais
+   * perto sem mira (o erro é o do tiro de quadril, `HIP_SPREAD` = 2°). Devolve quantos lobos caem antes do primeiro contato (o primeiro
+   * golpe que o alcança) e se o contato chegou.
+   */
+  const packAt30 = (seed: number): { fallen: number; contact: boolean } => {
+    const r = makeRig(seed);
+    r.realHurt = true;
+    const den = { x: 0, z: -30 };
+    const wolves = [put(r, "lobo", -2, -30, 0), put(r, "lobo", 2, -30.5, 0), put(r, "lobo", 0, -31.5, 0), put(r, "lobo", 3, -32, 0)];
+    for (const w of wolves) w.home = den;
+    for (let i = 0; i < 20 * 120 && r.hurts.length === 0; i++) {
+      const alive = wolves.filter((w) => w.state !== "dead");
+      if (alive.length === 0) break;
+      const near = alive.reduce((a, b) => (Math.hypot(a.pos.x, a.pos.z) < Math.hypot(b.pos.x, b.pos.z) ? a : b));
+      aimAt(r, v3(near.pos.x, near.pos.y + ACTOR.lobo.height * 0.5, near.pos.z));
+      r.input.fire = true;
+      stepPlayer(r.player, r.input, DT);
+      tick(r);
+    }
+    return { fallen: wolves.filter((w) => w.state === "dead").length, contact: r.hurts.length > 0 };
+  };
+
+  it("matilha de 4 a 30 m em campo aberto, besteiro parado atirando com 2° de erro, 24 sementes: a matilha chega, e antes do primeiro contato cai 1 lobo (no máximo 1 em 21 de 24, nunca 3, média até 1,2)", () => {
+    const runs = Array.from({ length: 24 }, (_, i) => packAt30(i + 1));
+    const fallen = runs.map((x) => x.fallen);
+    const info = JSON.stringify(fallen);
+    expect(runs.every((x) => x.contact), info).toBe(true); // a matilha chega
+    expect(Math.max(...fallen), info).toBeLessThanOrEqual(2);
+    expect(fallen.filter((n) => n <= 1).length, info).toBeGreaterThanOrEqual(21);
+    expect(fallen.reduce((a, b) => a + b, 0) / fallen.length, info).toBeLessThanOrEqual(1.2);
   });
 
   /** Um besteiro que recua e atira: um lobo sozinho é vencível. */
@@ -1189,7 +1294,7 @@ describe("lobo que espreita", () => {
         tick(r);
         const d = Math.hypot(w.pos.x - r.player.pos.x, w.pos.z - r.player.pos.z);
         if (w.state === "windup") reached = i;
-        else if (d > 8 && d < 20 && i > 100) {
+        else if (d > 8 && d < WOLF_RUSH_FAR - 2 && i > 100) {
           const mx = w.pos.x - ox;
           const mz = w.pos.z - oz;
           const off = ang(mx, mz, r.player.pos.x - w.pos.x, r.player.pos.z - w.pos.z);
@@ -1207,6 +1312,21 @@ describe("lobo que espreita", () => {
       expect(reached).toBeGreaterThan(0);
       expect(reached / 120).toBeLessThan(5); // o viés atrasa a chegada, mas pouco
     }
+  });
+
+  it("de longe (mais de WOLF_RUSH_FAR) o lobo alertado corre reto no bote: não espreita de viés", () => {
+    const r = makeRig(5);
+    const w = put(r, "lobo", 0, -34);
+    w.alerted = true;
+    const offs: number[] = [];
+    for (let i = 0; i < 90 && Math.hypot(w.pos.x, w.pos.z) > WOLF_RUSH_FAR + 2; i++) {
+      const ox = w.pos.x;
+      const oz = w.pos.z;
+      tick(r);
+      if (i > 20) offs.push(ang(w.pos.x - ox, w.pos.z - oz, r.player.pos.x - w.pos.x, r.player.pos.z - w.pos.z));
+    }
+    expect(offs.length).toBeGreaterThan(10);
+    for (const off of offs) expect(off).toBeLessThan(0.05);
   });
 
   it("de perto o viés fecha: ao armar o bote o lobo está de frente pro besteiro", () => {

@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { densityReport, DENSITY_STEP, namedPayoffs, namedReport, payoffReport, payoffs, reachFromRoad, signs, things, visibleReport } from "./density";
-import { FIND_RANGE_TALL, FIND_TOP, findSign, seen, type Sign } from "./world/signReach";
+import { FIND_RANGE_TALL, FIND_TOP, findSign, FOREST_DENSE, FOREST_MAX, FOREST_MAX_OLD, seen, type Sign } from "./world/signReach";
 import { finds } from "./world/finds";
 import { SIGN_MIN_TOP } from "../render/world/findSigns";
 import { MARCO_NOTES } from "./rpg/lore";
 import { minors } from "./world/minor";
 import { WAYMARKS } from "./world/sites";
-import { waterLevel } from "./world/field";
+import { field, sample, waterLevel } from "./world/field";
+import { PLACES } from "./world/layout";
 
 describe("mapa médio porém ultra denso", () => {
   const r = densityReport();
@@ -36,6 +37,22 @@ describe("mapa médio porém ultra denso", () => {
     for (const m of WAYMARKS) {
       expect(waterLevel(m.x, m.z), `${m.kind} ${m.x},${m.z}`).toBeNull();
       expect(all.some((t) => t.type === "obra" && Math.hypot(t.x - m.x, t.z - m.z) < 0.01)).toBe(true);
+    }
+  });
+
+  it("os marcos postos depois (12 em diante) estão em chão pisável e seco, fora de mata densa, e a 25 m ou mais de outro marco ou lugar", () => {
+    const reach = reachFromRoad();
+    for (const [i, m] of WAYMARKS.entries()) {
+      if (i < 12) continue;
+      const at = `marco ${i} ${m.x},${m.z}`;
+      // o próprio marco é colisor: basta haver chão alcançável a 4 m dele
+      let ok = false;
+      for (let dx = -4; dx <= 4 && !ok; dx += 1) for (let dz = -4; dz <= 4 && !ok; dz += 1) ok = Math.hypot(dx, dz) <= 4 && reach(m.x + dx, m.z + dz);
+      expect(ok, `${at}: alcançável`).toBe(true);
+      expect(waterLevel(m.x, m.z), `${at}: seco`).toBeNull();
+      expect(sample(field().forest, m.x, m.z), `${at}: fora de mata densa`).toBeLessThanOrEqual(FOREST_DENSE);
+      for (const [j, o] of WAYMARKS.entries()) if (j !== i) expect(Math.hypot(o.x - m.x, o.z - m.z), `${at} e marco ${j}`).toBeGreaterThanOrEqual(25);
+      for (const p of PLACES) expect(Math.hypot(p.x - m.x, p.z - m.z), `${at} e lugar ${p.id}`).toBeGreaterThanOrEqual(25);
     }
   });
 
@@ -89,8 +106,8 @@ describe("mapa denso do que tem nome e história", () => {
     const list = namedPayoffs();
     expect(list.some((t) => t.type === "bicho" || t.type === "gente")).toBe(false);
     expect(n.byType.bicho + n.byType.gente).toBe(0);
-    expect(n.byType.miudo).toBe(minors().length); // todos os 77 têm texto próprio
-    expect(n.count).toBe(11 + 21 + 3 + 12 + 77);
+    expect(n.byType.miudo).toBe(minors().length); // todos têm texto próprio
+    expect(n.count).toBe(11 + 21 + 3 + WAYMARKS.length + 98);
   });
 
   // sem bicho nem gente a medida é mais dura que a de "paga": trava o número real de agora, com pequena folga
@@ -110,20 +127,43 @@ describe("mapa denso do que tem nome e história", () => {
 describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", () => {
   const v = visibleReport();
 
-  it("um sinal por coisa que paga", () => {
-    expect(v.count).toBe(payoffs().length);
-    expect(signs()).toHaveLength(v.count);
+  it("só sinal FIXO conta: um por coisa que paga, menos bicho e gente, que andam", () => {
+    const fixos = payoffs().filter((t) => t.type !== "bicho" && t.type !== "gente");
+    expect(v.count).toBe(fixos.length);
+    expect(signs()).toHaveLength(fixos.length);
+    expect(signs().some((x) => x.type === "bicho" || x.type === "gente")).toBe(false);
+    expect(signs(true)).toHaveLength(payoffs().length);
   });
 
-  // número real de agora, com pequena folga: mediana 21 m, p90 36 m, 4,6% do chão sem nada à vista (mata fechada e o pé da serra)
-  it("de metade do chão pisável se vê algo a menos de 23 m, de nove décimos a menos de 40 m", () => {
-    expect(v.median).toBeLessThanOrEqual(23);
-    expect(v.p90).toBeLessThanOrEqual(40);
+  // número real de agora (mata de 12 m, só sinal fixo, 98 miúdos e 18 marcos, miúdo legível a 12 m — `MINOR_READ`):
+  // mediana 39 m, 23,1% do chão sem nada à vista (4,3% em aberto e 18,7% dentro de mata densa), e por isso o p90 é
+  // "nada". Com os miúdos a 24–32 m (o que se queria, não o que os prints mostram) dava 22 m e 15,5%: era a medida inflada.
+  it("de metade do chão pisável se vê algo a menos de 41 m", () => {
+    expect(v.median).toBeLessThanOrEqual(41);
+    // e a trava não é frouxa: miúdo não chama de longe, a mediana não é a de antes
+    expect(v.median).toBeGreaterThan(24);
   });
 
-  it("onde se vê algo, nunca é mais longe que 155 m, e no máximo 6% do chão pisável não vê nada", () => {
-    expect(v.max).toBeLessThanOrEqual(155);
-    expect(v.nothing).toBeLessThanOrEqual(0.06);
+  it("onde se vê algo, nunca é mais longe que 160 m", () => {
+    expect(v.max).toBeLessThanOrEqual(160);
+  });
+
+  it("sem nada à vista: no máximo 24% do chão pisável, 4,6% em aberto (o resto é dentro de mata densa)", () => {
+    expect(v.nothing).toBeLessThanOrEqual(0.24);
+    expect(v.nothingOpen).toBeLessThanOrEqual(0.046);
+    expect(v.nothingForest).toBeLessThanOrEqual(0.195);
+    expect(v.nothingOpen + v.nothingForest).toBeCloseTo(v.nothing, 10);
+  });
+
+  it("de onde não se vê nada se anda pouco até ver algo: mediana 10 m, p90 20 m, no máximo 30 m", () => {
+    expect(v.walkToSee.median).toBeLessThanOrEqual(11);
+    expect(v.walkToSee.p90).toBeLessThanOrEqual(22);
+    expect(v.walkToSee.max).toBeLessThanOrEqual(30);
+  });
+
+  it("a mata densa no caminho pesa: com 12 m se vê menos que com os 25 m de antes", () => {
+    expect(FOREST_MAX).toBe(12);
+    expect(visibleReport(75, signs(), FOREST_MAX_OLD).nothing).toBeLessThan(v.nothing);
   });
 
   it("ver é um modelo com regra: fora do alcance não se vê, em cima se vê, e topo mais alto nunca esconde", () => {

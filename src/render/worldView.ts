@@ -14,7 +14,7 @@ import { place } from "../lib/world/layout";
 import { MINOR_PIECE, minors } from "../lib/world/minor";
 import { WAYMARKS } from "../lib/world/sites";
 import { world } from "../lib/world/world";
-import { ActorModel, REST, wolfDrawScale, type Pose } from "./actorModels";
+import { ActorModel, REST, WOLF_HEAD_TURN, wolfDrawScale, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
 import { DuelLayer } from "./duelLayer";
 import { FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
@@ -474,7 +474,9 @@ export class WorldView {
       b.pose.look += (gaze - b.pose.look) * 0.3;
       // de longe os olhos do lobo encaram quem olha, pra onde quer que o corpo aponte
       if (a.kind === "lobo") {
-        const toP = yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw - b.pose.flank - b.pose.look;
+        // o rumo real da cabeça: corpo girado pelo flanco, e o pescoço vira o que falta até o teto dele
+        const head = Math.max(-WOLF_HEAD_TURN, Math.min(WOLF_HEAD_TURN, b.pose.look - b.pose.flank));
+        const toP = yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw - b.pose.flank - head;
         const k = Math.min(1, Math.max(0, (d - EYE_FACE.near) / (EYE_FACE.far - EYE_FACE.near)));
         b.pose.eyeTurn = Math.atan2(Math.sin(toP), Math.cos(toP)) * k;
       }

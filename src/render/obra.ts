@@ -86,13 +86,17 @@ export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
  * pontilhado preso ao chão, irregular, e não uma grade certinha na frente da tela. Some entre `near` e `far`
  * metros; a parede do vale ao longe é massa de tinta, e mais longe ainda leva hachura.
  */
-export const GROUND_SHADE = { tone: 0.12, fill: 0.25, near: 10, far: 24 } as const;
+export const GROUND_SHADE = { tone: 0.12, fill: 0.25, near: 14, far: 32 } as const;
 /** Acima deste `day` a besta sai do passe de cor (só contorno, o mundo por dentro); abaixo, volta a ser desenhada com luz. */
 /** Fração de amostras de acento a partir da qual a célula sai como bloco cheio de acento (abaixo, só a marca é tingida). */
 export const ACCENT_SOLID = 0.5;
+/** O aro em acento (golpe armado) grava este valor no PREP: tinge a marca, mas nunca chega a `ACCENT_SOLID`. */
+export const RING_ACCENT = 0.45;
+/** Bloco cheio só em fonte compacta: no máximo este tanto de células de acento numa janela de 7 × 5 (um par de olhos dá ~6). */
+export const ACCENT_COMPACT = 8;
 export const HELD_OUT_DAY = 0.5;
 /** Largura máxima (linhas de texto) da faixa de dano na borda da tela, no golpe mais forte; some afinando até 1. */
-export const HURT_BAND = 3;
+export const HURT_BAND = 2;
 
 /**
  * Teatro de sombras: de dia, gente e bicho além de `far` metros são silhueta de tinta lisa com aro de papel;
@@ -548,7 +552,8 @@ void main() {
       ringed = true;
       v = 1.0;
       line = 0.0;
-      accent = ring > 1.5 ? 1.0 : 0.0;
+      // o aro do golpe armado é traço em acento, não brasa: vale menos que ACCENT_SOLID mesmo com a célula cheia
+      accent = ring > 1.5 ? ${RING_ACCENT.toFixed(2)} : 0.0;
     }
   }
   // alfa: zona de distância + marca (ver PREP_A). Chão hachurado nunca conta como "de perto": curva de nível é
@@ -716,12 +721,25 @@ void main() {
   float ey = hurtDir.y > 0.0 ? grid.y - 1.0 - cell.y : cell.y;
   float anyEdge = min(min(cell.x, grid.x - 1.0 - cell.x) * 0.5, min(cell.y, grid.y - 1.0 - cell.y));
   float bandW = floor(1.0 + hurt * ${HURT_BAND - 1}.5);
-  bool band = hurt > 0.02 && (sided ? (abs(hurtDir.x) > 0.38 && ex < bandW) || (abs(hurtDir.y) > 0.38 && ey < bandW) : anyEdge < bandW);
+  // uma borda só: a do eixo dominante do golpe (na diagonal acendiam duas, e a segunda não era "de onde veio")
+  bool band = hurt > 0.02 && (sided ? (abs(hurtDir.x) >= abs(hurtDir.y) ? ex < bandW : ey < bandW) : anyEdge < bandW);
   // duas cores e mais nada: tinta com marca de papel, ou (célula clara) papel com marca de tinta
   vec3 col = cs.a > 0.5 ? mix(fg, ink, m) : mix(ink, fg, m);
   // brasa é bloco: célula com metade ou mais de acento sai cheia (o risco em acento sobre tinta, fino e escuro,
   // não se via a 30 m: o olho do lobo de longe era um "|" vermelho); abaixo disso, a marca em acento
-  if (cs.g >= ${ACCENT_SOLID.toFixed(2)}) col = accentColor;
+  // Só a fonte compacta (olho, brasa, chama pequena): mancha grande de acento em bloco era placa (caveira virava
+  // disco, tocha virava ladrilho); ali segue a marca em acento sobre tinta
+  if (cs.g >= ${ACCENT_SOLID.toFixed(2)}) {
+    ivec2 ci = ivec2(cell);
+    ivec2 last = textureSize(tCells, 0) - 1;
+    int lit = 0;
+    for (int dy = -2; dy <= 2; dy++) {
+      for (int dx = -3; dx <= 3; dx++) {
+        if (texelFetch(tCells, clamp(ci + ivec2(dx, dy), ivec2(0), last), 0).g >= ${ACCENT_SOLID.toFixed(2)}) lit++;
+      }
+    }
+    if (lit <= ${ACCENT_COMPACT}) col = accentColor;
+  }
   if (band) col = accentColor;
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);
 }`;

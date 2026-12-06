@@ -27,16 +27,24 @@ export const MINOR_PIECE: Readonly<Record<MinorKind, { piece: StructureKind; w: 
 };
 
 /**
+ * Até onde (m) o sinal de um miúdo se lê num quadro parado. Medido em print a 12, 16, 20 e 25 m: a 25 m o pano tem
+ * 3 colunas de largura e é mais uma mancha entre os arbustos; a 12 m já se distingue. Os 24–32 m que estavam aqui
+ * eram o que se queria, não o que se via, e inflavam a medida "o que se vê de onde estou".
+ */
+export const MINOR_READ = 12;
+
+/**
  * O sinal que cada tipo levanta acima do mato, pra se achar de vista e não de tropeço: `top` é a altura (m acima
- * do chão) e `range` de quão longe ele se lê (m). O desenho mora em `render/world/findSigns.ts`; a medida "o que
- * se vê de onde estou" (`density.ts`) usa os mesmos números.
+ * do chão) e `range` de quão longe ele se lê (m, `MINOR_READ`). O desenho mora em `render/world/findSigns.ts`; a
+ * medida "o que se vê de onde estou" (`density.ts`) usa os mesmos números. Miúdo é achado de perto: quem chama de
+ * longe são lugar, achado e marco.
  */
 export const MINOR_SIGN: Readonly<Record<MinorKind, { top: number; range: number }>> = {
-  aljava: { top: 3.4, range: 32 }, // vara com flâmula
-  alforje: { top: 3, range: 30 }, // forquilha com o saco pendurado
-  erva: { top: 2.1, range: 24 }, // hastes claras
-  pedra: { top: 2.6, range: 30 }, // a pedra com um pano amarrado
-  toca: { top: 2.8, range: 30 }, // estaca em T com ossos
+  aljava: { top: 3.4, range: MINOR_READ }, // vara com flâmula
+  alforje: { top: 3, range: MINOR_READ }, // forquilha com o saco pendurado
+  erva: { top: 2.1, range: MINOR_READ }, // leque de lâminas escuras e claras
+  pedra: { top: 2.6, range: MINOR_READ }, // a pedra com um pano amarrado
+  toca: { top: 2.8, range: MINOR_READ }, // estaca em T com ossos
 };
 
 /** O que o aviso do HUD chama cada tipo. */
@@ -126,6 +134,29 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["toca", -60, 200],
   ["toca", -60.8, 265.1],
   ["aljava", 190, -230],
+  // acrescentados depois (ids 77 a 91) por `tools/miudos.ts --mais 15`, mirando a medida "o que se vê" (sem aljava: o teto de virotes, ver `economy.test.ts`)
+  ["pedra", 92, 200],
+  ["toca", 132, 116],
+  ["pedra", -184, 16],
+  ["alforje", -44, -128],
+  ["toca", -8, 176],
+  ["pedra", -16, 100],
+  ["erva", -200, -48],
+  ["pedra", 220, 84],
+  ["toca", 100, 264],
+  ["toca", -268, -140],
+  ["toca", 180, -140],
+  ["pedra", 240, 4],
+  ["toca", -76, -236],
+  ["pedra", -56, -68],
+  ["alforje", 4, 256],
+  // ids 92 a 97: mais seis, sem aljava, nos pontos em aberto que o mato e o relevo escondiam (a medida `nothingOpen`)
+  ["toca", -186, -110],
+  ["pedra", -126, -152],
+  ["alforje", -272, -160],
+  ["pedra", -260, -232],
+  ["alforje", -260, 118],
+  ["toca", -92, 178],
 ];
 
 let cache: Minor[] | null = null;

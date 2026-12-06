@@ -12,8 +12,13 @@ export type Sign = { x: number; z: number; /** topo, m acima do chão do pé do 
 export const EYE = 1.7;
 /** Passo (m) da amostra do relevo ao longo do raio. */
 export const RAY_STEP = 2;
-/** Quanto de mata densa (m) o raio atravessa antes de o sinal se perder. Um modelo, não árvore por árvore. */
-export const FOREST_MAX = 25;
+/**
+ * Quanto de mata densa (m) o raio atravessa antes de o sinal se perder: 12 m, do print da mata fechada a 11 h, onde a
+ * 25 m já não se via nada. Um modelo, não árvore por árvore.
+ */
+export const FOREST_MAX = 12;
+/** O valor otimista de antes (25 m), só pra comparar na impressão de `tools/densidade.ts`. */
+export const FOREST_MAX_OLD = 25;
 /** Mata "densa" é onde a máscara de floresta passa disto. */
 export const FOREST_DENSE = 0.5;
 
@@ -58,10 +63,10 @@ const groundY = (x: number, z: number): number => sample(field().height, x, z);
 
 /**
  * De (x, z) a olho (`EYE` acima do chão) se vê o topo do sinal? (i) dentro do alcance; (ii) o raio do olho ao topo
- * não bate no relevo (amostra a cada `RAY_STEP`); (iii) atravessa no máximo `FOREST_MAX` de mata densa.
+ * não bate no relevo (amostra a cada `RAY_STEP`); (iii) atravessa no máximo `forestMax` (`FOREST_MAX`) de mata densa.
  * Devolve a distância horizontal se vê, ou null.
  */
-export function seen(x: number, z: number, s: Sign): number | null {
+export function seen(x: number, z: number, s: Sign, forestMax = FOREST_MAX): number | null {
   const d = Math.hypot(s.x - x, s.z - z);
   if (d > s.range) return null;
   const y0 = groundY(x, z) + EYE;
@@ -76,7 +81,7 @@ export function seen(x: number, z: number, s: Sign): number | null {
     if (groundY(px, pz) > y0 + (y1 - y0) * t) return null;
     if (sample(f, px, pz) > FOREST_DENSE) {
       inForest += d / n;
-      if (inForest > FOREST_MAX) return null;
+      if (inForest > forestMax) return null;
     }
   }
   return d;

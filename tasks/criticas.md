@@ -616,3 +616,57 @@ Galeria de 41 prints do commit `a9f3279`. Notas: Ragnar 8 · Lúcia 7 · Dário 
 | Lúcia | Acento em risquinho | **feito**: célula com metade ou mais de acento é bloco cheio (`ACCENT_SOLID`): olho de lobo, tocha, brasa. |
 
 Depois da leva: 1041 testes em 31 arquivos, `tsc` e build limpos.
+
+## Rodada 9 — conferência das correções da rodada 8
+Galeria de 41 prints do commit `b983335` (cópia congelada), os mesmos cinco críticos, item por item da tabela acima.
+
+**Notas (Ragnar · Lúcia · Dário · Kenji · Marina):** rodada 7: 7 · 6 · 7,5 · 7 · 7 → rodada 8: 8 · 7 · 8 · 7 · 7 →
+**rodada 9: 8 · 7 · 8 · 7 · 8**.
+
+### Ragnar (mundo aberto) — 8
+- Lobo: **resolvido**. Cadeias: **resolvido**.
+- "Ultra denso": **ainda não, por pouco**. O sinal fica de pé depois que o miúdo é pego (pista que mente); erva, pedra
+  e aljava precisam de forma mais cheia; a medida do que se vê está inflada (conta bicho e gente, que andam, e é
+  otimista com a mata).
+
+### Lúcia (direção de arte) — 7
+- Os quadros de dia em campo aberto "chegaram lá".
+- Noite e cripta **pioraram** com o acento em bloco cheio: coisa grande virou placa de neon.
+- Lobo longe contra a orla: em parte. Cume (15) e a esquerda do 31 seguem malhados.
+- Sugestões: aro de papel pra figura sobre tinta além de 20 m; tom por área mais forte além de 60 m.
+
+### Dário (sistemas) — 8
+- Curva do dragão: consertada.
+- Lobo de longe é de graça: a caixa de acerto segue o desenho (×2) e a matilha não reage a 30 m.
+- O aviso do dragão é "decorativo": falta teste de ablação; a janela de sementes foi escolhida a dedo.
+
+### Kenji (engenharia gráfica) — 7
+- `eyeTurn` subtrai o flanco duas vezes. Faixa pálida entre 20 e 35 m (pontos acabam antes de a hachura entrar).
+- Céu atrás da besta: segue. MRT e medida em GPU de verdade: adiado pela sétima rodada.
+
+### Marina (joga pouco) — 8
+- "Pela primeira vez em nove rodadas eu vi um lobo sem ninguém me dizer."
+- A mata de dia parece noite (23, 39). Os sinais do 36, 38 e 39 não chamam. O print 05 não tem inimigo.
+- Bússola amontoada e faixa do céu no crepúsculo: iguais.
+
+### O que foi feito com a rodada 9
+| Quem | Ponto | O que foi feito |
+|---|---|---|
+| Marina | A mata de dia parece noite (23, 39) | **causa achada medindo**: não era o albedo do chão (subi-lo não mudou o print), era o mapa de sombra: copa sobre copa cobria o chão inteiro. Agora árvore dentro de mata densa não projeta sombra (`castsShadow`, 4.083 das 5.558 árvores) e o chão de mata é papel como o campo. A mata às 11 h lê como dia; a matilha do miolo da mata (90, 250) aparece em silhueta com os olhos acesos. Às 16h30 o chão do vale inteiro já é tinta (sol baixo): isso é do relógio, não da mata. |
+| Ragnar | Sinal de pé em lugar vazio | **feito**: o trecho de cada miúdo some das duas malhas quando ele é pego (`hideTaken`, com teste). |
+| Ragnar | Erva, pedra e aljava com forma mais cheia | **feito**: pano em cruz (largura de qualquer lado), listrado; erva em leque de seis lâminas escuras e claras (a clara sumia no capim ao sol). |
+| Ragnar, Marina | Sinais que não chamam (36, 38, 39) | **feito de perto, e medido de longe: não chamam**. Projetei o sinal na tela a 12, 16, 20 e 25 m: a 25 m o pano tem 3 colunas e é uma mancha entre arbustos, claro ou escuro. Não inflei o sinal (98 estandartes viram feira): gravei o alcance verdadeiro, 12 m (`MINOR_READ`). O brilho agora é metade papel, metade tinta e troca as metades (`SPARK_BLINK`): lê sobre chão claro e sobre sombra. |
+| Ragnar | Medida do que se vê inflada | **refeita três vezes, cada vez mais dura**: (1) só sinal fixo, mata de 12 m: 17,8% sem nada à vista; (2) seis marcos e seis miúdos novos nos pontos em aberto: 15,5% (0,44% em aberto); (3) miúdo legível só a 12 m: **mediana 39 m, 23,1% sem nada à vista (4,3% em aberto, 18,7% em mata densa)**. De qualquer ponto sem nada anda-se no máximo 28 m até ver algo. É o número travado. O que existe continua a 20 m na mediana; o que se VÊ de longe são lugares, achados e marcos. |
+| Lúcia, Marina | Acento em bloco virou neon (noite, cripta) | **feito**: bloco cheio só em fonte compacta (`ACCENT_COMPACT`, janela de 7 × 5); o aro do golpe armado vale menos que o bloco (`RING_ACCENT`); moldura de dano de 1 a 2 linhas, numa borda só. |
+| Kenji | `eyeTurn` com o flanco em dobro | **feito** (desconta flanco e giro da cabeça uma vez). |
+| Kenji | Faixa pálida entre 20 e 35 m | **feito**: `GROUND_SHADE` 14–32 m, cruzando com a entrada da hachura (teste). |
+| Dário | Lobo de longe é de graça | **feito**: caixa de acerto limitada a 1,2× (`WOLF_HIT_MAX`; a 24 m é 60% do desenho); a matilha do mesmo lar acorda junta a até 40 m, também com virote que passa perto; o crítico usa os 22% de cima da caixa. Parado a 30 m de quatro lobos: cai 1 antes do contato em 21 de 24 sementes, 2 nas outras 3 ("no máximo 1" em todas **não deu**). |
+| Dário | Aviso decorativo | **ablação feita**: esquiva perfeita vence 11/16 na rodada 9, com 60% de erro vence 4/16. **Lacuna que fica**: com 64 sementes fixas, mediano e lento quase empatam (136 × 132 de 192); o teste está como `it.fails`, pra ficar vermelho no dia em que o aviso pesar. O bot esquiva por proximidade, não pelo aviso. |
+| Marina, Lúcia | Print 05 sem inimigo | **feito**: mudar as matilhas de lugar deslocou o sorteio e os bandidos; nova vista do forte com três inimigos na frente do portão. |
+| Conteúdo | Virotes | os 6 miúdos novos não são aljava e 4 aljavas viraram pedra e toca: a conta volta a 21 aljavas, 42 virotes (≤ 1,1 × uma aljava cheia). Os 6 marcos novos dão nota e XP; o frasco continua nos 12 primeiros. |
+| Lúcia | Cume malhado (15), esquerda do 31; aro pra figura sobre tinta além de 20 m | **não feito**. |
+| (custo) | Separar árvore com e sem sombra | grupos de árvore no mundo: ~727 → 1.071 (cor e geometria), e o passe de sombra perde 532 deles e 73% das árvores. Sem medida em GPU: é contagem, não quadros por segundo. |
+| Kenji | Céu atrás da besta; MRT; medida em GPU | **não feito / adiado** (sem GPU nesta máquina). |
+| Marina | Bússola amontoada; faixa do céu no crepúsculo | **não feito**. |
+
+Depois da leva: 1056 testes em 31 arquivos (um deles `it.fails`, a lacuna do aviso), `tsc` e build limpos.

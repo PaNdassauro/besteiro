@@ -8,7 +8,7 @@ import { ALFORJE_NOTES, ALJAVA_NOTES, ESCONDERIJO_NOTES, FIM_NOTES } from "./min
 export type Note = { title: string; text: string };
 
 /**
- * Inscrições dos 12 marcos de beira de vale (`WAYMARKS`, id = índice): `marco.<i>`. Ler dá a nota e um pouco de XP.
+ * Inscrições dos marcos de beira de vale (`WAYMARKS`, id = índice): `marco.<i>`. Ler dá a nota e um pouco de XP.
  */
 export const MARCO_NOTES: readonly Note[] = [
   { title: "Menir da beira oeste", text: "Riscado no menir, em três mãos: “Aqui a neve chegou primeiro.” “Aqui chegou o lobo.” “Aqui ninguém mais chegou.”" },
@@ -23,6 +23,12 @@ export const MARCO_NOTES: readonly Note[] = [
   { title: "Muro da guarda da cinza", text: "Gravado no alto do muro: “Quando a luz do cume apagar, descem as brasas. Quando as brasas descerem, desce o dragão.”" },
   { title: "Lápide da pastora", text: "Na pedra: “Aqui jaz quem foi atrás da ovelha que faltava ao pastor da nascente. Achou. Não voltou.”" },
   { title: "Pé da estátua do capitão", text: "Na base, em letra miúda: “Quem esculpiu este homem nunca o viu. Quem o viu não voltou pra esculpir.”" },
+  { title: "Pano do moledro da encruzilhada", text: "No pano do moledro, em letra firme: “Daqui ao rio são cem passos e uma dúvida. Quem não duvida, molha o pé.”" },
+  { title: "Menir do desfiladeiro", text: "Cravado na rocha do menir: “Última vista do vale. Quem sobe daqui perde a conta dos dias e ganha a conta da respiração.”" },
+  { title: "Lápide do tropeiro sem carga", text: "Na lápide, lisa de tantas mãos: “Carregou o que lhe deram e largou o que lhe pediram. Descansa sem peso.”" },
+  { title: "Estátua da balança", text: "Na base, riscado a prego: “Ela segurava a balança. Alguém levou o prato; ficou o peso, que não pesa nada.”" },
+  { title: "Muro do celeiro caído", text: "No pedaço de muro que sobrou: “Aqui havia um celeiro. A colheita foi pro Forte e o Forte não mandou recibo.”" },
+  { title: "Varal do atalho da serra", text: "Num couro do varal, entre as peles: “Atalho da serra: três horas a menos e um tornozelo a mais. Combine com o seu.”" },
 ];
 
 /** Riscos das pedras riscadas (miúdos de tipo `pedra`): `pedra.<n>`, n = ordem entre as pedras de `minors()`. */
@@ -43,6 +49,12 @@ export const PEDRA_NOTES: readonly Note[] = [
   { title: "Três pegadas", text: "Duas pegadas gravadas lado a lado e uma terceira, menor, atrás. Ninguém sabe se é aviso ou despedida." },
   { title: "Bilhete pra quem lê", text: "“Se está lendo isto, você está perdido ou também é curioso. De todo jeito, bem-vindo.”" },
   { title: "Primeira neve", text: "“Aqui a primeira neve cai doze dias antes que no Vau.” Embaixo, outra letra: “E a última derrete doze depois.”" },
+  { title: "Contagem de passos", text: "Cada risco é um passo até a água mais perto, com o número ao lado: “duzentos e doze.” Alguém contou, voltou pra riscar de novo e não confiou na própria conta." },
+  { title: "Pedra do vau seco", text: "Uma linha de riscos de alturas diferentes, cada um com uma data. O mais alto é de uma cheia que ninguém mais lembra; o mais baixo, de ontem, e foi riscado com pressa." },
+  { title: "Sombra de meio-dia", text: "Um X fundo na rocha e, ao redor, círculos que se apagam: onde a sombra do menir cai ao meio-dia no solstício. Quem riscou esperou doze anos pra acertar." },
+  { title: "Pedra do cansaço", text: "Riscos curtos em fileira e, no fim, o desenho de uma bota: a conta de quanto custou chegar até aqui. O último risco foi apagado com a palma da mão." },
+  { title: "Pedra do sopro", text: "Um círculo com um ponto no meio e a palavra “vento”, riscada três vezes por mãos diferentes. Nenhuma concorda sobre a direção." },
+  { title: "Recibo de pedra", text: "“Recebi de um viajante uma moeda, um aviso e esta pedra pra guardar. Devolvo tudo menos a pedra, que ninguém quis.”" },
 ];
 
 export const NOTES: Readonly<Record<string, Note>> = {
