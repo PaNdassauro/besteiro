@@ -64,10 +64,10 @@ export const T = {
   // não trava na 5): o mediano cai de 16 a 7 vitórias de 16, sem subir. A vida do dragão cresce pouco por rodada: a
   // luta encurta conforme o besteiro se equipa (e a Pedra de Brasa soma +8 de dano no duelo).
   roundHp: 0.1,
-  roundDamage: 0.26,
-  roundHaste: 0.35,
-  maxHaste: 3.8, // pressa = menos tempo entre um ataque e outro (chega no teto na rodada 9)
+  roundDamage: 0.23, // era 0,26 antes de o rasante passar a acertar (`tools/calibra-dragao.ts`)
+  roundHaste: 0.25, // era 0,35: com o rasante que acerta, a pressa cobra mais do mesmo bot
+  maxHaste: 3.8, // pressa = menos tempo entre um ataque e outro (teto folgado: a rodada 9 chega a 3,0)
   maxFireHaste: 1.8, // o sopro acelera só até aqui (a pressa maior vira intervalo menor entre ataques)
-  roundTell: 0.05, // o aviso (sopro e rasante) encurta 5% por rodada...
-  minTell: 0.75, // ...até 75% do original (do Negro, 0,9 × isso), ainda legível
+  roundTell: 0.03, // o aviso (sopro e rasante) encurta 3% por rodada (era 5%)...
+  minTell: 0.75, // ...até 75% do original (do Negro, 0,9 × isso), ainda legível (a rodada 9 fica em 76%)
 } as const;

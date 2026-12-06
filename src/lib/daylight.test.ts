@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMBIENT_LIGHT, dayK, flatLight, GROUND_LIFT, groundLift, LIGHT_MIN_Y, lightDir, sunDir } from "./daylight";
+import { AMBIENT_LIGHT, dayK, flatLight, GROUND_LIFT, groundLift, LIGHT_MIN_Y, lightDir, SHADOW_SUN, shadowK, sunDir } from "./daylight";
 
 describe("luz do dia", () => {
   it("o sol nasce às 6, está alto ao meio-dia e se põe às 18", () => {
@@ -79,5 +79,26 @@ describe("compensação do chão com o sol baixo (groundLift)", () => {
       last = k;
     }
     expect(last).toBe(1);
+  });
+
+  it("sombra projetada só com o disco do sol acima do horizonte: no crepúsculo o céu ilumina, sem sombra de sol posto", () => {
+    expect(shadowK(12)).toBe(1);
+    expect(shadowK(0)).toBe(0);
+    // acha uma hora da tarde com o sol já posto e o dia ainda aceso: é aí que a sombra ficava
+    let found = 0;
+    let last = 1;
+    for (let h = 12; h <= 24; h += 0.05) {
+      const k = shadowK(h);
+      expect(k).toBeLessThanOrEqual(last + 1e-9); // de tarde só desce
+      last = k;
+      if (sunDir(h).y < 0 && dayK(h) > 0.02) {
+        expect(k).toBe(0);
+        found++;
+      }
+    }
+    expect(found).toBeGreaterThan(0);
+    // e com o sol ainda claramente no céu a sombra é inteira
+    for (let h = 9; h <= 15; h += 0.5) expect(shadowK(h)).toBe(1);
+    expect(SHADOW_SUN.to).toBeLessThan(LIGHT_MIN_Y);
   });
 });

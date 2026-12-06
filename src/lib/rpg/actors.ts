@@ -101,7 +101,7 @@ export const WOLF_HIT_MAX = 1.2;
 export const wolfHitScale = (dist: number): number => Math.min(WOLF_HIT_MAX, wolfDrawScale(dist));
 
 /**
- * As duas esferas de acerto de um lobo com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro (ombro primeiro).
+ * As três esferas de acerto de um lobo (ombro, anca e meio do corpo) com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro (ombro primeiro).
  * Os CENTROS seguem o desenho (`wolfDrawScale`: quem mira o meio da cabeça ou da anca que vê acerta); só o RAIO para em
  * `WOLF_HIT_MAX` (de longe o desenho engorda mais que o que se acerta).
  */
@@ -111,9 +111,11 @@ export function wolfSpheres(feet: V3, yaw: number, dist: number): { c: V3; r: nu
   const fx = -Math.sin(yaw) * WOLF_BODY.span * k;
   const fz = -Math.cos(yaw) * WOLF_BODY.span * k;
   const y = feet.y + WOLF_BODY.y * k;
+  // a terceira, no meio: de longe os centros se afastam (×2 a 24 m) e o raio não, e sem ela abre um vão entre ombro e anca
   return [
     { c: v3(feet.x + fx, y, feet.z + fz), r },
     { c: v3(feet.x - fx, y, feet.z - fz), r },
+    { c: v3(feet.x, y, feet.z), r },
   ];
 }
 

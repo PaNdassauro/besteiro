@@ -52,7 +52,11 @@ export const DEPTH_BY_INSTANCE = (() => {
   m.customProgramCacheKey = () => "prop:depthByInstance";
   return m;
 })();
-/** Mesma geometria (índice e atributos são os MESMOS objetos, nada é copiado), mais o atributo por instância. */
+/**
+ * Mesma geometria (índice e atributos são os MESMOS objetos, nada é copiado), mais o atributo por instância.
+ * **Nunca dê `dispose()` nesta nem na base enquanto a outra estiver em uso**: o three solta os buffers atributo por
+ * atributo, e os dois lados apontam pros mesmos. Hoje ninguém descarta (as geometrias vivem o jogo inteiro).
+ */
 function withCasts(base: THREE.BufferGeometry, casts: THREE.InstancedBufferAttribute): THREE.BufferGeometry {
   const g = new THREE.BufferGeometry();
   g.setIndex(base.index);

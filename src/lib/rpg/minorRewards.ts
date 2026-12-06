@@ -208,11 +208,27 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
 }
 
 /**
- * Quantos marcos lidos valem o frasco máximo: QUAISQUER 12 dos que existem (o aviso diz "12 de N bastam", com o N do mundo). O frasco sobe uma vez,
- * no marco que completa 12; os de depois dão só nota e XP, então o prêmio não infla (o total de frascos do jogo é o
- * mesmo de quando eram os 12 primeiros) e um save que já leu 12 não ganha de novo.
+ * Quantos marcos lidos valem o frasco máximo: QUAISQUER 12 dos que existem (o aviso diz "12 de N bastam", com o N do mundo). O frasco sobe uma vez
+ * (marca `MARCOS_FLAG` em `story.flags`); os marcos de depois dão só nota e XP, então o prêmio não infla.
  */
 export const MARCOS_CORE = 12;
+
+/** Marca em `story.flags` de que o frasco dos marcos já foi dado (nunca se dá duas vezes, mesmo com 13 ou 18 marcos lidos). */
+export const MARCOS_FLAG = "marcos.frasco";
+
+/** Dá o frasco máximo dos marcos, uma vez só: sobe a bolsa, enche o novo e marca. Devolve se deu. */
+function giveMarcosFlask(story: Story, stats: Stats, ev: StoryEvent[]): boolean {
+  if (story.flags[MARCOS_FLAG]) return false;
+  story.flags[MARCOS_FLAG] = true;
+  stats.maxFlasks += MARCOS_FLASKS;
+  story.maxFlasks = stats.maxFlasks;
+  grantItem(story, ev, "pocao", MARCOS_FLASKS);
+  return true;
+}
+
+/** Antes do `>=` o prêmio era dos 12 PRIMEIROS marcos (índices 0 a 11): `read` (sem o `skip`) já os tinha todos? */
+const hadOldPrize = (read: readonly number[], skip: number): boolean =>
+  Array.from({ length: MARCOS_CORE }, (_, i) => i).every((i) => i !== skip && read.includes(i));
 
 /**
  * Ler a inscrição de um marco: a nota de lore (`marco.<i>`) e XP. `read` já inclui este marco; ao completar
@@ -225,12 +241,11 @@ export function marcoReward(story: Story, stats: Stats, index: number, read: rea
   gainXp(story, ev, MARCO_XP);
   const hint = read.length < MARCOS_CORE ? ` (${MARCOS_CORE} de ${total} bastam pro frasco)` : "";
   ev.push(toast(`marco ${read.length} de ${total}${hint}: ${NOTES_TITLE(id)}.`));
-  const coreDone = read.length === MARCOS_CORE;
-  if (coreDone) {
-    stats.maxFlasks += MARCOS_FLASKS;
-    story.maxFlasks = stats.maxFlasks;
-    grantItem(story, ev, "pocao", MARCOS_FLASKS);
-    ev.push(toast(`${MARCOS_CORE} marcos lidos: +${MARCOS_FLASKS} frasco máximo.`));
+  if (read.length >= MARCOS_CORE && !story.flags[MARCOS_FLAG]) {
+    // migração: save de antes da marca com mais de 12 lidos. Se já tinha os 12 primeiros (a regra antiga) o frasco veio
+    // naquele dia e só falta a marca; senão nunca recebeu e recebe agora, na primeira leitura seguinte
+    if (read.length > MARCOS_CORE && hadOldPrize(read, index)) story.flags[MARCOS_FLAG] = true;
+    else if (giveMarcosFlask(story, stats, ev)) ev.push(toast(`${MARCOS_CORE} marcos lidos: +${MARCOS_FLASKS} frasco máximo.`));
   }
   return ev;
 }

@@ -35,6 +35,9 @@ console.log(`  em aberto ${(v.nothingOpen * 100).toFixed(2)}% · na mata densa $
 console.log(`piores 15: ${v.holes.slice(0, 15).map((h) => `${h.x},${h.z} (${Number.isFinite(h.d) ? h.d.toFixed(0) : "nada"})`).join("  ")}`);
 const sem = visibleReport(75, signs(false, false));
 console.log(`sem trilhas, faróis nem cenário: mediana ${fmt(sem.median)} · p90 ${fmt(sem.p90)} · sem nada à vista ${(sem.nothing * 100).toFixed(1)}% (em aberto ${(sem.nothingOpen * 100).toFixed(2)}%, na mata ${(sem.nothingForest * 100).toFixed(2)}%)`);
+// a trilha é sinal rasteiro: quem não a vê no chão não tem nada. Esta linha diz quanto do vale depende só dela
+const semTrilha = visibleReport(75, signs().filter((g) => g.type !== "trilha"));
+console.log(`sem trilhas (com faróis e cenário): mediana ${fmt(semTrilha.median)} · p90 ${fmt(semTrilha.p90)} · sem nada à vista ${(semTrilha.nothing * 100).toFixed(1)}% (em aberto ${(semTrilha.nothingOpen * 100).toFixed(2)}%, na mata ${(semTrilha.nothingForest * 100).toFixed(2)}%)`);
 console.log(`cenário alto: ${SCENERY.map((c) => `${c.kind} ${c.x},${c.z}`).join(" · ")}`);
 console.log(`trilhas: ${trails().length} (${trailMeters().toFixed(0)} m) · faróis: ${WAYMARKS.filter((m) => m.beacon).map((m) => `${m.beacon} ${m.x},${m.z}`).join(" · ")}`);
 const o = visibleReport(75, signs(true), FOREST_MAX_OLD);

@@ -12,15 +12,15 @@ export type SceneryKind = "moinho" | "forca" | "cruzeiro";
 
 /**
  * Por tipo: `top` é a altura (m acima do chão) e `width` o ponto mais largo da silhueta (m). A malha respeita os dois
- * (`scenery.test.ts` mede). `foot` é o tipo de miúdo que mora ao pé: a pedra riscada no cruzeiro e na forca (nomes
+ * (`scenery.test.ts` mede). `mass` é a largura do CORPO CHEIO, a que entra na conta do alcance: pá de moinho e braço
+ * de forca são finos e não seguram 4 colunas (em print, o moinho a 97 m sumia entre pinheiros e a forca a 37 m era um
+ * emaranhado: o moinho conta a torre de 4 m, a forca o poste com a gaiola, o cruzeiro os braços de 3 × 0,6 m). `foot` é o tipo de miúdo que mora ao pé: a pedra riscada no cruzeiro e na forca (nomes
  * raspados no poste), a toca nos escombros do moinho.
  */
-export const SCENERY_KIND: Readonly<Record<SceneryKind, { top: number; width: number; label: string; foot: "pedra" | "toca" }>> = {
-  // na escala de um moinho de verdade: torre de pedra de 9 m e pá inteira de ~7 m. A largura que conta pro alcance é a
-  // do CORPO (torre de 5,6 m na base e 3,8 m no topo): a pá é uma vara de 30 cm, que a 70 m não enche um quinto de coluna
-  moinho: { top: 12, width: 4.7, label: "moinho quebrado", foot: "toca" },
-  forca: { top: 6.2, width: 3, label: "forca vazia", foot: "pedra" }, // dois postos e a trave de 3 m, a corda solta
-  cruzeiro: { top: 6.5, width: 2.4, label: "cruzeiro de pedra", foot: "pedra" }, // fuste alto e braços de 2,4 m sobre três degraus
+export const SCENERY_KIND: Readonly<Record<SceneryKind, { top: number; width: number; mass: number; label: string; foot: "pedra" | "toca" }>> = {
+  moinho: { top: 12.8, width: 8, mass: 4, label: "moinho quebrado", foot: "toca" }, // torre esguia (base de 4 m) com telhado em cone e quatro pás em X de painel cheio (1,8 × 7,3 m): de frente o X tem ~11,6 m, a ~45° ~8 m
+  forca: { top: 7.1, width: 3, mass: 2, label: "forca de gibão", foot: "pedra" }, // um poste de 7 m, braço de 3 m com escora e a gaiola de ferro pendurada
+  cruzeiro: { top: 6.5, width: 3, mass: 3, label: "cruzeiro de pedra", foot: "pedra" }, // cruz latina: fuste de 0,7 m, braços de 3 m × 0,6 m a 2/3 da altura, três degraus de 3,5 m
 };
 
 /**
@@ -70,5 +70,5 @@ export function sceneryDist(x: number, z: number): number {
 /** A peça como sinal fixo da medida do que se vê. */
 export function scenerySign(s: Scenery): Sign {
   const k = SCENERY_KIND[s.kind];
-  return { x: s.x, z: s.z, type: "cenario", top: k.top, range: sceneryRange(k.width) };
+  return { x: s.x, z: s.z, type: "cenario", top: k.top, range: sceneryRange(k.mass) };
 }

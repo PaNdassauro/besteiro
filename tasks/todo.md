@@ -87,9 +87,22 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 - [x] Leva da rodada 10: sombra por instância (com contagem de chamadas de desenho), acento pela própria mancha, tom
       por área ao longe, paredão com estratos, besta e sombra no sol baixo, bússola com nome, trilhas, faróis e
       cenário alto com a medida do que se vê refeita (mediana 25 m, 8,5% sem nada à vista), lobo e cantil.
-- [ ] Dragão: rasante que acerta + bot guiado pelo aviso + curva recalibrada (tentado na rodada 10; a busca não
+- [x] Dragão (rodada 11): o rasante que acerta entrou sozinho, com os bots antigos, e a curva foi recalibrada; o
+      teste do lento contra o mediano deixou de ser lacuna. Fica aberto: espera variável depois do aviso.
+- [x] (histórico) Dragão: rasante que acerta + bot guiado pelo aviso + curva recalibrada (tentado na rodada 10; a busca não
       fechou; diff guardado fora do repo; `tools/calibra-dragao.ts` fica).
-- [ ] Galeria da rodada 11 e personas conferindo a leva da rodada 10; PR atualizado (sem merge: precisa de permissão).
+- [x] Galeria da rodada 11 e personas conferindo a leva da rodada 10 (8 · 7,5 · 7,5 · 7,5 · 8).
+- [x] Leva da rodada 11:
+  - [x] trilha desenhada no filtro (miolo em papel, beira em traço), provada em print a 5 m ao sol e na sombra
+  - [x] pontos de sombra só na beira da sombra; borda de massa ao longe em traço; passagem de janela sem costura
+  - [x] faróis e cenário com silhueta que se lê (moinho em X, gibão com gaiola, cruz latina, árvore de copa clara,
+        totem com brasa), alcance conferido em print
+  - [x] bússola: `!` com o destino, objetivo fora do centro com seta, sinais sem colar
+  - [x] lobo em cápsula, cantil com `>=` e migração, rasante do dragão sozinho com os bots antigos
+  - [x] Kenji: marca de chão no passe de cor (besta com sol baixo), sombra some com o sol posto, cenário projeta
+        sombra, orçamento de chamadas de desenho no repositório (`tools/orcamento.mjs`)
+  - [x] medida sem trilhas na ferramenta e em trava; 30 achados novos: 12,9% sem trilhas (a meta de 12% do crítico não foi batida), 6,2% com trilhas
+- [ ] Galeria da rodada 12 e personas conferindo a leva da rodada 11; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

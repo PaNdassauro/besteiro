@@ -60,6 +60,8 @@ export type Dragon = {
   vel: V3; // da cabeça
   face: V3; // pra onde a cabeça olha
   anchor: V3; // alvo travado do ataque atual
+  flight: number; // duração estimada do rasante em curso (s)
+  dive: number; // inclinação da descida do rasante (m de altura por m de avanço)
   orbit: number;
   orbitDir: number;
   lastAttack: Attack | null;
@@ -154,6 +156,8 @@ export function createDragon(level = 1, hpScale = 1): Dragon {
     vel: v3(0, 0, 10),
     face: v3(0, 0, 1),
     anchor: v3(),
+    flight: 0,
+    dive: 0,
     orbit: 0,
     orbitDir: 1,
     lastAttack: null,
@@ -254,6 +258,42 @@ function spitFire(s: State): void {
   s.events.push({ type: "fire" });
 }
 
+/** Altura da linha do rasante no jogador, e quanto ela segue adiante depois dele. */
+const SWOOP_Y = 1.5;
+const SWOOP_OVERSHOOT = 18;
+
+/** Nos primeiros 40% do voo o rasante ainda corrige a mira; depois a linha está travada. */
+export const SWOOP_TRACK_FRAC = 0.4;
+/** Giro máximo da mira (rad/s): acompanha quem corre de lado, mas não quem esquiva (o dash desloca ~4 m de uma vez). */
+export const SWOOP_TURN = 0.8;
+
+/** Tempo até o rasante chegar a `d` metros: arranca (90 m/s²) e depois cruza a swoopSpeed. */
+const swoopEta = (d: number): number => 0.4 + Math.max(0, d - 10) / T.swoopSpeed;
+
+/** Gira o rumo do rasante (no plano) em direção ao jogador, com giro limitado. */
+function trackSwoop(d: Dragon, p: State["player"], dt: number): void {
+  const head = d.spine[0];
+  const reach = Math.hypot(d.anchor.x - head.x, d.anchor.z - head.z);
+  const cur = Math.atan2(d.anchor.z - head.z, d.anchor.x - head.x);
+  const lead = swoopEta(Math.hypot(p.pos.x - head.x, p.pos.z - head.z));
+  const want = Math.atan2(p.pos.z + p.vel.z * lead - head.z, p.pos.x + p.vel.x * lead - head.x);
+  let diff = want - cur;
+  while (diff > Math.PI) diff -= 2 * Math.PI;
+  while (diff < -Math.PI) diff += 2 * Math.PI;
+  const turn = Math.max(-SWOOP_TURN * dt, Math.min(SWOOP_TURN * dt, diff));
+  d.anchor = v3(head.x + Math.cos(cur + turn) * reach, d.anchor.y, head.z + Math.sin(cur + turn) * reach);
+}
+
+/** A altura da cabeça segue a reta da descida: à altura do jogador quando passa por ele, rasante depois. */
+function glideSwoop(d: Dragon, dt: number): number {
+  const head = d.spine[0];
+  const ahead = Math.hypot(d.anchor.x - head.x, d.anchor.z - head.z) - SWOOP_OVERSHOOT;
+  const y = SWOOP_Y + d.dive * Math.max(0, ahead);
+  const vy = (y - head.y) / dt;
+  head.y = y;
+  return vy;
+}
+
 /** Encostou no jogador durante um ataque de contato? Um acerto por ataque. */
 function contact(s: State): void {
   const d = s.dragon;
@@ -311,16 +351,23 @@ export function stepDragon(s: State, dt: number): void {
       mouthGoal = 0.6;
       if (d.t > swoopTellSeconds(d)) {
         // trava a linha do rasante, antecipando um pouco o jogador
-        const aim = v3(p.pos.x + p.vel.x * 0.35, 1.5, p.pos.z + p.vel.z * 0.35);
+        const lead = swoopEta(Math.hypot(p.pos.x - d.spine[0].x, p.pos.z - d.spine[0].z));
+        const aim = v3(p.pos.x + p.vel.x * lead, 1.5, p.pos.z + p.vel.z * lead);
         const dir = norm(sub(aim, d.spine[0]));
-        d.anchor = v3(aim.x + dir.x * 18, 2, aim.z + dir.z * 18);
+        d.anchor = v3(aim.x + dir.x * SWOOP_OVERSHOOT, SWOOP_Y, aim.z + dir.z * SWOOP_OVERSHOOT);
+        d.flight = dist(d.spine[0], d.anchor) / T.swoopSpeed;
+        // desce em reta: chega à altura do jogador quando passa por ele (e não 18 m depois, lá em cima)
+        d.dive = Math.max(0, (d.spine[0].y - SWOOP_Y) / Math.max(1, Math.hypot(aim.x - d.spine[0].x, aim.z - d.spine[0].z)));
         setMode(d, "swoop");
       }
       break;
     }
     case "swoop": {
-      seek(d, d.anchor, T.swoopSpeed, 90, dt);
-      turnFace(d, norm(d.vel, d.face), 10, dt);
+      if (d.t < d.flight * SWOOP_TRACK_FRAC) trackSwoop(d, p, dt);
+      // a corrida é no plano; a altura vem da reta da descida (glideSwoop)
+      seek(d, v3(d.anchor.x, d.spine[0].y, d.anchor.z), T.swoopSpeed, 90, dt);
+      const vy = glideSwoop(d, dt);
+      turnFace(d, norm(v3(d.vel.x, vy, d.vel.z), d.face), 10, dt);
       mouthGoal = 0.4;
       contact(s);
       if (dist(d.spine[0], d.anchor) < 3 || d.t > 2.5) setMode(d, "recover");

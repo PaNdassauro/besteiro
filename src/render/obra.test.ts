@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { TRAIL_FIELD, TRAIL_HALF, TRAIL_SEE } from "../lib/world/trails";
+import { GROUND_COLOR_ALPHA, stampColorAlpha, SHADE_EDGE, TRAIL_BAND, STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -224,6 +225,44 @@ describe("aro de longe e tom por área ao longe", () => {
     expect(STEEP.near).toBeLessThan(HATCH.near);
     // encostado no paredão o passo entre curvas é de um palmo: estrato, não grade
     expect(contourStep(STEEP.near)).toBeLessThanOrEqual(0.25);
+  });
+
+  it("trilha no filtro: o miolo é o de trails.ts, tem ≥ 2 colunas até onde começa a rarear, e o campo o alcança", () => {
+    expect(TRAIL_BAND.half).toBe(TRAIL_HALF);
+    // 1 coluna ≈ 0,016·d m: o miolo inteiro (2 × half) em colunas na distância em que a trilha começa a rarear
+    expect((2 * TRAIL_BAND.half) / (0.016 * TRAIL_BAND.far)).toBeGreaterThanOrEqual(2);
+    expect(TRAIL_BAND.end).toBeGreaterThan(TRAIL_BAND.far + 8); // rareia aos poucos, não num anel
+    // a medida do que se vê conta a trilha a TRAIL_SEE m: o desenho tem de ir bem além disso, inteiro
+    expect(TRAIL_BAND.far).toBeGreaterThanOrEqual(3 * TRAIL_SEE);
+    expect(TRAIL_BAND.half).toBeLessThan(TRAIL_FIELD.reach / 2);
+    expect(TRAIL_BAND.duty).toBeGreaterThan(0.5); // a beira ao sol é mais traço que falha
+    expect(TRAIL_BAND.duty).toBeLessThan(1);
+  });
+
+  it("o material de cor do relevo grava a marca no alfa, e a troca falha alto se o shader do three mudar", () => {
+    const out = stampColorAlpha("void main() {\n\t#include <opaque_fragment>\n\t#include <fog_fragment>\n}");
+    expect(out).toContain(`gl_FragColor.a = ${GROUND_COLOR_ALPHA.toFixed(4)};`);
+    // depois do include que escreve a cor, antes dos que vêm a seguir (nenhum deles mexe no alfa)
+    expect(out.indexOf("opaque_fragment")).toBeLessThan(out.indexOf("gl_FragColor.a"));
+    expect(out.indexOf("gl_FragColor.a")).toBeLessThan(out.indexOf("fog_fragment"));
+    expect(() => stampColorAlpha("void main() {}")).toThrow();
+    // o resto da cena grava 1: o corte do filtro fica no meio
+    expect(GROUND_COLOR_ALPHA).toBeLessThan(0.8);
+    expect(GROUND_COLOR_ALPHA).toBeGreaterThan(0.2);
+    // e o shader de cor de verdade do three ainda tem o include
+    expect(THREE.ShaderLib.lambert.fragmentShader).toContain("#include <opaque_fragment>");
+  });
+
+  it("ao longe a passagem de janela é uma faixa pontilhada, não uma linha", () => {
+    expect(FAR_AREA.blend).toBeGreaterThanOrEqual(0.1);
+    expect(FAR_AREA.blend).toBeLessThanOrEqual(0.35);
+  });
+
+  it("pontos de sombra só na beira: o anel de leitura fica entre 1 e 4 células, e mais largo que alto", () => {
+    expect(SHADE_EDGE.x).toBeGreaterThanOrEqual(1.5);
+    expect(SHADE_EDGE.x).toBeLessThanOrEqual(4);
+    expect(SHADE_EDGE.y).toBeGreaterThanOrEqual(1);
+    expect(SHADE_EDGE.y).toBeLessThan(SHADE_EDGE.x);
   });
 
   it("ao longe a janela é maior que a de perto (5 × 3) e pede só maioria, menos que o limiar de perto", () => {

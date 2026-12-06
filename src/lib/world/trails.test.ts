@@ -4,7 +4,7 @@ import { FIELD_STEP, field, sample } from "./field";
 import { minors } from "./minor";
 import { FOREST_DENSE } from "./signReach";
 import { WAYMARKS } from "./sites";
-import { TRAIL_CLEAR, TRAIL_FADE, TRAIL_HALF, TRAIL_SEE, trailAt, trailDist, trailMeters, trails, trailSigns, TRAIL_VIAS, type TrailPt } from "./trails";
+import { TRAIL_CLEAR, TRAIL_FADE, TRAIL_HALF, TRAIL_FIELD, TRAIL_SEE, trailDist, trailField, trailFieldDist, trailMeters, trails, trailSigns, TRAIL_VIAS, type TrailPt } from "./trails";
 import { world } from "./world";
 
 const dense = (x: number, z: number): boolean => sample(field().forest, x, z) > FOREST_DENSE;
@@ -20,7 +20,7 @@ function walk(pts: readonly TrailPt[], step: number): TrailPt[] {
   return out;
 }
 
-/** Teto de metros de trilha (soma das polilinhas, com a rede do farol e as vias): ~2.290 m hoje; mais que 2.300 m tem de ser decisão, não deriva. */
+/** Teto de metros de trilha (soma das polilinhas, com a rede do farol e as vias): ~2.293 m hoje; mais que 2.300 m tem de ser decisão, não deriva. */
 const MAX_METERS = 2300;
 
 describe("trilhas pisadas na mata", () => {
@@ -110,23 +110,39 @@ describe("trilhas pisadas na mata", () => {
     }
   });
 
-  it("trailAt: 1 no eixo, esmaece até 0 em `TRAIL_FADE` m, e 0 longe; trailDist concorda", () => {
-    const p = list[0].pts[Math.floor(list[0].pts.length / 2)];
-    expect(trailDist(p.x, p.z)).toBeLessThan(0.01);
-    expect(trailAt(p.x, p.z)).toBeCloseTo(1, 5);
-    expect(trailAt(p.x + 40, p.z + 40)).toBe(0);
-    let last = 1;
-    // anda de lado, longe da própria trilha: a faixa só desce
-    const a = list[0].pts[1];
-    const b = list[0].pts[2];
-    const nx = -(b.z - a.z) / dist(a, b);
-    const nz = (b.x - a.x) / dist(a, b);
-    for (let d = 0; d <= TRAIL_FADE + 0.5; d += 0.25) {
-      const v = Math.max(trailAt(a.x + nx * d, a.z + nz * d), 0);
-      expect(v).toBeLessThanOrEqual(1);
-      if (d >= 0.5) expect(v).toBeLessThanOrEqual(last + 0.3); // cruza a vizinhança de outra trilha nunca: só desce, com folga da curva
-      last = v;
+  it("campo de distância (o que o filtro lê pra desenhar a trilha): concorda com trailDist perto do eixo e vale 0 longe", () => {
+    const f = trailField();
+    expect(f.data.length).toBe(f.n * f.n);
+    expect(f.min + (f.n - 1) * f.step).toBeCloseTo(-f.min, 6);
+    // erro de ler o texel mais perto (meia diagonal) mais o de guardar em 8 bits
+    const tol = (f.step * Math.SQRT2) / 2 + f.reach / 255;
+    let seen = 0;
+    for (const t of list) {
+      for (let i = 1; i < t.pts.length; i += 3) {
+        const a = t.pts[i - 1];
+        const b = t.pts[i];
+        const nx = -(b.z - a.z) / Math.max(dist(a, b), 1e-6);
+        const nz = (b.x - a.x) / Math.max(dist(a, b), 1e-6);
+        for (const d of [0, 0.4, 0.9, 1.5]) {
+          const x = a.x + nx * d;
+          const z = a.z + nz * d;
+          const real = trailDist(x, z);
+          if (real >= TRAIL_FADE) continue;
+          expect(Math.abs(trailFieldDist(f, x, z) - real), `${x.toFixed(1)},${z.toFixed(1)}`).toBeLessThanOrEqual(tol);
+          seen++;
+        }
+      }
     }
+    expect(seen).toBeGreaterThan(1000);
+    // longe de toda trilha o campo é 0 (o filtro nem desenha), e o miolo cabe folgado no alcance do campo
+    const far = list[0].pts[0];
+    expect(trailDist(far.x + 40, far.z + 40) === Infinity ? trailFieldDist(f, far.x + 40, far.z + 40) : f.reach).toBeCloseTo(f.reach, 6);
+    let empty = 0;
+    for (let k = 0; k < f.data.length; k += 97) if (f.data[k] === 0) empty++;
+    expect(empty / (f.data.length / 97)).toBeGreaterThan(0.8);
+    expect(TRAIL_HALF * 2).toBeLessThan(TRAIL_FIELD.reach);
+    // o texel não pode ser mais largo que o miolo: senão a beira interpolada anda mais que a própria trilha
+    expect(TRAIL_FIELD.step).toBeLessThanOrEqual(TRAIL_HALF);
     expect(TRAIL_HALF).toBeLessThan(TRAIL_FADE);
     expect(TRAIL_CLEAR).toBeGreaterThan(TRAIL_HALF);
   });

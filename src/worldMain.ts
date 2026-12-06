@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, wrapList, yawTo, type Marker } from "./lib/hud";
+import { bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -512,6 +512,13 @@ const PERK_NOTE: Record<string, string> = {
   flask: "cabe +1 poção na bolsa, pra sempre",
 };
 
+let namedSpots: NamedSpot[] | null = null;
+/** Lugares e personagens com nome: dão nome ao destino da missão pelas coordenadas. */
+function spots(): NamedSpot[] {
+  namedSpots ??= [...PLACES.map((q) => ({ name: q.name, x: q.x, z: q.z })), ...npcs().map((n) => ({ name: n.name, x: n.x, z: n.z }))];
+  return namedSpots;
+}
+
 function activeTarget(): { x: number; z: number; title: string } | null {
   const list = journal(game.story);
   for (const e of list) if (!e.done && e.target) return { ...e.target, title: e.title };
@@ -673,8 +680,11 @@ function drawHud(): void {
     const head = game.duel?.dragon.spine[0];
     const t = head ? { x: summit().x + head.x, z: summit().z + head.z, title: game.duel?.dragon.species.name ?? "" } : activeTarget();
     const td = t ? Math.hypot(t.x - p.pos.x, t.z - p.pos.z) : 0;
-    // nome do `!`: o dragão no duelo; fora dele, o título da missão que ele marca
-    if (t && td > 6) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!", pin: true, name: t.title || undefined, dist: td });
+    // nome do `!`: o dragão no duelo; fora dele, o lugar ou a pessoa do destino (o título da missão só se não achar)
+    if (t && td > 6) {
+      const name = game.duel ? t.title : targetName(t, spots(), t.title);
+      markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!", pin: true, name: name || undefined, dist: td });
+    }
   }
   // três linhas: os rumos, os sinais (colados nas letras, "?E" parecia dúvida do jogo) e a legenda do sinal no centro
   setText(compassEl, `<${compass(p.yaw, 61, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, 61, COMPASS_SPAN, markers)} \n ${compassCaption(p.yaw, 61, markers)} `);

@@ -16,6 +16,7 @@ import {
   FUGA_GOLD,
   MARCO_XP,
   MARCOS_CORE,
+  MARCOS_FLAG,
   MARCOS_FLASKS,
   marcoReward,
   minorReward,
@@ -125,10 +126,10 @@ describe("pistas dos miúdos: o alvo é fixo, existe e bate com o texto", () => 
   /** Até onde um alvo pode ficar do miúdo que aponta: 200 m, um terço da largura do vale (640 m), uns três minutos a pé. */
   const MAX_TARGET_M = 200;
 
-  it("são 42 os que apontam: 21 aljavas, 11 alforjes e 10 esconderijos de toca, e os outros miúdos não apontam", () => {
-    expect(pointers).toHaveLength(42);
+  it("são 52 os que apontam: 21 aljavas, 21 alforjes e 10 esconderijos de toca, e os outros miúdos não apontam", () => {
+    expect(pointers).toHaveLength(52);
     expect(pointers.filter((p) => p.m.kind === "aljava")).toHaveLength(21);
-    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(11);
+    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(21);
     expect(pointers.filter((p) => p.m.kind === "toca")).toHaveLength(10);
   });
 
@@ -420,6 +421,29 @@ describe("pedra riscada e marcos", () => {
     }
     expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS); // no 12º, e o 13º não repete
     expect(toasts(first).join(" ")).toContain(`${MARCOS_CORE} de ${WAYMARKS.length} bastam`);
+  });
+
+  it("save antigo (sem a marca) com 12 lidos ou mais: quem passou de 12 sem os 12 primeiros recebe o frasco na primeira leitura seguinte, uma vez; quem já tinha os 12 primeiros só ganha a marca", () => {
+    // sem os índices 0 e 1: passou de 12 sem o prêmio da regra antiga
+    const noPrize = Array.from({ length: 14 }, (_, i) => i + 2); // 2..15, 14 marcos, a marca nunca foi posta
+    const s = createStory();
+    const stats = baseStats();
+    const before = stats.maxFlasks;
+    expect(s.flags[MARCOS_FLAG]).toBeUndefined();
+    const ev = marcoReward(s, stats, 15, noPrize, WAYMARKS.length); // leitura seguinte (o 14º)
+    expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS);
+    expect(s.flags[MARCOS_FLAG]).toBe(true);
+    expect(toasts(ev).join(" ")).toContain("+1 frasco máximo");
+    marcoReward(s, stats, 15, [...noPrize, 0], WAYMARKS.length); // outra leitura: a marca impede repetir
+    expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS);
+
+    // com os 12 primeiros lidos antes (o prêmio veio naquele dia): ganha só a marca, o total de frascos não muda
+    const had = Array.from({ length: 13 }, (_, i) => i); // 0..12
+    const s2 = createStory();
+    const stats2 = baseStats();
+    marcoReward(s2, stats2, 12, had, WAYMARKS.length);
+    expect(stats2.maxFlasks).toBe(before);
+    expect(s2.flags[MARCOS_FLAG]).toBe(true);
   });
 
   it("os 12 primeiros dão o frasco em qualquer ordem, mesmo com os novos lidos antes, e uma vez só", () => {

@@ -60,46 +60,81 @@ export function compass(yaw: number, width: number, span: number, markers: reado
   return row.join("");
 }
 
+/** Prioridade de cada sinal quando dois disputam colunas vizinhas (0 vence): `!` > `?` > `$` > `o`. */
+const MARK_RANK: Readonly<Record<string, number>> = { "!": 0, "?": 1, $: 2, o: 3 };
+const rankOf = (m: Marker): number => (m.pin ? 0 : (MARK_RANK[m.glyph] ?? 4));
+
 /**
  * A linha de marcadores da bússola, pra ir embaixo da de `compass()` (mesma largura e mesma faixa):
  * cada marcador na coluna do seu rumo, sem brigar com as letras dos pontos cardeais. Um marcador
  * com `pin` que está fora da faixa aparece na ponta, com uma seta separada do sinal (`< !` ou `! >`).
+ * Dois sinais nunca ficam colados: sempre sobra ao menos um espaço entre eles. Quem tem menos
+ * prioridade (`!` > `?` > `$` > `o`) sai uma coluna do caminho e, se não couber, fica de fora.
  */
 export function compassMarks(yaw: number, width: number, span: number, markers: readonly Marker[]): string {
   const row: string[] = Array.from({ length: width }, () => " ");
-  const pinned: Marker[] = [];
-  for (const m of markers) {
+  // colunas ocupadas (sinais e setas): um sinal novo só entra se a coluna e as duas vizinhas estão livres
+  const taken: boolean[] = Array.from({ length: width }, () => false);
+  const free = (k: number): boolean => k >= 0 && k < width && !taken[k - 1] && !taken[k] && !taken[k + 1];
+  const put = (k: number, ch: string): void => {
+    row[k] = ch;
+    taken[k] = true;
+  };
+  const ordered = markers.map((m, i) => ({ m, i })).sort((x, y) => rankOf(x.m) - rankOf(y.m) || x.i - y.i);
+  for (const { m } of ordered) {
     const d = wrapAngle(m.yaw - yaw);
     if (Math.abs(d) <= span / 2) {
-      if (m.pin) pinned.push(m);
-      else {
-        // sinais colados viram "o o o" ilegível: quem chega depois e cairia a menos de 3 colunas de outro, fica de fora
-        const c = Math.round((0.5 - d / span) * (width - 1));
-        let free = true;
-        for (let k = Math.max(0, c - 2); k <= Math.min(width - 1, c + 2); k++) if (row[k] !== " ") free = false;
-        if (free) row[c] = m.glyph;
-      }
+      const c = Math.round((0.5 - d / span) * (width - 1));
+      // vizinho à esquerda: tenta a coluna da direita primeiro, e vice-versa; na mesma coluna, fica de fora
+      const tries = taken[c - 1] ? [c, c + 1] : taken[c + 1] ? [c, c - 1] : [c];
+      const k = tries.find(free);
+      if (k !== undefined) put(k, m.glyph);
     } else if (m.pin && width >= 5) {
       // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
       // (o espaço evita que "<!" ou "!>" se leia como um glifo só)
-      if (d > 0) {
-        row[0] = "<";
-        row[2] = m.glyph;
-      } else {
-        row[width - 3] = m.glyph;
-        row[width - 1] = ">";
+      const [arrow, glyph] = d > 0 ? [0, 2] : [width - 1, width - 3];
+      if (!taken[arrow] && !taken[glyph] && !taken[glyph - 1] && !taken[glyph + 1]) {
+        put(arrow, d > 0 ? "<" : ">");
+        put(glyph, m.glyph);
       }
     }
   }
-  // o que tem `pin` vence os outros na mesma coluna
-  for (const m of pinned) row[Math.round((0.5 - wrapAngle(m.yaw - yaw) / span) * (width - 1))] = m.glyph;
   return row.join("");
 }
 
+/** Um ponto com nome no mapa (lugar ou personagem), pra dar nome ao destino de uma missão. */
+export type NamedSpot = { name: string; x: number; z: number };
+
+/** Até que distância (m) o ponto com nome mais perto do alvo dá nome a ele. */
+export const TARGET_NAME_RADIUS = 12;
+
 /**
- * A legenda fixa sob a bússola: o sinal mais perto do centro (dentro de `win` rad), como
- * `! Túmulo do Vigia · 120 m`, centrada numa linha de `width` colunas. Sem sinal na janela, a linha
- * sai só de espaços (o tamanho fixo mantém a caixa do HUD parada). Empate no rumo: o mais perto.
+ * O nome do destino: o lugar ou a pessoa mais perto de `t` (até `radius` m); sem nenhum por perto,
+ * `fallback` (o título da missão).
+ */
+export function targetName(t: { x: number; z: number }, spots: readonly NamedSpot[], fallback: string, radius = TARGET_NAME_RADIUS): string {
+  let best = fallback;
+  let bestD = Infinity;
+  for (const s of spots) {
+    const d = Math.hypot(s.x - t.x, s.z - t.z);
+    if (d <= radius && d < bestD) {
+      best = s.name;
+      bestD = d;
+    }
+  }
+  return best;
+}
+
+/** A partir de quantos radianos do centro o objetivo conta como "atrás" (seta dupla): 120°. */
+export const CAPTION_BEHIND = (120 * Math.PI) / 180;
+
+/**
+ * A legenda fixa sob a bússola, numa linha de `width` colunas, centrada.
+ * 1. Há sinal dentro de `win` rad do centro: o mais perto do centro (empate: o mais perto em metros),
+ *    como `! Túmulo de Ossofundo · 120 m`.
+ * 2. Senão, o objetivo (o marcador com `pin`) com a seta do lado pra onde virar: `< ! Odila · 90 m`
+ *    ou `! Odila · 90 m >`; mais de `CAPTION_BEHIND` do centro, seta dupla (`<<` / `>>`).
+ * 3. Sem nada disso, só espaços (o tamanho fixo mantém a caixa do HUD parada).
  */
 export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW): string {
   let best: Marker | null = null;
@@ -113,9 +148,23 @@ export function compassCaption(yaw: number, width: number, markers: readonly Mar
       bestOff = off;
     }
   }
-  if (!best) return " ".repeat(width);
-  const name = best.name ?? MARKER_LABEL[best.glyph];
-  const text = [best.glyph, name, best.dist === undefined ? "" : `· ${Math.round(best.dist)} m`].filter((t) => t).join(" ").slice(0, width);
+  const body = (m: Marker): string => {
+    const name = m.name ?? MARKER_LABEL[m.glyph];
+    return [m.glyph, name, m.dist === undefined ? "" : `· ${Math.round(m.dist)} m`].filter((t) => t).join(" ");
+  };
+  let text = "";
+  if (best) text = body(best);
+  else {
+    // fora da janela: o objetivo mais perto em distância, com a seta pro lado da virada
+    const goal = markers.filter((m) => m.pin).sort((a, b) => (a.dist ?? Infinity) - (b.dist ?? Infinity))[0];
+    if (goal) {
+      const d = wrapAngle(goal.yaw - yaw);
+      const dir = Math.abs(d) > CAPTION_BEHIND ? 2 : 1;
+      // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
+      text = d > 0 ? `${"<".repeat(dir)} ${body(goal)}` : `${body(goal)} ${">".repeat(dir)}`;
+    }
+  }
+  text = text.slice(0, width);
   const left = Math.floor((width - text.length) / 2);
   return " ".repeat(left) + text + " ".repeat(width - left - text.length);
 }

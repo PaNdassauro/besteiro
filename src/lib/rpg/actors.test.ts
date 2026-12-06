@@ -163,6 +163,20 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
     expect(hitsSide(24, reach + 0.15, y)).toBe(false); // atrás da cauda
   });
 
+  it("lobo de lado a 6, 12, 18 e 24 m: o tiro no meio do corpo desenhado acerta (sem vão entre ombro e anca); 1 raio acima do dorso desenhado erra", () => {
+    for (const d of [6, 12, 18, 24]) {
+      const k = wolfDrawScale(d);
+      const y = WOLF_BODY.y * k;
+      expect(hitsSide(d, 0, y), `meio do corpo a ${d} m`).toBe(true);
+      // varre o eixo do corpo inteiro, do ombro à anca: nenhum buraco
+      const span = WOLF_BODY.span * k;
+      for (let x = -span; x <= span + 1e-9; x += span / 4) expect(hitsSide(d, x, y), `x ${x.toFixed(2)} a ${d} m`).toBe(true);
+      // dorso desenhado = centro + raio do desenho; um raio (o da esfera) acima dele passa por cima
+      expect(hitsSide(d, 0, y + WOLF_BODY.r * k + WOLF_BODY.r * wolfHitScale(d)), `acima do dorso a ${d} m`).toBe(false);
+    }
+    expect(wolfSpheres(v3(0, 0, 0), Math.PI / 2, 24)).toHaveLength(3);
+  });
+
   it("a 24 m um virote mirado no centro da cabeça desenhada acerta ", () => {
     // cabeça no desenho: a ~0,7 m à frente do centro do corpo e a ~0,8 m do chão, tudo ×escala do desenho
     const k = wolfDrawScale(24);

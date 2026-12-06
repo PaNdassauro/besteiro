@@ -94,18 +94,12 @@ describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot medi
     expect(perfect.wins - sloppy.wins, `esquiva perfeita ${perfect.wins}/16, 60% de erro ${sloppy.wins}/16\n${table}`).toBeGreaterThanOrEqual(4);
   });
 
-  // LACUNA CONHECIDA (it.fails: passa enquanto a asserção falhar, e fica vermelho no dia em que o aviso passar a pesar).
-  // Sementes 1 a 64 fixas, rodadas 7 a 9, mediano e lento: o lento devia vencer ao menos 8 duelos a menos (de 192).
-  // Medido com a curva atual (bot de hoje): mediano 136, lento 132. Rodada 10 (parte 3, diff guardado em
-  // `dragao-parte3.diff`): (1) o rasante NUNCA acertava ninguém, nem quem ficava parado (a âncora ficava em y=2 e a cabeça
-  // passava 6 m acima do jogador); com a descida em reta e a mira que corrige nos 40% iniciais ele acerta; (2) com o bot
-  // guiado pelo aviso (reação 0,15 / 0,30 / 0,60 s, sem sorteio) o mediano e o lento esquivam tudo o que é avisado, e
-  // sobra o fogo. `tools/calibra-dragao.ts` (grade de 240 pontos de `fireDamage`, `roundDamage`, `roundHp`,
-  // `maxFireHaste`, 28 min) não achou ponto com zero travas: o melhor (12 / 0,22 / 0,1 / 1,8) fica com o mediano em
-  // 16,16,16,16,16,15,15,15,14 (sem curva), o só-missão-principal em 14/16 e 111 s, e o lento 177 contra o mediano 179 (de 192).
-  // Onde o lento morre: no mesmo fogo que o mediano; a reação de 0,60 s não o separa porque o aviso nunca cai a ponto de
-  // ele errar a janela da esquiva do rasante.
-  it.fails("aviso curto: com 64 sementes fixas (1 a 64) nas rodadas 7 a 9, o lento vence ao menos 8 duelos a menos que o mediano", () => {
+  // O aviso passou a pesar (rodada 11). Antes o rasante NUNCA acertava ninguém, nem quem ficava parado (a âncora ficava em
+  // y=2 e a cabeça passava 6 m acima do jogador), então o aviso só entrava pelo termo de `dodgeMissFor`: com 64 sementes
+  // o mediano vencia 136 e o lento 132. Com a descida em reta até a altura do jogador e a mira que corrige nos 40%
+  // iniciais do voo (`dragon.ts`), e `roundDamage` 0,26 → 0,23, `roundHaste` 0,35 → 0,25 e `roundTell` 0,05 → 0,03
+  // (`tools/calibra-dragao.ts`): mediano 155, lento 105 de 192. Sementes 1 a 64 fixas, rodadas 7 a 9.
+  it("aviso curto: com 64 sementes fixas (1 a 64) nas rodadas 7 a 9, o lento vence ao menos 8 duelos a menos que o mediano", () => {
     const seeds = Array.from({ length: 64 }, (_, i) => i + 1);
     let median = 0;
     let slow = 0;

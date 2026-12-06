@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { AMBIENT_LIGHT, dayK, lightDir, SUN_LIGHT, sunDir } from "../../lib/daylight";
+import { AMBIENT_LIGHT, dayK, lightDir, shadowK, SUN_LIGHT, sunDir } from "../../lib/daylight";
 import { lightHours } from "../shadowGate";
 import { NO_OUTLINE_LAYER } from "../obra";
 
@@ -216,8 +216,10 @@ export class Sky {
     this.sun.position.copy(this.snapped).add(this.lightDir);
     this.sun.target.position.copy(this.snapped);
     // sem sol não há sombra: intensidade zero (sem mexer em castShadow) e o mapa nem é redesenhado
-    this.sun.shadow.intensity = day > 0.02 ? 1 : 0;
-    this.sun.shadow.autoUpdate = day > 0.02;
+    // (e com o disco posto e o céu ainda claro a luz segue, sem sombra: ver `shadowK`)
+    const cast = day > 0.02 ? shadowK(hours) : 0;
+    this.sun.shadow.intensity = cast;
+    this.sun.shadow.autoUpdate = cast > 0;
     this.moonLight.intensity = 0.55 * (1 - day);
     this.moonLight.position.set(focus.x - s.x * 200, focus.y + 150, focus.z - s.z * 200);
     this.moonLight.target.position.copy(focus);

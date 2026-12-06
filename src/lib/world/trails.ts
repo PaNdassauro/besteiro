@@ -16,7 +16,6 @@ import { FIELD_EDGE, FIELD_N, FIELD_STEP, field, sample } from "./field";
 import { FIND_CLEAR, finds } from "./finds";
 import { HALF } from "./layout";
 import { minors } from "./minor";
-import { smoothstep } from "./noise";
 import { FOREST_DENSE, type Sign } from "./signReach";
 import { WAYMARKS } from "./sites";
 
@@ -55,8 +54,9 @@ const SEEK = 0.25;
 /** O menos de pontos cegos novos que uma via tem de cobrir pra valer a pena. */
 const MIN_GAIN = 1;
 
-/** Meia largura (m) da faixa cheia, e até onde ela esmaece (a grade do chão tem 2 m: mais fino não cabe nela). */
-export const TRAIL_HALF = 0.45;
+/** Meia largura (m) do miolo da trilha (o filtro o desenha em papel: `TRAIL_BAND` em `render/obra.ts`). */
+export const TRAIL_HALF = 0.6;
+/** Raio (m) em que o índice de `trailDist` guarda cada trecho: além disto a distância pode sair `Infinity`. */
 export const TRAIL_FADE = 1.9;
 /** Distância (m) do eixo em que o espalhador não põe árvore, moita nem pedra. */
 export const TRAIL_CLEAR = 2.2;
@@ -348,60 +348,47 @@ function nearPath(p: TrailPt, pts: readonly TrailPt[], r: number): boolean {
  */
 export const TRAIL_VIAS: readonly (readonly TrailPt[])[] = [
   [{ x: -230, z: 190 }],
-  [{ x: -120, z: -70 }, { x: -106, z: -86 }],
+  [{ x: -110, z: -80 }],
   [{ x: 30, z: 250 }],
-  [{ x: 150, z: -40 }, { x: 134, z: -52 }],
   [{ x: -120, z: -90 }],
   [{ x: -20, z: 80 }],
-  [{ x: 10, z: -190 }, { x: 14, z: -170 }],
-  [{ x: 160, z: -60 }, { x: 144, z: -70 }],
-  [{ x: 150, z: -10 }, { x: 146, z: -30 }],
   [{ x: 30, z: 260 }],
+  [{ x: 150, z: -60 }],
   [{ x: -260, z: 190 }],
-  [{ x: -170, z: -10 }],
-  [{ x: 130, z: -70 }],
   [{ x: -150, z: -30 }, { x: -130, z: -26 }],
-  [{ x: 230, z: -20 }],
-  [{ x: 30, z: 270 }],
-  [{ x: -30, z: -190 }, { x: -42, z: -176 }],
-  [{ x: -10, z: -150 }, { x: 10, z: -154 }],
+  [{ x: 70, z: 270 }, { x: 50, z: 270 }],
+  [{ x: 160, z: -10 }, { x: 162, z: 8 }],
   [{ x: -60, z: -260 }],
-  [{ x: -60, z: -180 }],
   [{ x: -220, z: -270 }, { x: -200, z: -266 }],
   [{ x: -200, z: -210 }, { x: -212, z: -194 }],
   [{ x: -170, z: -40 }, { x: -154, z: -30 }],
-  [{ x: -140, z: -60 }, { x: -124, z: -70 }],
-  [{ x: -10, z: -200 }, { x: 6, z: -190 }],
+  [{ x: 180, z: -20 }, { x: 162, z: -12 }],
   [{ x: 200, z: -240 }],
   [{ x: 210, z: -10 }, { x: 226, z: 2 }],
   [{ x: -220, z: -250 }, { x: -206, z: -264 }],
   [{ x: -200, z: -20 }, { x: -212, z: -4 }],
+  [{ x: 190, z: -10 }],
   [{ x: -80, z: 110 }, { x: -96, z: 122 }],
   [{ x: -70, z: 90 }, { x: -80, z: 106 }],
   [{ x: -60, z: 70 }, { x: -66, z: 88 }],
-  [{ x: 180, z: 0 }, { x: 168, z: 16 }],
-  [{ x: 170, z: -20 }, { x: 180, z: -4 }],
   [{ x: -130, z: -100 }],
   [{ x: 240, z: -90 }, { x: 244, z: -110 }],
-  [{ x: -150, z: -70 }],
-  [{ x: -150, z: 0 }],
-  [{ x: -40, z: -200 }],
-  [{ x: -30, z: -150 }],
+  [{ x: -30, z: -170 }],
+  [{ x: 150, z: -20 }],
+  [{ x: 140, z: -10 }],
+  [{ x: 140, z: -30 }],
+  [{ x: -60, z: -180 }, { x: -68, z: -198 }],
+  [{ x: -10, z: -150 }, { x: 10, z: -152 }],
   [{ x: -50, z: 60 }],
   [{ x: -40, z: -240 }],
-  [{ x: -20, z: -210 }],
   [{ x: -20, z: -140 }],
-  [{ x: 140, z: 0 }],
-  [{ x: 160, z: 0 }],
+  [{ x: -20, z: -160 }],
   [{ x: 250, z: -80 }],
   [{ x: 230, z: -80 }],
   [{ x: 240, z: -70 }],
   [{ x: 220, z: -90 }],
+  [{ x: -270, z: -140 }],
   [{ x: -30, z: -250 }],
-  [{ x: 190, z: 150 }, { x: 194, z: 170 }],
-  [{ x: 200, z: 140 }],
-  [{ x: 190, z: 130 }],
-  [{ x: 180, z: 140 }],
   [{ x: 280, z: -60 }, { x: 276, z: -40 }],
   [{ x: -220, z: -200 }],
   [{ x: -200, z: -220 }],
@@ -409,73 +396,63 @@ export const TRAIL_VIAS: readonly (readonly TrailPt[])[] = [
   [{ x: -130, z: -200 }],
   [{ x: -10, z: 70 }],
   [{ x: 20, z: -140 }],
+  [{ x: 30, z: 240 }],
   [{ x: 60, z: -170 }],
-  [{ x: 70, z: 270 }, { x: 50, z: 270 }],
   [{ x: 70, z: 280 }, { x: 50, z: 280 }],
   [{ x: -40, z: 20 }, { x: -34, z: 0 }],
   [{ x: -50, z: 30 }],
-  [{ x: -120, z: -50 }],
   [{ x: 80, z: 260 }],
   [{ x: 30, z: -180 }],
+  [{ x: 20, z: -190 }],
+  [{ x: 10, z: -180 }],
   [{ x: -280, z: 210 }, { x: -270, z: 226 }],
   [{ x: -280, z: 180 }],
-  [{ x: -210, z: -210 }],
   [{ x: -80, z: -80 }],
   [{ x: -80, z: -70 }],
   [{ x: 60, z: -260 }],
-  [{ x: 150, z: -80 }],
+  [{ x: 140, z: -70 }],
+  [{ x: -130, z: -40 }],
   [{ x: -230, z: 210 }],
-  [{ x: -60, z: -200 }],
-  [{ x: -70, z: -260 }],
+  [{ x: -40, z: -190 }],
+  [{ x: 170, z: -60 }],
+  [{ x: 180, z: 10 }],
+  [{ x: -290, z: -170 }],
   [{ x: -60, z: -50 }],
-  [{ x: 10, z: 70 }],
+  [{ x: 20, z: 240 }],
   [{ x: 110, z: -280 }],
   [{ x: 150, z: -290 }],
   [{ x: 160, z: 120 }],
-  [{ x: -170, z: 40 }],
+  [{ x: -190, z: -40 }],
   [{ x: -130, z: -110 }],
   [{ x: -120, z: -100 }],
   [{ x: -110, z: -110 }],
   [{ x: -110, z: -90 }],
   [{ x: -60, z: -250 }],
-  [{ x: -60, z: -80 }],
   [{ x: -60, z: 90 }],
   [{ x: -50, z: 70 }],
-  [{ x: -20, z: -200 }],
   [{ x: -20, z: -150 }],
   [{ x: -10, z: -140 }],
+  [{ x: 30, z: -190 }],
   [{ x: 140, z: -80 }],
-  [{ x: 140, z: -10 }],
-  [{ x: 170, z: -10 }],
-  [{ x: 180, z: -20 }],
-  [{ x: 190, z: 140 }],
+  [{ x: 140, z: -20 }],
+  [{ x: 150, z: -10 }],
   [{ x: 220, z: -10 }],
   [{ x: 220, z: 40 }],
-  [{ x: -180, z: 40 }],
   [{ x: -30, z: -260 }],
   [{ x: 20, z: -150 }],
+  [{ x: 40, z: 240 }],
+  [{ x: 170, z: 20 }],
   [{ x: 170, z: 120 }],
   [{ x: 240, z: -10 }],
-  [{ x: 270, z: -70 }, { x: 254, z: -80 }],
-  [{ x: -70, z: -180 }, { x: -72, z: -200 }],
-  [{ x: -190, z: 40 }],
-  [{ x: -140, z: -90 }],
-  [{ x: -120, z: -80 }],
-  [{ x: 40, z: -180 }],
-  [{ x: 140, z: -60 }],
-  [{ x: 260, z: 170 }, { x: 260, z: 150 }],
-  [{ x: -80, z: 250 }, { x: -64, z: 240 }],
+  [{ x: -80, z: 250 }, { x: -62, z: 240 }],
   [{ x: -80, z: 240 }],
-  [{ x: -250, z: 170 }, { x: -238, z: 186 }],
-  [{ x: -250, z: 180 }],
-  [{ x: -30, z: -200 }],
-  [{ x: 20, z: -190 }],
-  [{ x: 160, z: -10 }],
-  [{ x: 160, z: 10 }],
-  [{ x: 170, z: 0 }],
+  [{ x: -70, z: 250 }],
+  [{ x: -140, z: -90 }],
+  [{ x: 130, z: -70 }],
+  [{ x: 260, z: 170 }, { x: 260, z: 150 }],
   [{ x: 230, z: -10 }],
   [{ x: -250, z: 200 }],
-  [{ x: -200, z: 30 }],
+  [{ x: -210, z: 30 }],
 ];
 
 /** O planejador: dados os pontos cegos, escolhe vias (até `meters` m de trilha nova). Só ferramenta e teste. */
@@ -559,12 +536,6 @@ export function trailDist(x: number, z: number): number {
   return best;
 }
 
-/** Quanto da faixa da trilha cobre o ponto, de 0 (longe) a 1 (no eixo): é o que o tom do chão lê. */
-export function trailAt(x: number, z: number): number {
-  const d = trailDist(x, z);
-  return d >= TRAIL_FADE ? 0 : 1 - smoothstep(TRAIL_HALF, TRAIL_FADE, d);
-}
-
 /**
  * A trilha como sinal fixo da medida do que se vê: pontos a cada `spacing` m do eixo, ao nível do chão (`top` 0),
  * visíveis a até `TRAIL_SEE` m. A mata no caminho conta como pros outros (um raio a ≤ 8 m cabe nos 12 m).
@@ -584,4 +555,57 @@ export function trailSigns(spacing = 3): Sign[] {
     }
   }
   return out;
+}
+
+// ---- campo de distância pro desenho ------------------------------------------------------------
+
+/** Passo (m) e alcance (m) do campo de distância da trilha: além de `TRAIL_FIELD.reach` o campo vale 0. */
+export const TRAIL_FIELD = { step: 0.5, reach: 4 } as const;
+export type TrailField = { data: Uint8Array; n: number; min: number; step: number; reach: number };
+let fieldCache: TrailField | null = null;
+
+/**
+ * A trilha como campo de distância numa grade (`n` × `n`, do canto `min`, um texel a cada `step` m): cada texel
+ * guarda `255 · (1 − d / reach)`, com `d` a distância ao eixo mais perto. É o que o filtro lê pra desenhar a
+ * trilha (`TRAIL_BAND` em `render/obra.ts`): o tom do chão não muda mais.
+ */
+export function trailField(): TrailField {
+  if (fieldCache) return fieldCache;
+  const { step, reach } = TRAIL_FIELD;
+  const n = Math.round((2 * HALF) / step) + 1;
+  const best = new Float32Array(n * n).fill(reach);
+  const at = (v: number): number => Math.min(n - 1, Math.max(0, Math.round((v + HALF) / step)));
+  for (const t of trails()) {
+    for (let i = 1; i < t.pts.length; i++) {
+      const a = t.pts[i - 1];
+      const b = t.pts[i];
+      const dx = b.x - a.x;
+      const dz = b.z - a.z;
+      const len2 = dx * dx + dz * dz;
+      const i0 = at(Math.min(a.x, b.x) - reach);
+      const i1 = at(Math.max(a.x, b.x) + reach);
+      const j0 = at(Math.min(a.z, b.z) - reach);
+      const j1 = at(Math.max(a.z, b.z) + reach);
+      for (let j = j0; j <= j1; j++) {
+        const z = -HALF + j * step;
+        for (let ii = i0; ii <= i1; ii++) {
+          const x = -HALF + ii * step;
+          const u = len2 > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / len2)) : 0;
+          const d = Math.hypot(x - (a.x + u * dx), z - (a.z + u * dz));
+          if (d < best[j * n + ii]) best[j * n + ii] = d;
+        }
+      }
+    }
+  }
+  const data = new Uint8Array(n * n);
+  for (let k = 0; k < data.length; k++) data[k] = Math.round(255 * (1 - best[k] / reach));
+  fieldCache = { data, n, min: -HALF, step, reach };
+  return fieldCache;
+}
+
+/** Distância (m) lida do campo no texel mais perto do ponto (o filtro interpola; isto é pra teste e ferramenta). */
+export function trailFieldDist(f: TrailField, x: number, z: number): number {
+  const i = Math.min(f.n - 1, Math.max(0, Math.round((x - f.min) / f.step)));
+  const j = Math.min(f.n - 1, Math.max(0, Math.round((z - f.min) / f.step)));
+  return (1 - f.data[j * f.n + i] / 255) * f.reach;
 }

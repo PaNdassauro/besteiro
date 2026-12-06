@@ -63,6 +63,16 @@ export const ALFORJE_NOTES: readonly PointNote[] = [
   { title: "Alforje do contador de ninhos", text: "Contava ninhos de dragão pra dar a conta ao vale e achou o número grande demais. No alforje, só a conta riscada e um desenho do varal de peles onde os outros contadores penduram os couros.", target: marco(7) },
   { title: "Alforje do guia de serra", text: "Levava viajantes pelo atalho da serra e cobrava em histórias. No alforje, um nó de corda e o desenho do varal onde ele deixava o recibo, pendurado num couro.", target: marco(17) },
   { title: "Alforje da cozinheira de acampamento", text: "Cozinhava pros falsos caçadores até descobrir que o cervo era do vizinho. No alforje, uma colher de pau e o mapa da barraca onde largou o panelão.", target: achado(16) },
+  { title: "Alforje da lavadeira", text: "Lavava roupa no rio e jurou ter visto um bote passar sozinho, devagar. No alforje, o sabão e um rabisco do bote do pescador afogado, riscado três vezes pra não esquecer.", target: achado(15) },
+  { title: "Alforje do carvoeiro", text: "Queimava lenha pro forte e dizia que a atalaia velha ainda acendia à noite. Guardou no alforje um pedaço de carvão e o desenho da ruína, com uma janela circulada.", target: achado(21) },
+  { title: "Alforje do guarda-livros", text: "Conferia as contas do forte e achou uma que não fechava. No alforje, o livro-caixa aberto num número riscado e o desenho da estátua da balança, com uma seta sob o prato.", target: marco(15) },
+  { title: "Alforje do cego de feira", text: "Vendia palpite de clima e dizia que a garça via o tempo antes de todos. No alforje, um cajado dobrado e o desenho do mirante da garça, com um círculo onde ele se apoiava.", target: achado(17) },
+  { title: "Alforje da parteira", text: "Atravessou o vale de noite pra um parto e o alforje ficou no caminho. Dentro, panos limpos e o desenho da carroça do tropeiro, onde ela pedia carona e ouvia mais do que devia.", target: achado(13) },
+  { title: "Alforje do tosquiador", text: "Tosquiava ovelha de pastor em pastor e esqueceu o alforje no caminho de uma cova de pedras. No fundo, a tesoura enferrujada e o mapa da cova do pastor, com um X que ele mesmo riscou e depois cobriu.", target: achado(2) },
+  { title: "Alforje do sineiro", text: "Tocava o sino do Vau e deixou de tocar no dia em que não soube pra quem. No alforje, uma corda gasta e o desenho da lápide do tropeiro sem carga, com um sino no lugar do nome.", target: marco(14) },
+  { title: "Alforje do afiador", text: "Afiava faca de feira em feira e largou o alforje numa carroça que não era a dele. Dentro, a pedra de amolar e o desenho da carroça do mascate, com uma seta e a palavra “devolva”.", target: achado(7) },
+  { title: "Alforje do cantador de feira", text: "Cantava a história dos ninhos de dragão por uma moeda e nunca terminou a última estrofe. O alforje guarda a letra e um rabisco do varal do caçador de ninhos, onde ele a esquecia de propósito.", target: marco(7) },
+  { title: "Alforje do remador", text: "Remava gente pra lá e pra cá até o dia em que o lago quis ficar com o barco. O alforje boiou até aqui, com um pedaço de mapa: a cova do náufrago, na beira.", target: achado(20) },
 ];
 
 /**

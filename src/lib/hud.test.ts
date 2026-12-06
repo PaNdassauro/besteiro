@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { CAPTION_WINDOW, MARKER_LABEL, bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, wrapList, yawTo, type Marker } from "./hud";
+import { CAPTION_BEHIND, CAPTION_WINDOW, TARGET_NAME_RADIUS, MARKER_LABEL, bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, targetName, wrapList, yawTo, type Marker } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -223,15 +223,14 @@ describe("marcadores da bússola", () => {
     expect(b[20]).toBe("!");
   });
 
-  it("sinais sem `pin` não se amontoam: o que cairia a menos de 3 colunas de outro fica de fora", () => {
+  it("sinais a 2 colunas entram (um espaço entre eles); colados, o de menor prioridade sai uma coluna", () => {
     const step = Math.PI / 2 / 40; // uma coluna
-    const s = compassMarks(0, 41, Math.PI / 2, [
+    const two = compassMarks(0, 41, Math.PI / 2, [
       { yaw: ahead, glyph: "?" },
-      { yaw: ahead + step * 2, glyph: "o" }, // colado: fica de fora
-      { yaw: ahead + step * 3, glyph: "o" }, // a 3 colunas: entra
+      { yaw: ahead + step * 2, glyph: "o" },
     ]);
-    expect(s.replace(/ /g, "")).toBe("o?");
-    expect(Math.abs(s.indexOf("o") - s.indexOf("?"))).toBe(3);
+    expect(two.indexOf("?")).toBe(20);
+    expect(Math.abs(two.indexOf("o") - two.indexOf("?"))).toBe(2);
   });
 });
 
@@ -246,6 +245,128 @@ describe("seta de sinal na borda", () => {
     expect(r.trimStart()).toBe("! >");
     expect(l).toHaveLength(41);
     expect(r).toHaveLength(41);
+  });
+});
+
+describe("sinais nunca colados", () => {
+  const W = 41;
+  const SPAN = Math.PI / 2;
+  const step = SPAN / (W - 1); // uma coluna
+  const ahead = 0; // yaw 0 olhando: o rumo no centro (coluna 20)
+  const at = (cols: number): number => ahead - cols * step; // `cols` colunas à direita do centro
+  const noneAdjacent = (s: string): boolean => !/\S\S/.test(s);
+
+  it("dois em colunas vizinhas: o de menor prioridade se afasta uma coluna", () => {
+    const s = compassMarks(0, W, SPAN, [
+      { yaw: at(0), glyph: "o" },
+      { yaw: at(1), glyph: "!", pin: true },
+    ]);
+    expect(s.indexOf("!")).toBe(21); // o `!` fica onde está
+    expect(s.indexOf("o")).toBe(19); // o `o` sai pra esquerda, longe do `!`
+    expect(noneAdjacent(s)).toBe(true);
+  });
+
+  it("a ordem dos marcadores na lista não muda o resultado", () => {
+    const a: Marker = { yaw: at(0), glyph: "o" };
+    const b: Marker = { yaw: at(1), glyph: "?" };
+    expect(compassMarks(0, W, SPAN, [a, b])).toBe(compassMarks(0, W, SPAN, [b, a]));
+  });
+
+  it("prioridade: ! vence ? vence $ vence o", () => {
+    for (const [hi, lo] of [["?", "o"], ["$", "o"], ["?", "$"]]) {
+      const s = compassMarks(0, W, SPAN, [{ yaw: at(0), glyph: lo }, { yaw: at(1), glyph: hi }]);
+      expect(s.indexOf(hi)).toBe(21);
+      expect(s.indexOf(lo)).toBe(19);
+    }
+  });
+
+  it("três em colunas vizinhas: sobra um espaço entre todos e o de maior prioridade não se mexe", () => {
+    const s = compassMarks(0, W, SPAN, [
+      { yaw: at(-1), glyph: "o" },
+      { yaw: at(0), glyph: "!", pin: true },
+      { yaw: at(1), glyph: "o" },
+    ]);
+    expect(s.indexOf("!")).toBe(20);
+    expect(s.replace(/ /g, "")).toBe("o!o");
+    expect(noneAdjacent(s)).toBe(true);
+  });
+
+  it("três vizinhos de prioridades diferentes: o que não cabe fica de fora, nunca colado", () => {
+    const s = compassMarks(0, W, SPAN, [
+      { yaw: at(-1), glyph: "o" },
+      { yaw: at(0), glyph: "?" },
+      { yaw: at(1), glyph: "$" },
+    ]);
+    expect(noneAdjacent(s)).toBe(true);
+    expect(s.indexOf("?")).toBe(20);
+    expect(s).toContain("$");
+  });
+
+  it("na mesma coluna só um fica", () => {
+    const s = compassMarks(0, W, SPAN, [{ yaw: at(0), glyph: "o" }, { yaw: at(0), glyph: "?" }]);
+    expect(s.replace(/ /g, "")).toBe("?");
+  });
+
+  it("na borda direita da faixa: sem sair dela e sem colar na seta", () => {
+    // alvo fora da faixa à direita: `! >`; um `o` logo antes do `!` tem de ficar a 2 colunas ou mais
+    const right = -Math.PI; // bem atrás/à direita, fora da faixa
+    const s = compassMarks(0, W, SPAN, [
+      { yaw: right, glyph: "!", pin: true },
+      { yaw: at(19), glyph: "o" }, // última coluna da faixa (coluna 39 de 41)
+      { yaw: at(20), glyph: "o" },
+    ]);
+    expect(s).toHaveLength(W);
+    expect(s.trimEnd().endsWith("! >")).toBe(true);
+    expect(noneAdjacent(s)).toBe(true);
+    expect(s.indexOf("!")).toBe(W - 3);
+  });
+
+  it("na borda esquerda: `< !` e um sinal que cairia colado é deslocado ou some, sem sair da faixa", () => {
+    const left = Math.PI * 0.9;
+    const s = compassMarks(0, W, SPAN, [
+      { yaw: left, glyph: "!", pin: true },
+      { yaw: at(-20), glyph: "o" }, // coluna 0
+      { yaw: at(-19), glyph: "o" }, // coluna 1
+      { yaw: at(-17), glyph: "?" }, // coluna 3, colada no `!` da coluna 2
+    ]);
+    expect(s).toHaveLength(W);
+    expect(s.startsWith("< !")).toBe(true);
+    expect(noneAdjacent(s)).toBe(true);
+  });
+
+  it("um sinal dentro da faixa colado na ponta da faixa não passa dela", () => {
+    const s = compassMarks(0, W, SPAN, [{ yaw: at(20), glyph: "?" }, { yaw: at(19), glyph: "o" }]);
+    expect(s).toHaveLength(W);
+    expect(s[W - 1]).toBe("?");
+    expect(s[W - 2]).toBe(" ");
+  });
+});
+
+describe("nome do destino da missão", () => {
+  const spots = [
+    { name: "Túmulo de Ossofundo", x: -215, z: 60 },
+    { name: "Odila", x: -50, z: 140 },
+    { name: "Vau do Corvo", x: -55, z: 150 },
+  ];
+
+  it("coordenadas de um ponto com nome dão o nome dele", () => {
+    expect(targetName({ x: -215, z: 60 }, spots, "A Linhagem da Cinza")).toBe("Túmulo de Ossofundo");
+    expect(targetName({ x: -50, z: 140 }, spots, "A Linhagem da Cinza")).toBe("Odila");
+  });
+
+  it("o mais perto vence, dentro do raio", () => {
+    expect(TARGET_NAME_RADIUS).toBe(12);
+    expect(targetName({ x: -54, z: 146 }, spots, "x")).toBe("Vau do Corvo"); // ~4 m do Vau, ~7 m de Odila
+    expect(targetName({ x: -51, z: 143 }, spots, "x")).toBe("Odila"); // ~3 m de Odila, ~8 m do Vau
+  });
+
+  it("até o raio entra; além dele cai no título da missão", () => {
+    expect(targetName({ x: -215 + 12, z: 60 }, spots, "Peles pro inverno")).toBe("Túmulo de Ossofundo");
+    expect(targetName({ x: -215 + 12.5, z: 60 }, spots, "Peles pro inverno")).toBe("Peles pro inverno");
+  });
+
+  it("sem pontos, o título", () => {
+    expect(targetName({ x: 0, z: 0 }, [], "O selo roubado")).toBe("O selo roubado");
   });
 });
 
@@ -306,6 +427,41 @@ describe("legenda da bússola", () => {
   it("nome comprido é cortado na largura, sem estourar a caixa", () => {
     const s = compassCaption(0, 20, [{ yaw: 0, glyph: "o", name: "Acampamento dos Caçadores", dist: 500 }]);
     expect(s).toHaveLength(20);
+  });
+
+  describe("objetivo fora da janela", () => {
+    const goal = (deg: number, name: string, dist: number): Marker => ({ yaw: (-deg * Math.PI) / 180, glyph: "!", pin: true, name, dist });
+
+    it("à esquerda: `< ! nome · distância m`; à direita: `! nome · distância m >`", () => {
+      expect(compassCaption(0, W, [goal(-60, "Túmulo de Ossofundo", 477)]).trim()).toBe("< ! Túmulo de Ossofundo · 477 m");
+      expect(compassCaption(0, W, [goal(60, "Odila", 9)]).trim()).toBe("! Odila · 9 m >");
+    });
+
+    it("atrás (mais de 120° do centro): seta dupla", () => {
+      expect(CAPTION_BEHIND).toBeCloseTo((120 * Math.PI) / 180, 12);
+      expect(compassCaption(0, W, [goal(-150, "Odila", 90)]).trim()).toBe("<< ! Odila · 90 m");
+      expect(compassCaption(0, W, [goal(150, "Odila", 90)]).trim()).toBe("! Odila · 90 m >>");
+      expect(compassCaption(0, W, [goal(-119, "Odila", 90)]).trim()).toBe("< ! Odila · 90 m");
+    });
+
+    it("sinal na janela vale mais que a seta do objetivo", () => {
+      const lago: Marker = { yaw: (-5 * Math.PI) / 180, glyph: "o", name: "Lago Espelho", dist: 130 };
+      expect(compassCaption(0, W, [goal(-90, "Odila", 90), lago]).trim()).toBe("o Lago Espelho · 130 m");
+    });
+
+    it("objetivo na janela: sem seta", () => {
+      expect(compassCaption(0, W, [goal(4, "Odila", 90)]).trim()).toBe("! Odila · 90 m");
+    });
+
+    it("sem objetivo ativo e nada na janela: linha vazia", () => {
+      expect(compassCaption(0, W, [{ yaw: (-90 * Math.PI) / 180, glyph: "o", name: "Lago Espelho", dist: 130 }])).toBe(" ".repeat(W));
+    });
+
+    it("centrada e do tamanho da faixa", () => {
+      const s = compassCaption(0, W, [goal(60, "Odila", 9)]);
+      expect(s).toHaveLength(W);
+      expect(s.length - s.trimStart().length).toBe(Math.floor((W - s.trim().length) / 2));
+    });
   });
 });
 

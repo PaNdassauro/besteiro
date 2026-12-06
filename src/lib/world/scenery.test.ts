@@ -28,8 +28,11 @@ describe("cenário alto de campo aberto", () => {
     expect(sceneryRange(3.8)).toBe(50);
     expect(sceneryRange(20)).toBe(SCENERY_RANGE_MAX);
     for (const s of SCENERY) {
-      const w = SCENERY_KIND[s.kind].width;
-      expect(scenerySign(s).range, s.name).toBeLessThanOrEqual(w / SCENERY_COLUMN);
+      const k = SCENERY_KIND[s.kind];
+      // o alcance sai do corpo cheio, nunca da ponta mais larga (pá e braço finos não seguram 4 colunas)
+      expect(k.mass).toBeLessThanOrEqual(k.width);
+      expect(scenerySign(s).range, s.name).toBe(sceneryRange(k.mass));
+      expect(scenerySign(s).range, s.name).toBeLessThanOrEqual(k.mass / SCENERY_COLUMN);
       expect(scenerySign(s)).toMatchObject({ type: "cenario", top: SCENERY_KIND[s.kind].top });
     }
   });

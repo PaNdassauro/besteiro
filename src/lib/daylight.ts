@@ -31,6 +31,17 @@ export function lightDir(hours: number): V3 {
   return { x: s.x * k, y: LIGHT_MIN_Y, z: s.z * k };
 }
 
+/**
+ * Quanto de sombra projetada o sol faz: 1 com o disco acima do horizonte, 0 com ele posto. No crepúsculo o céu ainda
+ * ilumina (`dayK` só zera com o sol ~5° abaixo do horizonte), e a luz presa em `LIGHT_MIN_Y` seguia fazendo sombra
+ * de sol a 27° com o sol já posto.
+ */
+export const SHADOW_SUN = { from: 0, to: 0.06 } as const;
+export function shadowK(hours: number): number {
+  const t = Math.min(1, Math.max(0, (sunDir(hours).y - SHADOW_SUN.from) / (SHADOW_SUN.to - SHADOW_SUN.from)));
+  return t * t * (3 - 2 * t);
+}
+
 /** Quanto é dia: 0 de noite, 1 com o sol alto. Transição no nascer e no pôr. */
 export function dayK(hours: number): number {
   const y = sunDir(hours).y;

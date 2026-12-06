@@ -15,18 +15,28 @@ export type BeaconKind = "arvore" | "totem" | "fogo";
 export const CANOPY_TOP = 17.5;
 
 /**
- * Topo (m acima do chão) e alcance (m) de cada farol. O alcance é a distância em que a silhueta ainda ocupa 4 colunas
- * de tela (1 coluna ≈ 0,016·d m, então a largura W dá d = W / 0,064, em dezenas de metros): copa da árvore morta de
- * ~3 m → 40 m; cacho de caveiras do totem de ~2,2 m → 30 m; a pluma de fumaça de ~6 m → 90 m. Era 2 colunas e
- * 100/70/200 m, e o print do cenário a 40 e a 70 m mostrou que 2 colunas é um cisco de 2 × 2 células: a mesma régua
- * dos miúdos (3 colunas a 25 m não chamavam) vale aqui.
+ * A largura (m) do corpo CHEIO de cada farol, o que de fato se lê de longe: a malha tem de ter pelo menos isso
+ * (`render/world/beacons.test.ts` mede). Árvore morta: leque de galhos grossos de papel claro acima da copa (~9 m de
+ * ponta a ponta, mas galho é galho: conta só a metade, 4,5 m, como massa); totem: o cacho de caveiras sobre a tábua
+ * clara, 3 m; fogo: a base da coluna de fumaça, 4,8 m, que afina até ~1,4 m no alto.
+ */
+export const BEACON_BODY: Readonly<Record<BeaconKind, number>> = { arvore: 4.5, totem: 3, fogo: 4.8 };
+
+/**
+ * Topo (m acima do chão) e alcance (m) de cada farol. O alcance é a distância em que o corpo cheio ainda ocupa 4
+ * colunas de tela (1 coluna ≈ 0,016·d m, então a largura W dá d = W / 0,064, em dezenas de metros): árvore morta de
+ * 4,5 m de massa → 70 m; totem de 3 m → 40 m; fogo de 4,8 m na base da coluna → 70 m. Brasa e chama NÃO somam
+ * alcance: o acento chama a atenção, mas o corpo é o que se lê. Antes eram 40 / 30 / 90 m, de silhuetas que as
+ * personas não leram (a árvore, um fiapo claro entre pinheiros; o totem, só um ponto vermelho; o fogo, uma bola
+ * preta): o desenho mudou e a largura declarada acompanha o que ficou. Dá pra subir a árvore a 100 m se em print o
+ * leque for massa e não galho fino.
  * Como passam da copa, vêem-se por cima da mata de quem está FORA dela; de dentro, as copas em volta tapam o raio
  * enquanto ele está baixo (`CANOPY_BLOCK` em `signReach.ts`): vale a mesma regra dos 12 m de mata de todo sinal.
  */
 export const BEACON: Readonly<Record<BeaconKind, { top: number; range: number }>> = {
-  arvore: { top: 20, range: 40 },
-  totem: { top: 18, range: 30 },
-  fogo: { top: 20, range: 90 },
+  arvore: { top: 20, range: 70 },
+  totem: { top: 18, range: 30 }, // 40 não se sustentou em print: a 30 m o que se lê é a brasa no topo
+  fogo: { top: 20, range: 70 },
 };
 
 /** O sinal de um farol, pra medida do que se vê. */

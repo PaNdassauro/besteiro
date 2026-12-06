@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { botInput } from "./bot";
-import { createDragon, damageMult, haste, SPACING, SPECIES, speciesOf, SPINE_N, spineRadius, type Species } from "./dragon";
+import { createDragon, damageMult, haste, SPACING, SPECIES, speciesOf, SPINE_N, spineRadius, swoopTellSeconds, SWOOP_TRACK_FRAC, SWOOP_TURN, type DragonMode, type Species } from "./dragon";
 import { chooseUpgrade, createGame, hurtDragon, hurtPlayer, step, type GameEvent, type State } from "./game";
 import { lookDir, NO_INPUT, type Input } from "./player";
 import { T } from "./tuning";
@@ -642,5 +642,59 @@ describe("a linhagem: cada espécie luta de um jeito", () => {
       expect(d.maxHp).toBe(base);
       expect(damageMult(d)).toBe(1 + T.roundDamage * (level - 1));
     }
+  });
+});
+
+describe("o rasante: corrige a mira no começo do voo, depois trava", () => {
+  /**
+   * Um rasante a 24 m do jogador. O jogador corre de lado (`side` -1 ou 1, 0 = parado) e, se `dashAfter` não é null,
+   * esquiva nessa hora (s) depois da PARTIDA do rasante (negativo = antes, ainda no aviso). Devolve se levou o golpe.
+   */
+  const swoopHit = (level: number, seed: number, side: -1 | 0 | 1, dashAfter: number | null): boolean => {
+    const s = createGame(seed);
+    s.dragon = createDragon(level);
+    s.player.hp = Infinity;
+    const head = s.dragon.spine[0];
+    s.dragon.mode = "swoopTell";
+    s.dragon.t = 0;
+    s.dragon.anchor = v3(head.x, head.y + 4, head.z);
+    const tell = swoopTellSeconds(s.dragon);
+    const yaw = Math.atan2(-head.x, -head.z); // olha pro dragão: o lado é perpendicular à linha do rasante
+    let hit = false;
+    for (let t = 0; t < tell + 3 && !hit; t += DT) {
+      const dash = dashAfter !== null && t >= tell + dashAfter && t < tell + dashAfter + DT;
+      step(s, { ...NO_INPUT, yaw, moveX: side, dash }, DT);
+      hit = s.events.some((e) => e.type === "hurt");
+      s.events.length = 0;
+      if ((s.dragon.mode as DragonMode) === "recover" || (s.dragon.mode as DragonMode) === "circle") break;
+    }
+    return hit;
+  };
+  const SEEDS_ = [1, 2, 3, 4];
+
+  it("quem anda de lado SEM esquivar é atingido (a mira antecipa e corrige), em qualquer rodada, e o parado também", () => {
+    for (const level of [1, 3, 9]) {
+      for (const seed of SEEDS_) {
+        for (const side of [-1, 1] as const) expect(swoopHit(level, seed, side, null), `rodada ${level} semente ${seed} lado ${side}`).toBe(true);
+        expect(swoopHit(level, seed, 0, null), `parado, rodada ${level}`).toBe(true);
+      }
+    }
+  });
+
+  it("a esquiva depois da janela de correção (0,45 s depois da partida) escapa; no começo do voo o dragão ainda acompanha", () => {
+    for (const level of [1, 9]) {
+      for (const seed of SEEDS_) {
+        for (const side of [-1, 1] as const) {
+          for (const after of [0.45, 0.55, 0.65]) expect(swoopHit(level, seed, side, after), `rodada ${level} semente ${seed} esquiva ${after}`).toBe(false);
+          expect(swoopHit(level, seed, side, 0.15), `rodada ${level} semente ${seed}: esquiva cedo demais`).toBe(true);
+        }
+      }
+    }
+  });
+
+  it("a correção é limitada: só nos primeiros 40% do voo e a uma taxa que o dash (4 m de uma vez) vence", () => {
+    expect(SWOOP_TRACK_FRAC).toBe(0.4);
+    expect(SWOOP_TURN).toBeGreaterThan(0.3); // acompanha quem corre de lado (~0,3 rad/s a 24 m)
+    expect(SWOOP_TURN).toBeLessThan(1.5); // mas não gira o bastante pra seguir uma esquiva tardia
   });
 });

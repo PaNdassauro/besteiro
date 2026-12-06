@@ -87,6 +87,20 @@ export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
  * metros; a parede do vale ao longe é massa de tinta, e mais longe ainda leva hachura.
  */
 export const GROUND_SHADE = { tone: 0.12, fill: 0.25, near: 14, far: 32 } as const;
+/**
+ * Os pontos de sombra só vivem na beira da sombra: uma amostra de chão em sombra leva ponto se houver chão ao sol
+ * a até `x` colunas ou `y` linhas dela (8 leituras num anel); com uma só leitura ao sol a chance cai pela metade.
+ * Sombra funda é tinta lisa: pontos de papel enchendo uma massa de tinta eram chiado, não grão.
+ */
+export const SHADE_EDGE = { x: 2.5, y: 1.5 } as const;
+/**
+ * Trilha pisada, desenhada no filtro a partir do campo de distância de `lib/world/trails.ts` (o tom do chão não
+ * muda): de dia, até `half` m do eixo o chão é papel liso, ao sol ou na sombra, sem ponto de sombra nem hachura
+ * dentro; a beira leva um traço de duas amostras (ao sol, falhado: uma em cada `1 / (1 − duty)` células de `dash` m
+ * fica sem). Ao sol são dois riscos de pena ladeando um caminho claro; na sombra, um caminho de papel na tinta.
+ * Em tinta (terra escura) a trilha lia como vala, rio ou sombra. Rareia entre `far` e `end` metros.
+ */
+export const TRAIL_BAND = { half: 0.6, far: 26, end: 40, dash: 0.6, duty: 0.92 } as const;
 /** Acima deste `day` a besta sai do passe de cor (só contorno, o mundo por dentro); abaixo, volta a ser desenhada com luz. */
 /** Fração de amostras de acento a partir da qual a célula sai como bloco cheio de acento (abaixo, só a marca é tingida). */
 export const ACCENT_SOLID = 0.5;
@@ -129,8 +143,13 @@ export const STEEP = { lo: 0.72, hi: 0.86, near: 1.5 } as const;
  * Tom por área ao longe (célula além da zona do meio, ~60 m): a janela cresce pra 7 × 5 e basta maioria `snap`;
  * o que a vizinhança não decide vai pro lado do próprio tom, sem meio-tom. Copa rala vista de cima ou de longe
  * era um retalho de tinta e papel de 2 a 4 células com franja de "+" e ":" (o cume e a encosta malhados).
+ * A passagem de perto pra longe não é uma linha: a zona do meio acaba pontilhada entre (1 ± `blend`) × ~60 m, e a
+ * fração de amostras "de longe" da célula (0 a 1) mistura as duas janelas e os dois limiares (trocar seco desenhava
+ * uma costura que andava com a câmera). **Borda de massa**: célula de longe que a vizinhança não decidiu e que tem
+ * os dois tons dentro dela ganha um traço na fronteira (de `_ / \ |`: só glifo simples), em vez de virar bloco
+ * cheio; a borda em escada das massas ao longe vira contorno.
  */
-export const FAR_AREA = { rx: 3, ry: 2, snap: 0.55 } as const;
+export const FAR_AREA = { rx: 3, ry: 2, snap: 0.55, blend: 0.2 } as const;
 export const HELD_OUT_DAY = 0.5;
 /** Largura máxima (linhas de texto) da faixa de dano na borda da tela, no golpe mais forte; some afinando até 1. */
 export const HURT_BAND = 2;
@@ -187,6 +206,25 @@ export function stampAlpha(fragment: string, alpha: number): string {
  * no shader: como "transparente" o relevo ia pro fim da fila, de trás pra frente, e nada atrás do morro era
  * rejeitado cedo.
  */
+/**
+ * Alfa que o material de COR do relevo grava (o resto da cena grava 1). A besta fica fora do passe de cor de dia, e
+ * o passe de geometria só sabe que ali é "besta": é por este alfa que o filtro sabe se o que se vê por dentro dela
+ * é chão (e ganha a compensação de sol baixo) ou tronco, casa e bicho (que não ganham: viravam papel às 16h30).
+ */
+export const GROUND_COLOR_ALPHA = 0.5;
+/** Faz um material de cor do three gravar `GROUND_COLOR_ALPHA` no alfa. Falha alto se o three mudar o shader. */
+export function stampColorAlpha(fragment: string, alpha: number = GROUND_COLOR_ALPHA): string {
+  const mark = "#include <opaque_fragment>";
+  if (!fragment.includes(mark)) throw new Error("obra: o shader de cor do three mudou; a marca de alfa do chão não entrou");
+  return fragment.replace(mark, `${mark}\n\tgl_FragColor.a = ${alpha.toFixed(4)};`);
+}
+export function markGroundColor<T extends THREE.Material>(material: T): T {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = stampColorAlpha(shader.fragmentShader);
+  };
+  material.customProgramCacheKey = () => "cor-chao";
+  return material;
+}
 export const GROUND_GEO_MATERIAL = new THREE.MeshNormalMaterial({ side: THREE.FrontSide });
 GROUND_GEO_MATERIAL.onBeforeCompile = (shader) => {
   shader.fragmentShader = stampAlpha(shader.fragmentShader, GROUND_ALPHA);
@@ -359,6 +397,9 @@ uniform float waterInk; // 1 = a água é tinta com brilhos de papel também de 
 uniform mat3 camRot; // rotação da câmera (espaço da câmera → mundo)
 uniform vec3 camPos;
 uniform vec2 tanFov; // tangente do meio ângulo de visão (x, y)
+uniform sampler2D tTrail; // campo de distância da trilha (ver TRAIL_BAND); 1 x 1 vazio fora do mundo aberto
+uniform vec4 trailRect; // canto do campo (x, z) e 1 / lado, em metros
+uniform float trailReach; // distância (m) em que o campo vale 0
 
 // leitura fora do alvo é indefinida no GLSL ES 3: toda leitura por texel do passe de geometria prende na borda
 ivec2 cl(ivec2 p) {
@@ -399,6 +440,22 @@ bool groundAt(ivec2 q) {
 vec3 worldAt(ivec2 q, float w) {
   vec2 ndc = (vec2(q) + 0.5) / vec2(textureSize(tDepth, 0)) * 2.0 - 1.0;
   return camPos + camRot * (vec3(ndc * tanFov, -1.0) / max(w, 1e-6));
+}
+// distância (m) do ponto ao eixo da trilha mais perto (satura em trailReach)
+float trailD(vec3 P) {
+  return (1.0 - textureLod(tTrail, (P.xz - trailRect.xy) * trailRect.zw, 0.0).r) * trailReach;
+}
+// o texel vizinho está no miolo da trilha? (se não é o mesmo pano de chão, vale o lado da própria amostra)
+bool trailSide(ivec2 t, float w0, bool self) {
+  float w = invDepth(t);
+  if (!groundAt(cl(t)) || abs(w - w0) > w0 * 0.12) return self;
+  return trailD(worldAt(t, w)) < ${TRAIL_BAND.half.toFixed(2)};
+}
+// o chão naquele texel está ao sol? (a mesma curva de tom do main, sem o pontilhado)
+bool sunlit(ivec2 t) {
+  if (!groundAt(cl(t))) return false;
+  float l = dot(texelFetch(tScene, cl(t), 0).rgb, vec3(0.299, 0.587, 0.114)) * groundLift;
+  return smoothstep(lo, hi, pow(clamp(l * exposure, 0.0, 1.0), gamma)) > 0.5;
 }
 // (só a figura ganha aro: a besta na mão já é a maior massa da tela)
 float mark(ivec2 q) {
@@ -467,7 +524,8 @@ void main() {
   // sol baixo: o chão ao sol segue papel (o olho se acostuma); árvore, casa e gente ficam como estão.
   // Vale também pro que se vê POR DENTRO da besta fora do passe de cor: ali a classe é "besta", não chão, e sem
   // isto o miolo dela ficava com o chão sem compensar: uma massa preta sobre o chão de papel, às 7h30 e às 16h30
-  if (gnd || (held > 0.5 && heldOut > 0.5)) lum *= groundLift;
+  // (por dentro da besta, só onde o passe de cor gravou a marca do relevo: ver GROUND_COLOR_ALPHA)
+  if (gnd || (held > 0.5 && heldOut > 0.5 && texelFetch(tScene, q, 0).a < ${cut((GROUND_COLOR_ALPHA + 1) / 2)})) lum *= groundLift;
   // curva em S: luz vira luz, sombra vira sombra, o meio fica pro pontilhado
   float dist = 1.0 / max(invDepth(q), 1e-6);
   bool sky = dist > clip.y * 0.98;
@@ -509,6 +567,31 @@ void main() {
   if (groundFlat > 0.01 && gnd) v = mix(v, step(0.5, v), groundFlat);
 
   float line = 0.0;
+  // trilha pisada (ver TRAIL_BAND): miolo em papel, beira em traço
+  bool trail = false;
+  if (groundFlat > 0.5 && gnd && dist < ${TRAIL_BAND.end.toFixed(1)}) {
+    float w0 = invDepth(q);
+    vec3 P = worldAt(q, w0);
+    float td = trailD(P);
+    // ao longe a trilha rareia aos pedaços (presos ao mundo) em vez de acabar num anel em volta do besteiro
+    bool live = hash21(floor(P.xz / 1.7) + 3.0) >= smoothstep(${TRAIL_BAND.far.toFixed(1)}, ${TRAIL_BAND.end.toFixed(1)}, dist);
+    if (td < trailReach * 0.98 && live) {
+      bool lit = v > 0.5;
+      bool in0 = td < ${TRAIL_BAND.half.toFixed(2)};
+      if (in0) {
+        trail = true;
+        v = 1.0;
+      }
+      // a beira passa entre as vizinhas da esquerda e da direita, ou entre a de baixo e a de cima: traço de duas
+      // amostras, centrado na beira (com uma só, o casamento de glifo escolhia "nada" em metade das células)
+      bool cross = trailSide(q - ivec2(2, 0), w0, in0) != trailSide(q + ivec2(2, 0), w0, in0) ||
+                   trailSide(q - ivec2(0, 2), w0, in0) != trailSide(q + ivec2(0, 2), w0, in0);
+      if (cross && (!lit || hash21(floor(P.xz / ${TRAIL_BAND.dash.toFixed(2)})) < ${TRAIL_BAND.duty.toFixed(2)})) {
+        trail = true;
+        line = 1.0;
+      }
+    }
+  }
   // hachura: a serra em tinta ganha curvas de nível em papel (ver HATCH)
   bool hatched = false;
   // "pra cima" do mundo: a normal sai do passe de geometria no espaço da câmera
@@ -564,6 +647,13 @@ void main() {
     // os pontos RAREIAM com a distância (o limiar cai) em vez de só perder tom: em 1 bit ponto fraco ainda é ponto,
     // e a encosta em sombra a 40 m era um céu estrelado ao meio-dia
     float fill = groundFill * (1.0 - smoothstep(groundNear, groundFar, dist)) * (1.0 - steep * step(0.01, hatch));
+    // só na beira da sombra (ver SHADE_EDGE): sombra funda é tinta lisa
+    int sun = 0;
+    for (int k = 0; k < 8; k++) {
+      ivec2 o = k < 2 ? ivec2(k == 0 ? ${Math.round(SHADE_EDGE.x * SUB_X * 2)} : -${Math.round(SHADE_EDGE.x * SUB_X * 2)}, 0) : k < 4 ? ivec2(0, k == 2 ? ${Math.round(SHADE_EDGE.y * SUB_Y * 2)} : -${Math.round(SHADE_EDGE.y * SUB_Y * 2)}) : ivec2((k & 1) == 0 ? ${Math.round(SHADE_EDGE.x * SUB_X * 1.4)} : -${Math.round(SHADE_EDGE.x * SUB_X * 1.4)}, k < 6 ? ${Math.round(SHADE_EDGE.y * SUB_Y * 1.4)} : -${Math.round(SHADE_EDGE.y * SUB_Y * 1.4)});
+      if (sunlit(q + o)) sun++;
+    }
+    fill *= min(1.0, float(sun) * 0.5);
     bool on = hash21(c1.xz + c1.y * 17.0 + g) < fill * (1.0 - oct) || hash21(c2.xz + c2.y * 17.0 + 2.0 * g) < fill * oct;
     float f = on ? groundFloor : 0.0;
     if (f > v) {
@@ -608,8 +698,8 @@ void main() {
   }
   // alfa: zona de distância + marca (ver PREP_A). Chão hachurado nunca conta como "de perto": curva de nível é
   // traço simples, colchete ali vira texto solto
-  float keepTone = shade > 0.5 ? ${cut(PREP_A.figure)} : (mark(q) > 0.5 || held > 0.5 || accent > 0.5 || floored || ringed) ? ${cut(PREP_A.keep)} : 0.0;
-  float zone = dist < simpleFar && !hatched ? ${cut(PREP_A.near)} : dist < (calmNear + calmFar) * 0.45 ? ${cut(PREP_A.mid)} : ${cut(PREP_A.far)};
+  float keepTone = shade > 0.5 ? ${cut(PREP_A.figure)} : (mark(q) > 0.5 || held > 0.5 || accent > 0.5 || floored || ringed || trail) ? ${cut(PREP_A.keep)} : 0.0;
+  float zone = dist < simpleFar && !hatched ? ${cut(PREP_A.near)} : dist < (calmNear + calmFar) * 0.45 * (${(1 - FAR_AREA.blend).toFixed(2)} + ${(2 * FAR_AREA.blend).toFixed(2)} * bayer4(p)) ? ${cut(PREP_A.mid)} : ${cut(PREP_A.far)};
   gl_FragColor = vec4(v, accent, line, water ? 0.0 : zone + keepTone);
 }`;
 
@@ -625,6 +715,7 @@ uniform float polDither; // faixa de tom em que a polaridade alterna entre célu
 uniform float rampGamma; // curva da densidade de marca (1 = linear)
 uniform float area; // 0 sem tom por área .. 1 de dia
 uniform float areaSnap; // fração da vizinhança num tom liso a partir da qual a célula sem traço vai junto
+uniform float farEdge; // 1 = borda de massa ao longe vira traço (ver FAR_AREA)
 
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
@@ -672,45 +763,66 @@ void main() {
   float inv = mean + th * pol >= 0.5 && acc < 0.12 ? 1.0 : 0.0;
   // sem contorno na célula (ou contorno demais, um borrão de detalhe): tom pela rampa
   if (lines < 1.5 || lines > ${SUB_X * SUB_Y}.0 * flatness) {
+    bool rim = false;
     // tom por área: de dia, célula sem traço num entorno quase todo de um tom liso vai junto com ele.
     // A curva dura decide célula a célula e deixava manchas do tamanho de uma letra (o chiado de antes, em outra
     // forma); assim a mancha solta some e a massa fica massa. Figura, besta e acento ficam de fora.
     if (area > 0.01 && prot < 0.5 && acc < 0.02) {
       ivec2 last = textureSize(tPrep, 0) - 1;
-      // ao longe (a maior parte da célula além da zona do meio) a janela cresce e basta maioria (ver FAR_AREA)
-      bool farCell = midN < ${SUB_X * SUB_Y}.0 * 0.5;
-      int rx = farCell ? ${FAR_AREA.rx} : 2;
-      int ry = farCell ? ${FAR_AREA.ry} : 1;
-      float snap = farCell ? ${FAR_AREA.snap.toFixed(2)} : areaSnap;
-      float sum = 0.0;
+      // quanto da célula é "de longe" (além da zona do meio): 0 perto .. 1 longe. Ao longe a janela cresce e
+      // basta maioria (ver FAR_AREA); no meio do caminho as duas janelas e os dois limiares se misturam
+      float farK = 1.0 - midN / ${SUB_X * SUB_Y}.0;
+      float snap = mix(areaSnap, ${FAR_AREA.snap.toFixed(2)}, farK);
+      float sumIn = 0.0;
+      float sumOut = 0.0;
       for (int dy = -${FAR_AREA.ry}; dy <= ${FAR_AREA.ry}; dy++) {
         for (int dx = -${FAR_AREA.rx}; dx <= ${FAR_AREA.rx}; dx++) {
-          if (abs(dx) > rx || abs(dy) > ry) continue;
+          bool inner = abs(dx) <= 2 && abs(dy) <= 1;
+          if (!inner && farK < 0.01) continue;
           ivec2 o = (cell + ivec2(dx, dy)) * ivec2(${SUB_X}, ${SUB_Y});
           // 6 das 24 amostras de cada célula vizinha (uma por linha, em diagonal) bastam pra média
+          float sum = 0.0;
           for (int r = 0; r < ${SUB_Y}; r++) sum += texelFetch(tPrep, clamp(o + ivec2(r & 3, r), ivec2(0), last), 0).r;
+          if (inner) sumIn += sum;
+          else sumOut += sum;
         }
       }
-      float around = sum / float((2 * rx + 1) * (2 * ry + 1) * ${SUB_Y});
+      float nOut = float((2 * ${FAR_AREA.rx} + 1) * (2 * ${FAR_AREA.ry} + 1) - 15);
+      float around = (sumIn + farK * sumOut) / ((15.0 + farK * nOut) * ${SUB_Y}.0);
       if (around > snap) mean = 1.0;
       else if (around < 1.0 - snap) mean = 0.0;
-      // ao longe não sobra meio-tom: o que a vizinhança não decidiu vai pro lado do próprio tom
-      else if (farCell) mean = step(0.5, mean);
+      else if (farK > 0.5) {
+        // ao longe não sobra meio-tom: o que a vizinhança não decidiu vai pro lado do próprio tom. E se a célula
+        // tem os dois tons dentro dela, a fronteira vira traço (borda de massa: contorno, não escada de blocos)
+        float e = 0.0;
+        for (int r = 0; r < ${SUB_Y}; r++) {
+          for (int k = 0; k < ${SUB_X}; k++) {
+            float b = step(0.5, p[r][k]);
+            bool x = (k < ${SUB_X - 1} && step(0.5, p[r][k + 1]) != b) || (r < ${SUB_Y - 1} && step(0.5, p[r + 1][k]) != b);
+            l[r][k] = x ? 1.0 : 0.0;
+            e += l[r][k];
+          }
+        }
+        rim = farEdge > 0.5 && e >= 2.0 && e <= ${SUB_X * SUB_Y}.0 * flatness;
+        mean = step(0.5, mean);
+      }
       inv = mean >= 0.5 ? 1.0 : 0.0;
     }
-    // borda de silhueta sem traço: tinta ou papel, nunca meio-tom (a franja de "+" em volta do lobo)
-    if (fig > 0.5) {
-      mean = step(0.5, mean);
-      inv = mean;
+    if (!rim) {
+      // borda de silhueta sem traço: tinta ou papel, nunca meio-tom (a franja de "+" em volta do lobo)
+      if (fig > 0.5) {
+        mean = step(0.5, mean);
+        inv = mean;
+      }
+      // densidade de marca: 0 no tom liso (preto ou branco), 1 no meio-tom
+      // (curva: a maior parte do cinza fica nas marcas mais leves)
+      float d = pow(clamp((inv > 0.5 ? 1.0 - mean : mean) * 2.0, 0.0, 1.0), rampGamma);
+      // o pontilhado por amostra some na média da célula; este, por célula, quebra as faixas de tom
+      float mv = d > 0.05 ? d + th * cellDither : 0.0;
+      int t = int(clamp(mv, 0.0, 0.999) * ${RAMP_N}.0);
+      gl_FragColor = vec4(float(ramp[t]) / 255.0, acc, mean, inv);
+      return;
     }
-    // densidade de marca: 0 no tom liso (preto ou branco), 1 no meio-tom
-    // (curva: a maior parte do cinza fica nas marcas mais leves)
-    float d = pow(clamp((inv > 0.5 ? 1.0 - mean : mean) * 2.0, 0.0, 1.0), rampGamma);
-    // o pontilhado por amostra some na média da célula; este, por célula, quebra as faixas de tom
-    float mv = d > 0.05 ? d + th * cellDither : 0.0;
-    int t = int(clamp(mv, 0.0, 0.999) * ${RAMP_N}.0);
-    gl_FragColor = vec4(float(ramp[t]) / 255.0, acc, mean, inv);
-    return;
   }
   // com contorno: o traço manda na forma, o tom de fundo entra fraco
   for (int r = 0; r < ${SUB_Y}; r++) p[r] = max(l[r], (inv > 0.5 ? 1.0 - p[r] : p[r]) * 0.3);
@@ -866,7 +978,12 @@ type TuneKey =
   | "puppetNear"
   | "puppetFar"
   | "area"
-  | "areaSnap";
+  | "areaSnap"
+  | "farEdge";
+
+/** Sem trilha: um texel vazio (a arena e a cripta não têm campo de distância). */
+const NO_TRAIL = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
+NO_TRAIL.needsUpdate = true;
 
 export class ObraPass {
   private scene: THREE.WebGLRenderTarget;
@@ -987,6 +1104,9 @@ export class ObraPass {
         camRot: { value: new THREE.Matrix3() },
         camPos: { value: new THREE.Vector3() },
         tanFov: { value: new THREE.Vector2(1, 1) },
+        tTrail: { value: NO_TRAIL },
+        trailRect: { value: new THREE.Vector4(0, 0, 1, 1) },
+        trailReach: { value: 1 },
       },
     });
     this.matchMat = new THREE.ShaderMaterial({
@@ -1007,6 +1127,7 @@ export class ObraPass {
         rampGamma: { value: 1.0 },
         // `area` é reescrito a cada quadro (só de dia)
         area: { value: 0 },
+        farEdge: { value: 1 },
         areaSnap: { value: AREA_SNAP },
       },
     });
@@ -1080,6 +1201,18 @@ export class ObraPass {
       const u = this.prepMat.uniforms[name] ?? this.matchMat.uniforms[name];
       if (u) u.value = v;
     }
+  }
+
+  /**
+   * O campo de distância da trilha (ver `TRAIL_BAND` e `trailField` em `lib/world/trails.ts`): textura de um canal,
+   * `n` × `n`, do canto `min` (x e z), um texel a cada `step` m, valendo 0 a `reach` m do eixo.
+   */
+  setTrail(tex: THREE.Texture, f: { n: number; min: number; step: number; reach: number }): void {
+    const u = this.prepMat.uniforms;
+    u.tTrail.value = tex;
+    const side = 1 / (f.n * f.step);
+    (u.trailRect.value as THREE.Vector4).set(f.min - f.step / 2, f.min - f.step / 2, side, side);
+    u.trailReach.value = f.reach;
   }
 
   setPalette(i: number): Palette {

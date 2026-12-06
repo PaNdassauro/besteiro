@@ -16,8 +16,8 @@ describe("minors(): os dados dos miúdos", () => {
     expect(list.length).toBeGreaterThanOrEqual(60);
   });
 
-  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 21 acrescentados não têm aljava (teto de virotes)", () => {
-    expect(list).toHaveLength(98);
+  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 51 acrescentados não têm aljava (teto de virotes)", () => {
+    expect(list).toHaveLength(128);
     expect(list.slice(0, 77).map((m) => m.kind)).toEqual(Array.from({ length: 77 }, (_, i) => MINOR_CYCLE[i % MINOR_CYCLE.length]));
     expect(list[0]).toMatchObject({ kind: "aljava", x: -60.2, z: -9 });
     expect(list[77]).toMatchObject({ kind: "pedra", x: 92, z: 200 });

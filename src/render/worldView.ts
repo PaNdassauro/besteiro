@@ -13,11 +13,12 @@ import { groundAt } from "../lib/world/field";
 import { place } from "../lib/world/layout";
 import { MINOR_PIECE, minors } from "../lib/world/minor";
 import { WAYMARKS } from "../lib/world/sites";
+import { trailField } from "../lib/world/trails";
 import { world } from "../lib/world/world";
 import { ActorModel, REST, WOLF_HEAD_TURN, wolfDrawScale, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
 import { DuelLayer } from "./duelLayer";
-import { FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
+import { FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, markGroundColor, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
 import { newShadowInput, ShadowGate } from "./shadowGate";
 import { buildCrypt } from "./world/cryptMesh";
 import { PropField } from "./world/propField";
@@ -157,13 +158,13 @@ export class WorldView {
     const detail = detailTexture();
     detail.wrapS = detail.wrapT = THREE.RepeatWrapping;
     // o relevo recebe sombra mas não projeta: são 346 mil triângulos a menos no mapa de sombra
-    this.terrain = new TerrainLod(new THREE.MeshLambertMaterial({ vertexColors: true, map: detail }));
+    this.terrain = new TerrainLod(markGroundColor(new THREE.MeshLambertMaterial({ vertexColors: true, map: detail })));
     const ground = this.terrain.group;
     // o relevo tem classe própria no passe de geometria: é ele que leva hachura na sombra
     ground.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.userData.geoMaterial = GROUND_GEO_MATERIAL;
     });
-    const far = new THREE.Mesh(buildFarTerrain(), new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true }));
+    const far = new THREE.Mesh(buildFarTerrain(), markGroundColor(new THREE.MeshLambertMaterial({ vertexColors: true, flatShading: true })));
     far.receiveShadow = false;
     far.userData.geoMaterial = GROUND_GEO_MATERIAL;
     this.props = new PropField(w);
@@ -275,6 +276,13 @@ export class WorldView {
     this.camera.add(this.bow.group, this.lantern);
     this.lantern.position.set(0.3, 0.2, -0.2);
     this.obra.silhouetteRoot = this.bow.group;
+    // a trilha pisada é desenhada no filtro, a partir do campo de distância (o tom do chão não muda)
+    const tf = trailField();
+    const trailTex = new THREE.DataTexture(tf.data, tf.n, tf.n, THREE.RedFormat, THREE.UnsignedByteType);
+    trailTex.minFilter = THREE.LinearFilter;
+    trailTex.magFilter = THREE.LinearFilter;
+    trailTex.needsUpdate = true;
+    this.obra.setTrail(trailTex, tf);
     this.resize();
     this.watchDpr();
     this.precompileCrypt(stone, flames);

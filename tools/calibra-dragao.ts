@@ -10,7 +10,7 @@ import { botDuel, loadoutAt, mainOnlyLoad, measureLineage, measureLoad, measureR
 import { createOverworld } from "../src/lib/overworld";
 import { T } from "../src/lib/tuning";
 
-type Knobs = { fireDamage: number; roundDamage: number; roundHp: number; maxFireHaste: number; roundTell: number };
+type Knobs = { fireDamage: number; roundDamage: number; roundHp: number; maxFireHaste: number; roundTell: number; roundHaste: number; swoopDamage: number };
 type Report = {
   knobs: Knobs;
   seeds: number;
@@ -24,11 +24,14 @@ type Report = {
   analyticBlow: number[]; // por rodada, o maior golpe possível / vida máxima
   lifeGrowth: number;
   hasteMax: number;
+  /** Dano médio do duelo do mediano nas rodadas 1 a 3 (sementes 1 a 4), o `dragonDamage()` de `economy.test.ts`. */
+  dd: number;
   sens?: { median: number; slow: number };
 };
 type Verdict = { violations: string[]; distance: number };
 
 const ROUNDS = 9;
+const DD_MIN = 322;
 const BOTS: Record<"P" | "M" | "S", BotSkill> = { P: PERFECT_BOT, M: MEDIAN_BOT, S: SLOW_BOT };
 const BASE_XP = (): number => valleyXp(createOverworld().combat.actors.map((a) => a.kind));
 
@@ -64,6 +67,7 @@ function evaluate(knobs: Knobs, seedCount: number, sens: boolean): Report {
     analyticBlow,
     lifeGrowth: createDragon(ROUNDS).maxHp / createDragon(1).maxHp,
     hasteMax: haste(createDragon(ROUNDS)),
+    dd: [1, 2, 3].reduce((a, round) => a + [1, 2, 3, 4].reduce((b, seed) => b + botDuel(round, seed, loadoutAt(round, baseXp), MEDIAN_BOT).damage, 0) / 4, 0),
   };
   if (sens) {
     const many = Array.from({ length: 64 }, (_, i) => i + 1);
@@ -122,6 +126,8 @@ function judge(r: Report): Verdict {
     const cap = i + 1 <= 2 ? 0.4 : 0.6;
     if (b > cap) fail(`golpe visto r${i + 1} ${(b * 100).toFixed(0)}%`, (b - cap) * 10);
   });
+  // economia (`economy.test.ts`): o dano do dragão nas rodadas 1 a 3 sustenta as poções que o modelo compra (medido: 335 passa, 296 não)
+  if (r.dd < DD_MIN) fail(`dano do duelo nas rodadas 1 a 3 ${r.dd.toFixed(0)} (< ${DD_MIN}): a economia de poções não fecha`, (DD_MIN - r.dd) / 20);
   if (r.lifeGrowth >= r.hasteMax) fail("a vida cresce mais que a pressa", r.lifeGrowth - r.hasteMax);
   // desenho (cabeçalho do teste): rodada 9 do mediano entre 1 e 8; entra só na distância
   if (wm[ROUNDS - 1] > up(8)) dist += (wm[ROUNDS - 1] - up(8)) / f / 10;
@@ -167,16 +173,14 @@ async function main(): Promise<void> {
   const start = Date.now();
   const deadline = start + minutes * 60_000;
   const width = Math.max(1, Math.min(10, cpus().length - 2));
-  const grid: Knobs[] = [];
-  for (const fireDamage of [12, 13, 14, 15, 16, 18]) {
-    for (const roundDamage of [0.22, 0.26, 0.28, 0.3, 0.34]) {
-      for (const roundHp of [0.1, 0.15, 0.2, 0.25]) {
-        for (const maxFireHaste of [1.5, 1.8]) grid.push({ fireDamage, roundDamage, roundHp, maxFireHaste, roundTell: T.roundTell });
-      }
-    }
-  }
-  // começa em volta da candidata (14 / 0,28 / 0,2)
-  const d = (k: Knobs): number => Math.abs(k.fireDamage - 14) / 2 + Math.abs(k.roundDamage - 0.28) / 0.04 + Math.abs(k.roundHp - 0.2) / 0.05;
+  // ponto de partida = o tuning de hoje; a grade varre ao redor dele (os eixos mudam de leva pra leva)
+  const base: Knobs = { fireDamage: T.fireDamage, roundDamage: T.roundDamage, roundHp: T.roundHp, maxFireHaste: T.maxFireHaste, roundTell: T.roundTell, roundHaste: T.roundHaste, swoopDamage: T.swoopDamage };
+  const axes: { [K in keyof Knobs]?: number[] } = JSON.parse(process.env.CALIBRA_AXES ?? "{}");
+  const grid: Knobs[] = Object.keys(axes).reduce<Knobs[]>(
+    (acc, key) => acc.flatMap((k) => (axes[key as keyof Knobs] ?? [base[key as keyof Knobs]]).map((v) => ({ ...k, [key]: v }))),
+    [base],
+  );
+  const d = (k: Knobs): number => (Object.keys(axes) as (keyof Knobs)[]).reduce((a, key) => a + Math.abs(k[key] - base[key]) / Math.max(1e-9, Math.abs(base[key])), 0);
   grid.sort((a, b) => d(a) - d(b));
   console.log(`grade de ${grid.length} pontos, ${width} processos, ${minutes} min`);
 

@@ -2,7 +2,6 @@ import * as THREE from "three";
 import { field, FIELD_EDGE, FIELD_N, FIELD_STEP } from "../../lib/world/field";
 import { hash2, noise2, smoothstep } from "../../lib/world/noise";
 import { heightAt, SNOW_LINE } from "../../lib/world/terrain";
-import { trailAt } from "../../lib/world/trails";
 import { canvasTexture } from "../textures";
 
 /**
@@ -12,9 +11,6 @@ import { canvasTexture } from "../textures";
  * o chão clareia onde a árvore deixa de projetar, não antes.
  */
 export const FOREST_FLOOR = { lift: 0.06, from: 0.5, to: 0.75 } as const;
-
-/** Tom (cinza 0..1) da terra pisada da trilha: bem mais escuro que o chão de mata (~0,56) e que o capim (0,5). */
-export const TRAIL_TONE = 0.24;
 
 /**
  * Albedo do chão num ponto (cinza 0..1): capim, chão de mata, rocha nas encostas, neve no alto,
@@ -31,8 +27,7 @@ export function groundTone(x: number, z: number, h: number, slope: number, fores
   v = THREE.MathUtils.lerp(v, 0.64 + 0.06 * n, smoothstep(10, 2, place) * 0.7); // chão batido dos lugares
   v = THREE.MathUtils.lerp(v, 0.7 + 0.05 * n, smoothstep(3.2, 1.6, road)); // estrada clara
   v = THREE.MathUtils.lerp(v, 0.36, smoothstep(3, 0, water)); // lama da margem
-  // trilha pisada na mata (`trails.ts`): terra escura, contra o papel do chão de mata de dia; a estrada é clara, ela não
-  v = THREE.MathUtils.lerp(v, TRAIL_TONE + 0.05 * n, trailAt(x, z) * 0.95);
+  // (a trilha pisada não mexe no tom: é desenhada no filtro, `TRAIL_BAND` em `render/obra.ts`)
   const snow = smoothstep(SNOW_LINE - 4 + 8 * n, SNOW_LINE + 10, h) * (1 - smoothstep(0.85, 1.3, slope));
   v = THREE.MathUtils.lerp(v, 0.97, snow);
   return Math.min(1, Math.max(0.05, v));
