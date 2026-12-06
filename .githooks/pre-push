@@ -7,17 +7,23 @@
 #      o orçamento de chamadas de desenho.
 # No fim (sucesso, falha ou Ctrl-C) o Vite é morto pelo PID guardado e o worktree é removido.
 # Ligado sozinho pelo `npm install` (script prepare, core.hooksPath=.githooks). Pular de propósito: git push --no-verify
-# Config da máquina (fora do git) em .navegador.env: PLAYWRIGHT_CORE=<pasta>, LD_LIBRARY_PATH=<libs>
+# Config da máquina (fora do git) em .navegador.env: PLAYWRIGHT_CORE=<pasta>, LD_LIBRARY_PATH=<libs>. Sem ela o push falha.
 ZERO=0000000000000000000000000000000000000000
 
 top=$(git rev-parse --show-toplevel) || exit 1
 cd "$top" || exit 1
-if [ -f .navegador.env ]; then
+# SONDA=obrigatoria: sem navegador pras sondas o push FALHA (pular seria empurrar sem ter rodado o GLSL). O mesmo valor
+# vale pro `tools/sonda.test.mjs`, que vira falha em vez de pulado. NAVEGADOR_ENV troca o caminho do arquivo (pra provar).
+export SONDA=obrigatoria
+ENV_FILE="${NAVEGADOR_ENV:-./.navegador.env}" # com "./": o `.` do sh só acha caminho sem barra no PATH
+if [ -f "$ENV_FILE" ]; then
   set -a
-  . ./.navegador.env
+  . "$ENV_FILE"
   set +a
-else
-  echo "pre-push: sem .navegador.env, sigo com o ambiente atual (PLAYWRIGHT_CORE e LD_LIBRARY_PATH precisam estar nele)." >&2
+fi
+if [ -z "$PLAYWRIGHT_CORE" ] || [ ! -d "$PLAYWRIGHT_CORE" ]; then
+  echo "pre-push: SONDA=obrigatoria, mas não há navegador pras sondas: $ENV_FILE $([ -f "$ENV_FILE" ] && echo "não define um PLAYWRIGHT_CORE que exista" || echo "não existe") e o ambiente não tem PLAYWRIGHT_CORE. Crie o arquivo (PLAYWRIGHT_CORE=<pasta>, LD_LIBRARY_PATH=<libs>). Pular de propósito: git push --no-verify." >&2
+  exit 1
 fi
 if [ ! -d "$top/node_modules" ]; then
   echo "pre-push: sem node_modules em $top (rode npm install). Pule de propósito com git push --no-verify." >&2

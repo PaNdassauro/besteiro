@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { reachFromRoad } from "../density";
 import { groundAt, sample, field, waterLevel } from "./field";
 import { HALF } from "./layout";
-import { broadsideYaw, matas, mataShapes, mataSign, MATA_READ, MATA_SIGN, RODA_N, type MataKind } from "./matas";
+import { broadsideYaw, CANOA_VIEW, CANOA_VIEW_DY, matas, mataShapes, mataSign, MATA_READ, MATA_SIGN, RODA_N, type MataKind } from "./matas";
 import { minors } from "./minor";
 import { FOREST_DENSE } from "./signReach";
 import { trailDist } from "./trails";
@@ -81,6 +81,18 @@ describe("matas(): as coisas de mata que só se veem", () => {
       const vx = m.x - ux * 8;
       const vz = m.z - uz * 8;
       expect(waterLevel(vx, vz), `${at}: o ponto de vista é seco`).toBeNull();
+    }
+  });
+
+  // Rodada 18: a canoa nº 5 ficava 3,6 m ACIMA de quem a olha a 8 m e caía no alto do quadro, contra a mata (print 103: "a canoa não está
+  // no quadro"). Cinco das oito estavam assim (3,6, 4,5, 3,3, 3,4 e 1,6 m). Quem chega olhando pra ela, 8 m antes, vê o chão dela a ±1 m
+  // do seu: a canoa fica no meio do quadro, sobre chão claro, e não acima nem abaixo da linha do olho.
+  it(`canoa: o chão no ponto de vista (${CANOA_VIEW} m antes) fica a no máximo ${CANOA_VIEW_DY} m do chão dela, em todas`, () => {
+    for (const m of list.filter((q) => q.kind === "canoa")) {
+      const a = ((m.look ?? 0) * Math.PI) / 180;
+      const vx = m.x - Math.cos(a) * CANOA_VIEW;
+      const vz = m.z - Math.sin(a) * CANOA_VIEW;
+      expect(Math.abs(groundAt(vx, vz) - groundAt(m.x, m.z)), `canoa#${m.id} ${m.x},${m.z}: ponto de vista ${vx.toFixed(1)},${vz.toFixed(1)}`).toBeLessThanOrEqual(CANOA_VIEW_DY);
     }
   });
 

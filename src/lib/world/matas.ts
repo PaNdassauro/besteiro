@@ -27,6 +27,10 @@ export type Mata = {
   look?: number;
 };
 
+/** De onde se olha a canoa (m antes dela, no rumo do `look`) e quanto o chão dali pode diferir do dela (m): mais que isso e ela cai fora do quadro. */
+export const CANOA_VIEW = 8;
+export const CANOA_VIEW_DY = 1;
+
 /** Alcance de leitura (m): o mesmo dos miúdos, o limite da mata densa. */
 export const MATA_READ = 12;
 
@@ -45,8 +49,8 @@ const DATA: readonly (readonly [MataKind, number, number] | readonly [MataKind, 
   ["carvao", -218, -130],
   ["raiz", -210, -240],
   ["roda", -196, -254],
-  ["canoa", -180, -56, 300],
-  ["canoa", -204, 36, 90],
+  ["canoa", -195, -63, 195],
+  ["canoa", -199, 15, 195],
   ["carvao", -156, -130],
   ["raiz", -138, -112],
   ["roda", -126, -206],
@@ -54,17 +58,17 @@ const DATA: readonly (readonly [MataKind, number, number] | readonly [MataKind, 
   ["raiz", -82, -212],
   ["roda", -66, -60],
   ["canoa", -20, -4, 345],
-  ["canoa", 4, 68, 270],
+  ["canoa", 13, 59, 225],
   ["carvao", -50, -204],
   ["raiz", -48, -226],
-  ["canoa", -24, 88, 105],
+  ["canoa", -25, 99, 30],
   ["roda", -36, -250],
   ["carvao", -30, -154],
   ["raiz", 34, -190],
   ["roda", 48, -170],
   ["carvao", 62, 262],
   ["carvao", 104, -270],
-  ["canoa", 160, 108, 240],
+  ["canoa", 159, 109, 195],
   ["canoa", 72, 244, 150],
   ["roda", 134, -10],
   ["carvao", 144, -90],
@@ -80,6 +84,8 @@ const DATA: readonly (readonly [MataKind, number, number] | readonly [MataKind, 
   ["carvao", 250, -106],
   ["raiz", 250, 166],
   ["roda", 250, 226],
+  // rodada 18: as canoas 5, 6, 14, 17 e 24 mudaram de lugar (mesmo índice, nenhum id muda) pra um chão que fica a ±1 m do chão de
+  // quem as olha a `CANOA_VIEW` m; antes ele ficava 1,6 a 4,5 m abaixo da canoa e ela caía no alto do quadro
   // rodada 16: as canoas saíram do miolo da mata pra borda (tinta sobre tronco não lia) e abriram dois pontos cegos
   // nos lugares antigos; fica ali uma peça que lê DENTRO da mata. No fim da lista, pra nenhum id mudar
   ["raiz", -158, -62],
