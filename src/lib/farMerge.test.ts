@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { FAR_MERGE, mergeCells, type MergeCell } from "./farMerge";
+import { FAR_MERGE, flipNeed, mergeCells, type MergeCell } from "./farMerge";
 
 const BAR = 7;
 /** Grade a partir de linhas de texto (a primeira é a de cima): `#` tinta, `.` papel; tudo solto e liso. */
@@ -54,5 +54,23 @@ describe("maioria ao longe", () => {
     expect(run(tall)).toEqual(Array.from({ length: 6 }, () => "##|..."));
     // escada: a fronteira muda de coluna a cada 2 linhas
     expect(run(["##....", "##....", "###...", "###...", "####..", "####.."])).toEqual(["##....", "##....", "###...", "###...", "####..", "####.."]);
+  });
+
+  it("na beira e no canto da tela a maioria é a mesma fração das vizinhas que existem: canto troca com 3 de 3, beira com 4 de 5", () => {
+    expect(flipNeed(8)).toBe(FAR_MERGE.flip);
+    expect(flipNeed(5)).toBe(4);
+    expect(flipNeed(3)).toBe(3);
+    const cell = (paper: boolean): MergeCell => ({ glyph: 0, paper, loose: 1 });
+    // ilha de tinta de uma célula no canto de baixo à esquerda, num campo de papel: some (antes ficava pra sempre)
+    const corner = Array.from({ length: 4 * 4 }, (_, i) => cell(i !== 0));
+    expect(mergeCells(corner, 4, 4, 9)[0].paper).toBe(true);
+    // a mesma ilha no meio da beira de baixo: some
+    const edge = Array.from({ length: 5 * 4 }, (_, i) => cell(i !== 2));
+    expect(mergeCells(edge, 5, 4, 9)[2].paper).toBe(true);
+    // bloco de 2 x 2 encostado no canto fica, como no miolo (o canto tem 0 de 3 opostas, as outras 2 de 5 ou 5 de 8)
+    const block = Array.from({ length: 4 * 4 }, (_, i) => cell(![0, 1, 4, 5].includes(i)));
+    const kept = mergeCells(block, 4, 4, 9);
+    for (const i of [0, 1, 4, 5]) expect(kept[i].paper, `célula ${i}`).toBe(false);
+    expect(FAR_MERGE.passes % 2).toBe(0);
   });
 });

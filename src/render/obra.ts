@@ -1091,13 +1091,18 @@ void main() {
   if (me.b < 0.25) return;
   bool paper = me.a > 0.5;
   float opp = 0.0;
+  float n = 0.0;
+  // só contam as vizinhas que existem: na beira e no canto da tela a maioria é a mesma fração de menos células
+  // (ver flipNeed; contando a célula da beira no lugar da que falta, o canto nunca trocava)
   for (int dy = -1; dy <= 1; dy++) {
     for (int dx = -1; dx <= 1; dx++) {
-      if (dx == 0 && dy == 0) continue;
-      if ((texelFetch(tCells, clamp(c + ivec2(dx, dy), ivec2(0), last), 0).a > 0.5) != paper) opp += 1.0;
+      ivec2 o = c + ivec2(dx, dy);
+      if ((dx == 0 && dy == 0) || o.x < 0 || o.y < 0 || o.x > last.x || o.y > last.y) continue;
+      n += 1.0;
+      if ((texelFetch(tCells, o, 0).a > 0.5) != paper) opp += 1.0;
     }
   }
-  if (opp >= ${FAR_MERGE.flip}.0) {
+  if (opp >= ceil(${FAR_MERGE.flip}.0 * n / 8.0)) {
     // quem tem traço guarda o traço na outra polaridade (poste fino vira risco); marca de tom some
     gl_FragColor = vec4(me.b > 0.75 ? me.r : 0.0, me.g, me.b, paper ? 0.0 : 1.0);
     return;

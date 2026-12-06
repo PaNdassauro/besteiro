@@ -6,11 +6,22 @@
  * Este é o espelho do passe MERGE do filtro (`render/obra.ts`); a sonda compara os dois.
  */
 export const FAR_MERGE = { flip: 6, passes: 2, straight: 4 } as const;
+// o filtro termina as voltas no alvo certo só com número par (ver `merge` em `render/obra.ts`)
+if (FAR_MERGE.passes % 2 !== 0) throw new Error("FAR_MERGE.passes tem de ser par");
+
+/**
+ * Quantas vizinhas opostas bastam pra trocar, quando só `n` das 8 existem (beira e canto da tela): a mesma fração
+ * de `flip` em 8, arredondada pra cima. Miolo (8): 6; beira (5): 4; canto (3): 3. Contando a célula da beira no
+ * lugar da vizinha que não existe, o canto nunca passava de 5 e nunca trocava.
+ */
+export function flipNeed(n: number): number {
+  return Math.ceil((FAR_MERGE.flip * n) / 8);
+}
 
 /** `loose`: 0 = não mexer (perto, figura, acento); 1 = pode trocar e a marca some; 2 = pode trocar e o traço fica. */
 export type MergeCell = { glyph: number; paper: boolean; loose: 0 | 1 | 2 };
 
-/** Uma volta. Linha 0 embaixo (como o alvo do filtro); fora da grade vale a célula da beira. `bar`: o glifo `|`. */
+/** Uma volta. Linha 0 embaixo (como o alvo do filtro); na maioria só contam as vizinhas que existem (`flipNeed`). `bar`: o glifo `|`. */
 export function mergePass(cells: readonly MergeCell[], cols: number, rows: number, last: boolean, bar: number): MergeCell[] {
   const at = (x: number, y: number): MergeCell => cells[Math.min(rows - 1, Math.max(0, y)) * cols + Math.min(cols - 1, Math.max(0, x))];
   const out: MergeCell[] = [];
@@ -22,8 +33,15 @@ export function mergePass(cells: readonly MergeCell[], cols: number, rows: numbe
         continue;
       }
       let opp = 0;
-      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx !== 0 || dy !== 0) && at(x + dx, y + dy).paper !== me.paper) opp++;
-      if (opp >= FAR_MERGE.flip) {
+      let n = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          if ((dx === 0 && dy === 0) || x + dx < 0 || x + dx > cols - 1 || y + dy < 0 || y + dy > rows - 1) continue;
+          n++;
+          if (at(x + dx, y + dy).paper !== me.paper) opp++;
+        }
+      }
+      if (opp >= flipNeed(n)) {
         out.push({ glyph: me.loose === 2 ? me.glyph : 0, paper: !me.paper, loose: me.loose });
         continue;
       }
