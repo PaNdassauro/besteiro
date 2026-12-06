@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { FOREST_FLOOR, groundTone, buildTerrain, buildTerrainTiles, coarseIndices, COARSE_STEP, TERRAIN_FAR_ENTER, TERRAIN_FAR_EXIT, TerrainLod, wantsCoarse } from "./terrainMesh";
+import { FOREST_DENSE } from "../../lib/world/signReach";
 
 const tris = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.getAttribute("position").count) / 3;
 
@@ -197,5 +198,7 @@ describe("chão de mata fechada", () => {
     expect(FOREST_FLOOR.lift).toBeLessThanOrEqual(0.1);
     expect(tone(1, 0)).toBeGreaterThan(0.6);
     expect(FOREST_FLOOR.from).toBeLessThan(FOREST_FLOOR.to);
+    // o chão clareia onde a árvore deixa de projetar sombra (mesmo corte de castsShadow)
+    expect(FOREST_FLOOR.from).toBe(FOREST_DENSE);
   });
 });

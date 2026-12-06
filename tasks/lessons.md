@@ -112,3 +112,11 @@
 - **Alcance de sinal é coisa medida em print, não desejada.** Os miúdos estavam com 24–32 m de alcance na medida de
   densidade; projetando o sinal na tela, a 25 m ele tem 3 colunas e não se distingue. Todo número de "se vê a X m"
   precisa de um print a X m com a caixa do alvo conferida.
+
+## Rodada 10 (filtro, sombra, medida)
+- **Diagnóstico de crítico é hipótese.** A besta preta no sol baixo "era o limiar de dia": medi, o fator de dia era 1,0. A causa era outra (a compensação do chão não valia pra classe "besta"). Antes de mexer na linha apontada, imprima o valor.
+- **Em 1 bit, sumir aos poucos é rarear, não clarear.** Baixar o tom de um ponto de sombra não o apaga: a rampa ainda escolhe ".". Pra sumir com a distância, baixe a PROBABILIDADE do ponto (limiar do hash preso ao mundo).
+- **Preto liso onde devia ter traço: confira os portões de distância.** A curva de nível não entrava no paredão porque ele estava a menos de 3 m e o portão era 0,6 × `near`. Dois prints com `?tune=` (um desligando cada suspeito) acharam em minutos.
+- **Exceção numa medida é modelo otimista.** "O farol passa da copa, então a mata não o tapa" deu 4,6% de chão sem nada à vista; com a geometria certa (a mata tapa o trecho do raio abaixo da copa, pra todo sinal) deu 16,6%. Regra pra todos em vez de bandeira pra um.
+- **Dividir malha pra economizar um passe custa nos outros.** Separar quem projeta sombra subiu de 727 pra 1.071 malhas em cor e geometria (todo quadro) pra aliviar o passe de sombra (de vez em quando). Atributo por instância + material de profundidade próprio resolve sem malha a mais. Conte chamadas de desenho por pose (`renderer.info`, `autoReset = false`) antes e depois.
+- **Crase em comentário de GLSL quebra o arquivo** (o shader é template string). Já estava anotado e repeti: ao editar shader por script, procure crase no texto novo antes de gravar.

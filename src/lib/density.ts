@@ -14,8 +14,11 @@ import { npcs } from "./rpg/story";
 import { field, groundAt, sample } from "./world/field";
 import { finds } from "./world/finds";
 import { HALF, PLACES, place } from "./world/layout";
+import { beaconSign } from "./world/beacons";
 import { MINOR_SIGN, minors } from "./world/minor";
 import { findSign, FIXED_SIGN, FOREST_DENSE, FOREST_MAX, seen, type Sign } from "./world/signReach";
+import { SCENERY, scenerySign } from "./world/scenery";
+import { trailSigns } from "./world/trails";
 import { WAYMARKS } from "./world/sites";
 import { world } from "./world/world";
 
@@ -179,9 +182,11 @@ export function namedReport(holeOver = 75): PayoffReport {
 
 /**
  * O sinal de cada coisa que paga. Só os FIXOS contam por padrão (lugar, achado, santuário, marco, miúdo): gente e
- * bicho andam, então não seguram a medida. `moving` os inclui (a medida antiga, só pra comparar).
+ * bicho andam, então não seguram a medida. `moving` os inclui (a medida antiga, só pra comparar). `guides` (padrão)
+ * soma as trilhas da mata (`trails.ts`, vistas a até 8 m), os faróis de mata (`beacons.ts`, por cima da copa) e as seis
+ * peças altas de campo aberto (`scenery.ts`).
  */
-export function signs(moving = false): Sign[] {
+export function signs(moving = false, guides = true): Sign[] {
   const out: Sign[] = [];
   for (const p of PLACES) out.push({ x: p.x, z: p.z, type: "lugar", ...FIXED_SIGN.lugar });
   for (const f of finds()) out.push(findSign(f));
@@ -192,6 +197,10 @@ export function signs(moving = false): Sign[] {
   }
   for (const m of WAYMARKS) out.push({ x: m.x, z: m.z, type: "marco", ...FIXED_SIGN.marco });
   for (const m of minors()) out.push({ x: m.x, z: m.z, type: "miudo", ...MINOR_SIGN[m.kind] });
+  if (guides) {
+    out.push(...trailSigns(), ...SCENERY.map(scenerySign));
+    for (const m of WAYMARKS) if (m.beacon) out.push(beaconSign(m.x, m.z, m.beacon));
+  }
   return out;
 }
 

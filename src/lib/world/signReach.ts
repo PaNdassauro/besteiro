@@ -6,7 +6,15 @@
 import { sample, field } from "./field";
 import type { Find, FindKind } from "./finds";
 
-export type Sign = { x: number; z: number; /** topo, m acima do chão do pé do sinal */ top: number; /** alcance, m */ range: number; type: string };
+export type Sign = {
+  x: number;
+  z: number;
+  /** topo, m acima do chão do pé do sinal */
+  top: number;
+  /** alcance, m */
+  range: number;
+  type: string;
+};
 
 /** Altura dos olhos do besteiro acima do chão. */
 export const EYE = 1.7;
@@ -62,9 +70,16 @@ export const FIXED_SIGN = {
 const groundY = (x: number, z: number): number => sample(field().height, x, z);
 
 /**
+ * Altura da copa da mata densa pra linha de visada: a mata só tapa o trecho do raio que passa ABAIXO disto. Um
+ * farol de 20 m se vê por cima da mata de quem está fora dela (o raio sobe antes de chegar nas árvores), mas não de
+ * dentro: ali o raio ainda está baixo e as copas em volta o tapam, como tapam qualquer outro sinal.
+ */
+export const CANOPY_BLOCK = 12;
+
+/**
  * De (x, z) a olho (`EYE` acima do chão) se vê o topo do sinal? (i) dentro do alcance; (ii) o raio do olho ao topo
- * não bate no relevo (amostra a cada `RAY_STEP`); (iii) atravessa no máximo `forestMax` (`FOREST_MAX`) de mata densa.
- * Devolve a distância horizontal se vê, ou null.
+ * não bate no relevo (amostra a cada `RAY_STEP`); (iii) atravessa no máximo `forestMax` (`FOREST_MAX`) de mata densa
+ * por baixo da copa (`CANOPY_BLOCK`). Devolve a distância horizontal se vê, ou null.
  */
 export function seen(x: number, z: number, s: Sign, forestMax = FOREST_MAX): number | null {
   const d = Math.hypot(s.x - x, s.z - z);
@@ -78,8 +93,10 @@ export function seen(x: number, z: number, s: Sign, forestMax = FOREST_MAX): num
     const t = i / n;
     const px = x + (s.x - x) * t;
     const pz = z + (s.z - z) * t;
-    if (groundY(px, pz) > y0 + (y1 - y0) * t) return null;
-    if (sample(f, px, pz) > FOREST_DENSE) {
+    const gy = groundY(px, pz);
+    const ry = y0 + (y1 - y0) * t;
+    if (gy > ry) return null;
+    if (ry - gy < CANOPY_BLOCK && sample(f, px, pz) > FOREST_DENSE) {
       inForest += d / n;
       if (inForest > forestMax) return null;
     }

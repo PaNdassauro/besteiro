@@ -22,6 +22,8 @@ import { newShadowInput, ShadowGate } from "./shadowGate";
 import { buildCrypt } from "./world/cryptMesh";
 import { PropField } from "./world/propField";
 import { FindSigns } from "./world/findSigns";
+import { Beacons } from "./world/beacons";
+import { SceneryMeshes } from "./world/scenery";
 import { buildSites, GLOW_COLOR, RUNE_GLOW } from "./world/siteMeshes";
 import { Sky } from "./world/sky";
 import { buildFarTerrain, detailTexture, TerrainLod } from "./world/terrainMesh";
@@ -74,6 +76,10 @@ export class WorldView {
   private runes: THREE.Object3D[] = [];
   private beacons: THREE.Mesh[] = [];
   private signs: FindSigns;
+  /** Faróis de mata (árvore morta, totem, fogo de caçador): um por mancha de mata densa, mais altos que a copa. */
+  private forestBeacons = new Beacons(WAYMARKS);
+  /** Cenário alto de campo aberto (cruzeiro, forca, moinho): silhueta que se lê a 70–100 m, com um miúdo no pé. */
+  private scenery = new SceneryMeshes();
   private duel = new DuelLayer();
   private actors = new Map<number, Body>();
   private folk = new Map<string, Body>();
@@ -182,7 +188,7 @@ export class WorldView {
       WAYMARKS,
       minors().map((m) => ({ id: m.id, kind: m.kind, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h })),
     ); // sinal de longe de cada achado (fumaça, mastros, cruz...)
-    this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.water.group, this.sky.group);
+    this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.forestBeacons.group, this.scenery.group, this.water.group, this.sky.group);
     this.scene.add(this.outdoors, ...this.sky.lights());
 
     // a cripta: 400 m abaixo do vale, só aparece quando se está nela
@@ -656,6 +662,7 @@ export class WorldView {
       this.terrain?.update(this.camera.position.x, this.camera.position.z);
       this.water.update(this.clock);
       this.signs.update(this.clock, this.camera.position, day, s.found, s.minorsTaken, s.marksRead);
+      this.forestBeacons.update(this.clock, day);
       for (const f of this.beacons) {
         const d = f.position.distanceTo(this.camera.position);
         // de dia é só a chama no topo da torre (crescida, virava um quadrado vermelho solto no céu); o lume cresce com a noite
@@ -699,7 +706,7 @@ export class WorldView {
     si.sx = sun.position.x - sun.target.position.x;
     si.sy = sun.position.y - sun.target.position.y;
     si.sz = sun.position.z - sun.target.position.z;
-    si.epoch = this.shadowEpoch + this.props.revision;
+    si.epoch = this.shadowEpoch + this.props.revision + this.signs.revision;
 
     // de que lado veio o golpe: na hora em que o dano sobe, guarda o rumo do inimigo em combate mais perto
     if (p.hurtT > this.lastHurtT) this.hurtFrom = this.foeD < 40 && !s.duel ? Math.atan2(this.foeZ - p.pos.z, this.foeX - p.pos.x) : null;

@@ -37,6 +37,32 @@ export const TREES: ReadonlySet<PropKind> = new Set(["pine", "pineTall", "birch"
 export function castsShadow(p: Pick<Prop, "kind" | "x" | "z">): boolean {
   return CASTS.has(p.kind) && !(TREES.has(p.kind) && forestAt(p.x, p.z) > FOREST_DENSE);
 }
+/**
+ * Profundidade do mapa de sombra pra grupo MISTO (parte projeta, parte não): a instância com `casts` 0 sai do
+ * passe (todos os vértices fora do recorte). Dividir o grupo em dois custava uma chamada de desenho a mais por
+ * quadro nos passes de cor e de geometria, pra economizar só no passe de sombra, que roda de vez em quando.
+ */
+export const DEPTH_BY_INSTANCE = (() => {
+  const m = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking });
+  m.onBeforeCompile = (sh) => {
+    sh.vertexShader = sh.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float casts;")
+      .replace("#include <project_vertex>", "#include <project_vertex>\nif (casts < 0.5) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);");
+  };
+  m.customProgramCacheKey = () => "prop:depthByInstance";
+  return m;
+})();
+/** Mesma geometria (índice e atributos são os MESMOS objetos, nada é copiado), mais o atributo por instância. */
+function withCasts(base: THREE.BufferGeometry, casts: THREE.InstancedBufferAttribute): THREE.BufferGeometry {
+  const g = new THREE.BufferGeometry();
+  g.setIndex(base.index);
+  for (const name of Object.keys(base.attributes)) g.setAttribute(name, base.attributes[name]);
+  for (const gr of base.groups) g.addGroup(gr.start, gr.count, gr.materialIndex);
+  g.boundingBox = base.boundingBox;
+  g.boundingSphere = base.boundingSphere;
+  g.setAttribute("casts", casts);
+  return g;
+}
 /** Folhagem que balança com o vento (o topo mais que a base). */
 const SWAYS: Record<PropKind, number> = {
   pine: 0.05,
@@ -87,8 +113,8 @@ export type PropGroup = {
   cz: number;
   kind: PropKind;
   variant: number;
-  /** O grupo projeta sombra (`castsShadow`): árvore de mata densa e árvore de borda ficam em grupos separados. */
-  casts: boolean;
+  /** Quantas props do grupo projetam sombra (`castsShadow`): 0, todas, ou parte (grupo misto: `DEPTH_BY_INSTANCE`). */
+  casting: number;
   props: Prop[];
   minX: number;
   maxX: number;
@@ -107,14 +133,14 @@ export function groupProps(props: readonly Prop[]): PropGroup[] {
     const cz = Math.floor(p.z / PROP_CHUNK);
     const variant = variantOf(p, PROP_VARIANTS[p.kind]);
     const sub = PROP_FAR_KINDS.has(p.kind) ? `${Math.floor(p.x / PROP_FAR_CELL)},${Math.floor(p.z / PROP_FAR_CELL)}` : `${cx},${cz}`;
-    const casts = castsShadow(p);
-    const key = `${sub},${p.kind},${variant},${casts ? 1 : 0}`;
+    const key = `${sub},${p.kind},${variant}`;
     let g = groups.get(key);
     if (!g) {
-      g = { cx, cz, kind: p.kind, variant, casts, props: [], minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+      g = { cx, cz, kind: p.kind, variant, casting: 0, props: [], minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
       groups.set(key, g);
     }
     g.props.push(p);
+    if (castsShadow(p)) g.casting++;
     g.minX = Math.min(g.minX, p.x);
     g.maxX = Math.max(g.maxX, p.x);
     g.minZ = Math.min(g.minZ, p.z);
@@ -246,7 +272,11 @@ export class PropField {
   private build(slot: Slot): THREE.InstancedMesh {
     const { kind, variant, props } = slot.group;
     const mats = this.materials(kind);
-    const geo = this.geometry(kind, variant);
+    const base = this.geometry(kind, variant);
+    // grupo misto: o atributo por instância diz ao passe de sombra quem projeta
+    const mixed = slot.group.casting > 0 && slot.group.casting < props.length;
+    const flags = mixed ? new THREE.InstancedBufferAttribute(new Float32Array(props.length), 1) : null;
+    const geo = flags ? withCasts(base, flags) : base;
     const mesh = new THREE.InstancedMesh(geo, mats.color, props.length);
     let maxScale = 0;
     for (let i = 0; i < props.length; i++) {
@@ -256,6 +286,7 @@ export class PropField {
       this.dummy.scale.setScalar(p.s);
       this.dummy.updateMatrix();
       mesh.setMatrixAt(i, this.dummy.matrix);
+      if (flags) flags.setX(i, castsShadow(p) ? 1 : 0);
       // neve nas alturas clareia a planta; e cada uma um tiquinho diferente da vizinha
       // a linha da neve é uma linha: numa faixa de poucos metros a árvore passa de tinta a papel (subindo aos
       // poucos, a encosta do cume era papel picado: cada pinheiro de um lado do limiar)
@@ -273,7 +304,8 @@ export class PropField {
       sphere.radius += SWAYS[kind] * h * maxScale * 1.5;
     }
     mesh.frustumCulled = true;
-    mesh.castShadow = slot.group.casts;
+    mesh.castShadow = slot.group.casting > 0;
+    if (flags) mesh.customDepthMaterial = DEPTH_BY_INSTANCE;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     mesh.visible = false;
@@ -287,12 +319,15 @@ export class PropField {
   /** Malha simples do grupo (uma vez): divide com a cheia as matrizes, as cores, a esfera e os materiais. */
   private buildFar(slot: Slot, near: THREE.InstancedMesh): THREE.InstancedMesh {
     const { kind, variant } = slot.group;
-    const far = new THREE.InstancedMesh(this.farGeometry(kind, variant), near.material, near.count);
+    const flags = near.geometry.getAttribute("casts");
+    const base = this.farGeometry(kind, variant);
+    const far = new THREE.InstancedMesh(flags instanceof THREE.InstancedBufferAttribute ? withCasts(base, flags) : base, near.material, near.count);
     far.instanceMatrix = near.instanceMatrix;
     far.instanceColor = near.instanceColor;
     far.boundingSphere = near.boundingSphere ? near.boundingSphere.clone() : null;
     far.frustumCulled = true;
     far.castShadow = near.castShadow;
+    far.customDepthMaterial = near.customDepthMaterial;
     far.receiveShadow = near.receiveShadow;
     far.matrixAutoUpdate = false;
     far.visible = false;

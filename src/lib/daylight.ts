@@ -14,6 +14,23 @@ export function sunDir(hours: number): V3 {
   return { x: x / l, y: (y * Math.cos(tilt)) / l, z: (y * Math.sin(tilt)) / l };
 }
 
+/**
+ * Altura mínima da LUZ (sombreamento e mapa de sombra). O disco do sol no céu segue o caminho de verdade, mas a
+ * luz para de descer aqui (~27°, o sol das 16 h): a sombra de um pinheiro de 12 m fica em ~24 m. Com a luz a 13°
+ * (17 h) a sombra passava de 50 m, cobria a encruzilhada inteira de tinta e a estrada sumia; faixa de sombra comprida
+ * no chão lia como rio.
+ */
+export const LIGHT_MIN_Y = 0.45;
+/** Direção da luz do sol numa hora: `sunDir`, com a altura presa em `LIGHT_MIN_Y` (o rumo no chão não muda). */
+export function lightDir(hours: number): V3 {
+  const s = sunDir(hours);
+  if (s.y >= LIGHT_MIN_Y) return s;
+  const flat = Math.hypot(s.x, s.z);
+  if (flat < 1e-6) return { x: 0, y: 1, z: 0 };
+  const k = Math.sqrt(1 - LIGHT_MIN_Y * LIGHT_MIN_Y) / flat;
+  return { x: s.x * k, y: LIGHT_MIN_Y, z: s.z * k };
+}
+
 /** Quanto é dia: 0 de noite, 1 com o sol alto. Transição no nascer e no pôr. */
 export function dayK(hours: number): number {
   const y = sunDir(hours).y;
@@ -28,7 +45,7 @@ export const AMBIENT_LIGHT = { night: 0.45, day: 0.6 } as const;
 /** Luz que o chão plano recebe a uma hora (ambiente + sol × altura do sol), nas unidades das luzes da cena. */
 export function flatLight(hours: number): number {
   const day = dayK(hours);
-  return AMBIENT_LIGHT.night + AMBIENT_LIGHT.day * day + SUN_LIGHT * day * Math.max(0, sunDir(hours).y);
+  return AMBIENT_LIGHT.night + AMBIENT_LIGHT.day * day + SUN_LIGHT * day * lightDir(hours).y;
 }
 
 /**

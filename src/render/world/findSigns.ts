@@ -521,6 +521,8 @@ export class FindSigns {
   private minorSolid: THREE.BufferAttribute | null = null;
   private minorPale: THREE.BufferAttribute | null = null;
   private takenSeen = -1;
+  /** Sobe quando um sinal alto some (miúdo pego): a sombra dele precisa sair do mapa de sombra. */
+  revision = 0;
   /** tudo o que se mexe: nunca projeta sombra (o mapa de sombra só se refaz quando algo muda) */
   readonly animated: THREE.Mesh[] = [];
   private flags: FlagSpec[] = [];
@@ -752,6 +754,7 @@ export class FindSigns {
     for (const sp of this.minorSpans) {
       if (sp.gone || !taken.includes(sp.id)) continue;
       sp.gone = true;
+      this.revision++;
       for (const [attr, [from, to]] of [[this.minorSolid, sp.solid], [this.minorPale, sp.pale]] as const) {
         if (!attr || to <= from) continue;
         const arr = attr.array as Float32Array;

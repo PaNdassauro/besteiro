@@ -2,6 +2,7 @@ import { place, PLACES, ROADS, bridgeSpots, LAKE, roadDist, type PlaceId, type P
 import { hash2 } from "./noise";
 import { groundAt, waterLevel } from "./field";
 import { finds, type Find } from "./finds";
+import type { BeaconKind } from "./beacons";
 import { MINOR_PIECE, minors } from "./minor";
 import { lakeRadius, riverAt } from "./terrain";
 import type { Structure, StructureKind } from "./types";
@@ -614,7 +615,9 @@ function findSites(b: Builder, f: Find): void {
  * `WAYMARKS` = `marco.<i>` em `rpg/lore.ts`, prêmio em `rpg/minorRewards.ts`). Cada tipo é um arranjo de peças que já existem.
  */
 export type WaymarkKind = "moledro" | "menir" | "ruina" | "estatua" | "varal" | "cova";
-export const WAYMARKS: readonly { x: number; z: number; kind: WaymarkKind }[] = [
+/** `beacon`: o marco fica no pé de um farol de mata (`beacons.ts`), no miolo de uma mancha de mata densa. */
+export type Waymark = { x: number; z: number; kind: WaymarkKind; beacon?: BeaconKind };
+export const WAYMARKS: readonly Waymark[] = [
   { x: -290, z: -190, kind: "menir" },
   { x: -282, z: -122, kind: "varal" },
   { x: -278, z: -242, kind: "ruina" },
@@ -634,6 +637,13 @@ export const WAYMARKS: readonly { x: number; z: number; kind: WaymarkKind }[] = 
   { x: -116, z: 6, kind: "estatua" },
   { x: 172, z: 236, kind: "ruina" },
   { x: -276, z: 36, kind: "varal" },
+  // 18 a 23: no pé de um farol de mata (ver `beacons.ts`), no miolo das manchas de mata densa; sem frasco, como 12 a 17
+  { x: -84, z: -44, kind: "varal", beacon: "fogo" },
+  { x: 192, z: -44, kind: "cova", beacon: "arvore" },
+  { x: 64, z: 240, kind: "menir", beacon: "totem" },
+  { x: 228, z: 124, kind: "varal", beacon: "fogo" },
+  { x: 140, z: -264, kind: "cova", beacon: "arvore" },
+  { x: -100, z: 224, kind: "menir", beacon: "totem" },
 ];
 
 function waymarks(b: Builder): void {

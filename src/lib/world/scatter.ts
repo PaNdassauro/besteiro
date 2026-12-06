@@ -2,6 +2,8 @@ import { field, groundAt, sample, slopeField } from "./field";
 import { HALF } from "./layout";
 import { hash2, smoothstep } from "./noise";
 import { PEAK, SNOW_LINE } from "./terrain";
+import { SCENERY_CLEAR, sceneryDist } from "./scenery";
+import { TRAIL_CLEAR, trailDist } from "./trails";
 import type { Prop, PropKind } from "./types";
 
 /** Até onde além do vale jogável ainda nasce mato (só pra paisagem da serra). */
@@ -166,6 +168,9 @@ export function scatterKind(rule: Rule, seed: number, keepout: (x: number, z: nu
       if (peakDist(x, z) < 46) continue;
       const s = spotAt(x, z);
       if (s.road < rule.clear || s.place < rule.clear) continue;
+      // trilha pisada na mata: nada nasce em cima dela
+      if (trailDist(x, z) < TRAIL_CLEAR) continue;
+      if (sceneryDist(x, z) < SCENERY_CLEAR) continue;
       if (rule.kind !== "reeds" && s.water < 0) continue;
       if (r0 >= rule.density(s)) continue;
       const k = hash2(ix, iz, seed + 3);

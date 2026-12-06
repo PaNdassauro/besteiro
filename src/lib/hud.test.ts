@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { bar, compass, compassMarks, num, snapCenter, snapUp, wrapList, yawTo } from "./hud";
+import { CAPTION_WINDOW, MARKER_LABEL, bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, wrapList, yawTo, type Marker } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -212,8 +212,8 @@ describe("marcadores da bússola", () => {
 
   it("fora da faixa: sem `pin` some; com `pin` gruda na ponta do lado certo, com seta", () => {
     expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: left, glyph: "o" }]).trim()).toBe("");
-    expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: left, glyph: "!", pin: true }]).startsWith("<!")).toBe(true);
-    expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: right, glyph: "!", pin: true }]).endsWith("!>")).toBe(true);
+    expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: left, glyph: "!", pin: true }]).startsWith("< !")).toBe(true);
+    expect(compassMarks(0, 41, Math.PI / 2, [{ yaw: right, glyph: "!", pin: true }]).endsWith("! >")).toBe(true);
   });
 
   it("na mesma coluna, o marcador com `pin` vence, venha antes ou depois", () => {
@@ -232,6 +232,80 @@ describe("marcadores da bússola", () => {
     ]);
     expect(s.replace(/ /g, "")).toBe("o?");
     expect(Math.abs(s.indexOf("o") - s.indexOf("?"))).toBe(3);
+  });
+});
+
+describe("seta de sinal na borda", () => {
+  const left = yawTo(0, 0, -50, 0);
+  const right = yawTo(0, 0, 50, 0);
+
+  it("a seta fica separada do sinal e a faixa mantém a largura", () => {
+    const l = compassMarks(0, 41, Math.PI / 2, [{ yaw: left, glyph: "!", pin: true }]);
+    const r = compassMarks(0, 41, Math.PI / 2, [{ yaw: right, glyph: "!", pin: true }]);
+    expect(l.trimEnd()).toBe("< !");
+    expect(r.trimStart()).toBe("! >");
+    expect(l).toHaveLength(41);
+    expect(r).toHaveLength(41);
+  });
+});
+
+describe("legenda da bússola", () => {
+  const W = 63;
+  const at = (deg: number): number => (-deg * Math.PI) / 180; // graus à direita do olhar (yaw 0)
+  const tumulo: Marker = { yaw: 0, glyph: "!", name: "Túmulo do Vigia", dist: 120 };
+
+  it("sinal no centro: `<sinal> <nome> · <distância> m`, centrado na largura da bússola", () => {
+    const s = compassCaption(0, W, [tumulo]);
+    expect(s.trim()).toBe("! Túmulo do Vigia · 120 m");
+    expect(s).toHaveLength(W);
+    expect(s.length - s.trimStart().length).toBe(Math.floor((W - s.trim().length) / 2));
+  });
+
+  it("a distância sai em metros inteiros", () => {
+    expect(compassCaption(0, W, [{ ...tumulo, dist: 119.6 }]).trim()).toBe("! Túmulo do Vigia · 120 m");
+  });
+
+  it("janela angular: dentro de ±12° entra, fora não", () => {
+    expect(CAPTION_WINDOW).toBeCloseTo((12 * Math.PI) / 180, 12);
+    expect(compassCaption(0, W, [{ ...tumulo, yaw: at(11.9) }]).trim()).not.toBe("");
+    expect(compassCaption(0, W, [{ ...tumulo, yaw: at(-11.9) }]).trim()).not.toBe("");
+    expect(compassCaption(0, W, [{ ...tumulo, yaw: at(12.5) }]).trim()).toBe("");
+    expect(compassCaption(0, W, [{ ...tumulo, yaw: at(-12.5) }]).trim()).toBe("");
+  });
+
+  it("a janela vale em volta do olhar, não do norte", () => {
+    const east = yawTo(0, 0, 50, 0);
+    expect(compassCaption(east, W, [{ ...tumulo, yaw: east }]).trim()).not.toBe("");
+    expect(compassCaption(east, W, [tumulo]).trim()).toBe("");
+  });
+
+  it("nenhum sinal na janela: a linha fica vazia (só espaços, mesma largura)", () => {
+    expect(compassCaption(0, W, [])).toBe(" ".repeat(W));
+    expect(compassCaption(0, W, [{ ...tumulo, yaw: Math.PI }])).toBe(" ".repeat(W));
+  });
+
+  it("dois na janela: ganha o mais perto do centro", () => {
+    const a: Marker = { yaw: at(8), glyph: "o", name: "Lago Espelho", dist: 10 };
+    const b: Marker = { yaw: at(-3), glyph: "o", name: "Mina Velha", dist: 300 };
+    expect(compassCaption(0, W, [a, b]).trim()).toBe("o Mina Velha · 300 m");
+    expect(compassCaption(0, W, [b, a]).trim()).toBe("o Mina Velha · 300 m");
+  });
+
+  it("empate no rumo: ganha o mais perto em distância", () => {
+    const far: Marker = { yaw: at(5), glyph: "o", name: "Forte Quebrado", dist: 200 };
+    const near: Marker = { yaw: at(5), glyph: "?", dist: 90 };
+    expect(compassCaption(0, W, [far, near]).trim()).toBe("? lugar novo · 90 m");
+    expect(compassCaption(0, W, [near, far]).trim()).toBe("? lugar novo · 90 m");
+  });
+
+  it("sem nome, usa o rótulo do tipo (o da legenda da pausa)", () => {
+    expect(compassCaption(0, W, [{ yaw: 0, glyph: "?", dist: 40 }]).trim()).toBe(`? ${MARKER_LABEL["?"]} · 40 m`);
+    expect(compassCaption(0, W, [{ yaw: 0, glyph: "$", dist: 7 }]).trim()).toBe("$ seu ouro · 7 m");
+  });
+
+  it("nome comprido é cortado na largura, sem estourar a caixa", () => {
+    const s = compassCaption(0, 20, [{ yaw: 0, glyph: "o", name: "Acampamento dos Caçadores", dist: 500 }]);
+    expect(s).toHaveLength(20);
   });
 });
 

@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { AMBIENT_LIGHT, dayK, SUN_LIGHT, sunDir } from "../../lib/daylight";
+import { AMBIENT_LIGHT, dayK, lightDir, SUN_LIGHT, sunDir } from "../../lib/daylight";
 import { lightHours } from "../shadowGate";
 import { NO_OUTLINE_LAYER } from "../obra";
 
@@ -209,8 +209,9 @@ export class Sky {
     this.sun.intensity = SUN_LIGHT * day;
     this.sun.color.copy(this.sunDay).lerp(this.sunDusk, dusk * 0.7);
     // a luz anda em degraus de ~1° (o disco no céu segue contínuo): senão o mapa de sombra se refaz sem parar
-    const ls = sunDir(lightHours(hours));
-    this.lightDir.set(ls.x, Math.max(0.05, ls.y), ls.z).multiplyScalar(220);
+    // e não desce abaixo de LIGHT_MIN_Y: sombra comprida, mas que não cobre o mundo
+    const ls = lightDir(lightHours(hours));
+    this.lightDir.set(ls.x, ls.y, ls.z).multiplyScalar(220);
     this.snapFocus(focus);
     this.sun.position.copy(this.snapped).add(this.lightDir);
     this.sun.target.position.copy(this.snapped);

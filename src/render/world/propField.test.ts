@@ -5,7 +5,7 @@ import { world } from "../../lib/world/world";
 import { PROP_FAR_KINDS } from "../props";
 import { FOREST_DENSE } from "../../lib/world/signReach";
 import { forestAt } from "../../lib/world/terrain";
-import { castsShadow, FAR_ENTER, FAR_EXIT, groupProps, PROP_CHUNK, PROP_FAR_CELL, PropField, PROP_RANGE, TREES, wantsFar } from "./propField";
+import { castsShadow, DEPTH_BY_INSTANCE, FAR_ENTER, FAR_EXIT, groupProps, PROP_CHUNK, PROP_FAR_CELL, PropField, PROP_RANGE, TREES, wantsFar } from "./propField";
 
 describe("groupProps", () => {
   const w = world();
@@ -28,18 +28,32 @@ describe("groupProps", () => {
     expect(seen.size).toBe(w.props.length);
   }, 30_000); // o mundo tem centenas de milhares de props: com a máquina carregada passa dos 5 s padrão
 
-  it("árvore em mata densa não projeta sombra; a de borda e de campo projeta, e cada grupo é de um tipo só", () => {
+  it("árvore em mata densa não projeta sombra; a de borda e de campo projeta, e o grupo conta quantas projetam", () => {
     let dense = 0;
     let open = 0;
+    let mixed = 0;
+    const keys = new Set<string>();
     for (const g of groups) {
-      for (const p of g.props) expect(castsShadow(p)).toBe(g.casts);
-      if (!TREES.has(g.kind)) continue;
+      expect(g.casting).toBe(g.props.filter((p) => castsShadow(p)).length);
+      if (!TREES.has(g.kind)) {
+        // fora as árvores, o grupo é de um jeito só: todas projetam ou nenhuma
+        expect(g.casting === 0 || g.casting === g.props.length).toBe(true);
+        continue;
+      }
+      if (g.casting > 0 && g.casting < g.props.length) mixed++;
       for (const p of g.props) {
-        expect(forestAt(p.x, p.z) > FOREST_DENSE).toBe(!g.casts);
-        if (g.casts) open++;
+        expect(forestAt(p.x, p.z) > FOREST_DENSE).toBe(!castsShadow(p));
+        if (castsShadow(p)) open++;
         else dense++;
       }
+      // quem projeta não entra na chave: um grupo por (célula, tipo, variante), sem malha a mais por quadro
+      const far = `${Math.floor(g.props[0].x / PROP_FAR_CELL)},${Math.floor(g.props[0].z / PROP_FAR_CELL)}`;
+      const key = `${far},${g.kind},${g.variant}`;
+      expect(keys.has(key)).toBe(false);
+      keys.add(key);
     }
+    // há grupo misto (a borda da mata corta a célula): é pra ele que existe a profundidade por instância
+    expect(mixed).toBeGreaterThan(100);
     // a mata densa tem a maior parte das árvores, mas sobra árvore solta com sombra pra assentar no chão
     expect(dense).toBeGreaterThan(open);
     expect(open).toBeGreaterThan(500);
@@ -102,6 +116,38 @@ describe("PropField", () => {
     built.forEach((m, i) => expect(m.instanceMatrix.array).toBe(arrayBefore[i]));
     f.update(vau.x + 2000, vau.z, 2);
     expect(built.filter((m) => m.visible).length).toBe(0);
+  });
+
+  it("grupo misto: a sombra é decidida por instância (atributo `casts`), sem dividir a malha", () => {
+    const f = new PropField(w);
+    f.update(240, -15, 0); // miolo de mata densa, com borda dentro do alcance
+    const built = [...f.group.children] as THREE.InstancedMesh[];
+    const m4 = new THREE.Matrix4();
+    const v = new THREE.Vector3();
+    let mixed = 0;
+    for (const m of built) {
+      const flags = m.geometry.getAttribute("casts");
+      if (!flags) {
+        expect(m.customDepthMaterial).toBeUndefined();
+        continue;
+      }
+      mixed++;
+      expect(flags).toBeInstanceOf(THREE.InstancedBufferAttribute);
+      expect(flags.count).toBe(m.count);
+      expect(m.castShadow).toBe(true);
+      expect(m.customDepthMaterial).toBe(DEPTH_BY_INSTANCE);
+      let on = 0;
+      for (let i = 0; i < m.count; i++) {
+        m.getMatrixAt(i, m4);
+        v.setFromMatrixPosition(m4);
+        // só árvore tem grupo misto: projeta quem está fora da mata densa
+        expect(flags.getX(i)).toBe(forestAt(v.x, v.z) > FOREST_DENSE ? 0 : 1);
+        on += flags.getX(i);
+      }
+      expect(on).toBeGreaterThan(0);
+      expect(on).toBeLessThan(m.count);
+    }
+    expect(mixed).toBeGreaterThan(0);
   });
 
   it("o miúdo some antes do que é grande, e o que balança traz o material de contorno", () => {
@@ -196,6 +242,8 @@ describe("PropField: nível distante", () => {
       expect(far.userData.geoMaterial).toBe(near.userData.geoMaterial);
       expect(far.layers.mask).toBe(near.layers.mask);
       expect(far.castShadow).toBe(near.castShadow);
+      expect(far.customDepthMaterial).toBe(near.customDepthMaterial);
+      expect(far.geometry.getAttribute("casts")).toBe(near.geometry.getAttribute("casts"));
       expect(far.receiveShadow).toBe(near.receiveShadow);
       expect(far.frustumCulled).toBe(true);
       expect(far.boundingSphere).not.toBeNull();

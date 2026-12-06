@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassMarks, num, snapCenter, snapUp, wrapList, yawTo, type Marker } from "./lib/hud";
+import { bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, wrapList, yawTo, type Marker } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -409,11 +409,19 @@ function setText(e: HTMLElement, text: string): void {
 }
 
 /** Como cada caixa do HUD se prende à grade de células: lado, margem (em células) e linha. */
-type Anchor = { el: HTMLElement; x: "left" | "center" | "right"; cols: number; y: "top" | "bottom" | number; rows: number };
+type Anchor = {
+  el: HTMLElement;
+  x: "left" | "center" | "right";
+  cols: number;
+  y: "top" | "bottom" | number;
+  rows: number;
+  /** Caixa de cima: esta começa uma célula abaixo dela (a bússola cresce com a legenda e não pode cobrir a barra do chefe). */
+  below?: HTMLElement;
+};
 const ANCHORS: Anchor[] = [
   { el: questEl, x: "left", cols: 2, y: "top", rows: 1 },
   { el: compassEl, x: "center", cols: 0, y: "top", rows: 1 },
-  { el: bossEl, x: "center", cols: 0, y: "top", rows: 6 },
+  { el: bossEl, x: "center", cols: 0, y: "top", rows: 0, below: compassEl },
   { el: whereEl, x: "right", cols: 2, y: "top", rows: 1 },
   { el: vitalsEl, x: "left", cols: 2, y: "bottom", rows: 1 },
   { el: bowEl, x: "right", cols: 2, y: "bottom", rows: 1 },
@@ -451,7 +459,8 @@ function snapHud(): void {
     st.width = `${w}px`;
     st.height = `${h}px`;
     st.left = `${a.x === "left" ? a.cols * cw : a.x === "right" ? W - a.cols * cw - w : snapCenter(W, w, cw)}px`;
-    st.top = `${a.y === "top" ? a.rows * ch : a.y === "bottom" ? H - a.rows * ch - h : Math.round((H * a.y) / ch) * ch}px`;
+    const under = a.below ? (Number.parseFloat(a.below.style.top) || 0) + (Number.parseFloat(a.below.style.height) || 0) + ch : 0;
+    st.top = `${a.below ? under : a.y === "top" ? a.rows * ch : a.y === "bottom" ? H - a.rows * ch - h : Math.round((H * a.y) / ch) * ch}px`;
   }
 }
 
@@ -503,11 +512,11 @@ const PERK_NOTE: Record<string, string> = {
   flask: "cabe +1 poção na bolsa, pra sempre",
 };
 
-function activeTarget(): { x: number; z: number } | null {
+function activeTarget(): { x: number; z: number; title: string } | null {
   const list = journal(game.story);
-  for (const e of list) if (!e.done && e.target) return e.target;
+  for (const e of list) if (!e.done && e.target) return { ...e.target, title: e.title };
   // antes da primeira missão o objetivo é chegar à vila: sem isso a bússola abre vazia
-  if (list.length === 0) return place("vau");
+  if (list.length === 0) return { x: place("vau").x, z: place("vau").z, title: "A Estrada do Sul" };
   return null;
 }
 
@@ -646,26 +655,29 @@ function drawHud(): void {
   const p = game.player;
   const st = game.story;
   const markers: Marker[] = [];
-  const known: { d: number; yaw: number }[] = [];
+  const known: { d: number; yaw: number; name: string }[] = [];
   if (game.zone !== "cripta") {
     for (const pl of PLACES) {
       if (pl.discover <= 0) continue;
       const d = Math.hypot(pl.x - p.pos.x, pl.z - p.pos.z);
       if (d < 12) continue;
-      if (game.discovered.includes(pl.id)) known.push({ d, yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z) });
-      else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?" });
+      if (game.discovered.includes(pl.id)) known.push({ d, yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), name: pl.name });
+      // lugar ainda não descoberto: sem nome (seria spoiler), a legenda diz só "lugar novo"
+      else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?", dist: d });
     }
     // dos lugares conhecidos, só os três mais perto: com todos, a faixa vira "o o o ! o" e não diz nada
     known.sort((a, b) => a.d - b.d);
-    for (const k of known.slice(0, COMPASS_KNOWN)) markers.push({ yaw: k.yaw, glyph: "o" });
-    if (game.sack) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, game.sack.x, game.sack.z), glyph: "$" });
+    for (const k of known.slice(0, COMPASS_KNOWN)) markers.push({ yaw: k.yaw, glyph: "o", name: k.name, dist: k.d });
+    if (game.sack) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, game.sack.x, game.sack.z), glyph: "$", dist: Math.hypot(game.sack.x - p.pos.x, game.sack.z - p.pos.z) });
     // no duelo o `!` segue a cabeça do dragão (ele voa em volta: sem isso some do quadro e ninguém acha)
     const head = game.duel?.dragon.spine[0];
-    const t = head ? { x: summit().x + head.x, z: summit().z + head.z } : activeTarget();
-    if (t && Math.hypot(t.x - p.pos.x, t.z - p.pos.z) > 6) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!", pin: true });
+    const t = head ? { x: summit().x + head.x, z: summit().z + head.z, title: game.duel?.dragon.species.name ?? "" } : activeTarget();
+    const td = t ? Math.hypot(t.x - p.pos.x, t.z - p.pos.z) : 0;
+    // nome do `!`: o dragão no duelo; fora dele, o título da missão que ele marca
+    if (t && td > 6) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!", pin: true, name: t.title || undefined, dist: td });
   }
-  // duas linhas: os rumos em cima, os sinais embaixo (colados nas letras, "?E" parecia dúvida do jogo)
-  setText(compassEl, `<${compass(p.yaw, 61, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, 61, COMPASS_SPAN, markers)} `);
+  // três linhas: os rumos, os sinais (colados nas letras, "?E" parecia dúvida do jogo) e a legenda do sinal no centro
+  setText(compassEl, `<${compass(p.yaw, 61, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, 61, COMPASS_SPAN, markers)} \n ${compassCaption(p.yaw, 61, markers)} `);
   const where = game.zone === "cripta" ? "Túmulo de Ossofundo" : game.zone === "duelo" ? "Pico da Cinza" : game.at ? place(game.at).name : "Brumafria";
   setText(whereEl, game.zone === "cripta" ? where : `${where}\n${clockText(game.hours)} · ${dayPart(game.hours)}`);
 

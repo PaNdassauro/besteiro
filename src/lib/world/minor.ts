@@ -70,18 +70,18 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["aljava", -104.1, 266.6],
   ["aljava", -231.5, -158.7],
   ["toca", -267, 78.9],
-  ["pedra", 180, 60],
+  ["pedra", 121.6, 79.8], // no pé de "Forca do Juiz Cego" (`scenery.ts`)
   ["alforje", 268.2, 107.7],
   ["toca", 98.2, -270],
   ["aljava", -180, 120],
   ["erva", -103.6, 198.3],
-  ["pedra", -269.8, 15.8],
+  ["pedra", -234, 12.5], // no pé de "Forca Sem Corda" (`scenery.ts`)
   ["toca", 283.4, 27.5],
   ["toca", -42, 80.3],
   ["aljava", 40.8, -149.4],
   ["aljava", 230, -210],
   ["toca", -109.8, 119],
-  ["pedra", 10, 100],
+  ["pedra", 44.1, 78.6], // no pé de "Cruzeiro da Viúva" (`scenery.ts`)
   ["alforje", -100.8, -70.6],
   ["toca", -273, 193.8],
   ["aljava", -230, -220],
@@ -94,7 +94,7 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["toca", -89, -184.8],
   ["pedra", -200, 230],
   ["alforje", 90, -80],
-  ["toca", 130, 70],
+  ["toca", -6.5, 188], // no pé de "Moinho da Estiagem" (`scenery.ts`)
   ["aljava", 140.3, 242],
   ["erva", 0.2, -121],
   ["pedra", 30, -210],
@@ -130,7 +130,7 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["toca", 130, -220],
   ["aljava", -230, 0],
   ["erva", -170.2, 201],
-  ["pedra", -133.8, -168.7],
+  ["pedra", -41.2, -114.5], // no pé de "Cruzeiro dos Três Dias" (`scenery.ts`)
   ["toca", -60, 200],
   ["toca", -60.8, 265.1],
   ["aljava", 190, -230],
@@ -144,7 +144,7 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["erva", -200, -48],
   ["pedra", 220, 84],
   ["toca", 100, 264],
-  ["toca", -268, -140],
+  ["toca", -244.5, -82.4], // no pé de "Moinho do Moleiro Surdo" (`scenery.ts`)
   ["toca", 180, -140],
   ["pedra", 240, 4],
   ["toca", -76, -236],

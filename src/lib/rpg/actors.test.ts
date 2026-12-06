@@ -27,6 +27,7 @@ import {
   wolfDrawScale,
   WOLF_HIT_MAX,
   wolfHitScale,
+  wolfSpheres,
   WOLF_NEAR_MISS,
   WOLF_PACK_R,
   WOLF_RUSH_FAR,
@@ -150,14 +151,22 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
     expect(wolfDrawScale(24)).toBeCloseTo(2, 5);
     expect(k24).toBe(WOLF_HIT_MAX); // a 24 m o desenho é ×2 e a esfera ×1,2: a esfera é 60% do desenho
     expect(k24 / wolfDrawScale(24)).toBeCloseTo(0.6, 5);
-    const y = WOLF_BODY.y * k24;
-    const span = WOLF_BODY.span * k24;
-    const reach = (WOLF_BODY.span + WOLF_BODY.r) * k24; // focinho e cauda
+    for (const d of [0, 3, 10, 24, 40]) expect(wolfSpheres(v3(0, 0, 0), 0, d)[0].r).toBeLessThanOrEqual(WOLF_BODY.r * WOLF_HIT_MAX + 1e-9); // o raio nunca passa de 1,2×
+    // os centros seguem o desenho (×2 a 24 m); o raio fica em WOLF_HIT_MAX
+    const y = WOLF_BODY.y * wolfDrawScale(24);
+    const span = WOLF_BODY.span * wolfDrawScale(24);
+    const reach = span + WOLF_BODY.r * k24; // focinho e cauda
     expect(hitsSide(24, -span, y)).toBe(true); // ombro (focinho pro -x)
     expect(hitsSide(24, span, y)).toBe(true); // anca
     expect(hitsSide(24, -reach + 0.05, y)).toBe(true); // na ponta do focinho
     expect(hitsSide(24, -(reach + 0.15), y)).toBe(false); // um palmo adiante do focinho
     expect(hitsSide(24, reach + 0.15, y)).toBe(false); // atrás da cauda
+  });
+
+  it("a 24 m um virote mirado no centro da cabeça desenhada acerta ", () => {
+    // cabeça no desenho: a ~0,7 m à frente do centro do corpo e a ~0,8 m do chão, tudo ×escala do desenho
+    const k = wolfDrawScale(24);
+    expect(hitsSide(24, -0.7 * k, 0.8 * k)).toBe(true);
   });
 
   it("de perto (3 m: o desenho é ×1,3 e a esfera ×1,2) a caixa segue justa: meio metro além do focinho já erra", () => {
@@ -491,7 +500,7 @@ describe("bichos", () => {
     const other = put(r, "bandido", 5, 0);
     tick(r, 30);
     expect(near.alerted || near.state !== "idle").toBe(false);
-    bolt(r, 0, 0.45, 5, 1);
+    bolt(r, 0, 1.2, 5, 1); // a 70 m o desenho é ×2: o corpo está a 1,2 m do chão
     tick(r, 20);
     expect(a.hp).toBeLessThan(a.maxHp);
     expect(a.alerted).toBe(true);
@@ -735,9 +744,9 @@ describe("a matilha acorda junta", () => {
 
   it("a zona do crítico do lobo é a dos 22% de cima da caixa de acerto (não a do desenho nem a da regra)", () => {
     for (const dist of [3, 24]) {
-      const top = (WOLF_BODY.y + WOLF_BODY.r) * wolfHitScale(dist);
+      const top = WOLF_BODY.y * wolfDrawScale(dist) + WOLF_BODY.r * wolfHitScale(dist);
       expect(critHeight("lobo", dist)).toBeCloseTo(top * 0.78, 5);
-      expect(critHeight("lobo", dist)).toBeGreaterThan(wolfHitScale(dist) * WOLF_BODY.y); // acima do centro das esferas
+      expect(critHeight("lobo", dist)).toBeGreaterThan(wolfDrawScale(dist) * WOLF_BODY.y); // acima do centro das esferas
     }
     expect(critHeight("bandido", 10)).toBeCloseTo(ACTOR.bandido.height * 0.78, 5);
   });

@@ -404,6 +404,24 @@ describe("pedra riscada e marcos", () => {
     expect(s.xp).toBe((WAYMARKS.length - MARCOS_CORE) * MARCO_XP);
   });
 
+  it("QUAISQUER 12 marcos lidos dão o frasco (não só os 12 primeiros), uma vez, e o texto diz que 12 de 18 bastam", () => {
+    const s = createStory();
+    const stats = baseStats();
+    const before = stats.maxFlasks;
+    const read: number[] = [];
+    const picked = [...Array.from({ length: WAYMARKS.length }, (_, i) => i)].filter((i) => i % 3 !== 0).slice(0, MARCOS_CORE + 1); // pula alguns dos 12 primeiros
+    expect(picked.some((i) => i >= MARCOS_CORE)).toBe(true);
+    let first: StoryEvent[] = [];
+    for (const [n, i] of picked.entries()) {
+      read.push(i);
+      const ev = marcoReward(s, stats, i, read, WAYMARKS.length);
+      if (n === 0) first = ev;
+      if (n < MARCOS_CORE - 1) expect(stats.maxFlasks, `antes do ${n + 1}º`).toBe(before);
+    }
+    expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS); // no 12º, e o 13º não repete
+    expect(toasts(first).join(" ")).toContain(`${MARCOS_CORE} de ${WAYMARKS.length} bastam`);
+  });
+
   it("os 12 primeiros dão o frasco em qualquer ordem, mesmo com os novos lidos antes, e uma vez só", () => {
     const s = createStory();
     const stats = baseStats();

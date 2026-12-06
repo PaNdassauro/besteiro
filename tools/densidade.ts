@@ -1,6 +1,9 @@
 // Quão denso é o vale: `npx -y tsx tools/densidade.ts`. Os mesmos números que `src/lib/density.test.ts` trava.
 import { densityReport, namedReport, payoffReport, signs, things, visibleReport } from "../src/lib/density";
 import { FOREST_MAX, FOREST_MAX_OLD } from "../src/lib/world/signReach";
+import { SCENERY } from "../src/lib/world/scenery";
+import { WAYMARKS } from "../src/lib/world/sites";
+import { trailMeters, trails } from "../src/lib/world/trails";
 
 const r = densityReport();
 const by: Record<string, number> = {};
@@ -25,10 +28,14 @@ console.log(`buracos (> 75 m de qualquer ponto com nome): ${n.holes.length}  ${n
 
 const fmt = (d: number): string => (Number.isFinite(d) ? `${d.toFixed(0)} m` : "nada");
 const v = visibleReport();
-console.log(`\nSE VÊ (só sinal FIXO: sem bicho nem gente; olho a 1,7 m, relevo e no máximo ${FOREST_MAX} m de mata densa no caminho)`);
+console.log(`\nSE VÊ (só sinal FIXO: sem bicho nem gente, com trilhas (8 m), faróis e cenário alto; olho a 1,7 m, relevo e no máximo ${FOREST_MAX} m de mata densa abaixo da copa)`);
 console.log(`sinais: ${v.count} · distância até o sinal visível mais próximo: mediana ${fmt(v.median)} · p90 ${fmt(v.p90)} · máxima (onde se vê algo) ${fmt(v.max)}`);
 console.log(`sem nada à vista: ${(v.nothing * 100).toFixed(1)}% dos pontos · buracos (nada à vista ou > 75 m): ${v.holes.length}`);
 console.log(`  em aberto ${(v.nothingOpen * 100).toFixed(2)}% · na mata densa ${(v.nothingForest * 100).toFixed(2)}% · de um ponto sem nada até ver algo se anda: mediana ${v.walkToSee.median.toFixed(0)} m · p90 ${v.walkToSee.p90.toFixed(0)} m · máx ${v.walkToSee.max.toFixed(0)} m`);
 console.log(`piores 15: ${v.holes.slice(0, 15).map((h) => `${h.x},${h.z} (${Number.isFinite(h.d) ? h.d.toFixed(0) : "nada"})`).join("  ")}`);
+const sem = visibleReport(75, signs(false, false));
+console.log(`sem trilhas, faróis nem cenário: mediana ${fmt(sem.median)} · p90 ${fmt(sem.p90)} · sem nada à vista ${(sem.nothing * 100).toFixed(1)}% (em aberto ${(sem.nothingOpen * 100).toFixed(2)}%, na mata ${(sem.nothingForest * 100).toFixed(2)}%)`);
+console.log(`cenário alto: ${SCENERY.map((c) => `${c.kind} ${c.x},${c.z}`).join(" · ")}`);
+console.log(`trilhas: ${trails().length} (${trailMeters().toFixed(0)} m) · faróis: ${WAYMARKS.filter((m) => m.beacon).map((m) => `${m.beacon} ${m.x},${m.z}`).join(" · ")}`);
 const o = visibleReport(75, signs(true), FOREST_MAX_OLD);
 console.log(`medida antiga (com bicho e gente, mata de ${FOREST_MAX_OLD} m): mediana ${fmt(o.median)} · p90 ${fmt(o.p90)} · máxima ${fmt(o.max)} · sem nada à vista ${(o.nothing * 100).toFixed(1)}%`);

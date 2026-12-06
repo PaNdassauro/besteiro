@@ -100,15 +100,20 @@ export const WOLF_HIT_MAX = 1.2;
 /** Escala da caixa de acerto do lobo a `dist` m do besteiro: a do desenho, até `WOLF_HIT_MAX`. */
 export const wolfHitScale = (dist: number): number => Math.min(WOLF_HIT_MAX, wolfDrawScale(dist));
 
-/** As duas esferas de acerto de um lobo com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro (ombro primeiro). */
+/**
+ * As duas esferas de acerto de um lobo com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro (ombro primeiro).
+ * Os CENTROS seguem o desenho (`wolfDrawScale`: quem mira o meio da cabeça ou da anca que vê acerta); só o RAIO para em
+ * `WOLF_HIT_MAX` (de longe o desenho engorda mais que o que se acerta).
+ */
 export function wolfSpheres(feet: V3, yaw: number, dist: number): { c: V3; r: number }[] {
-  const k = wolfHitScale(dist);
+  const k = wolfDrawScale(dist);
+  const r = WOLF_BODY.r * wolfHitScale(dist);
   const fx = -Math.sin(yaw) * WOLF_BODY.span * k;
   const fz = -Math.cos(yaw) * WOLF_BODY.span * k;
   const y = feet.y + WOLF_BODY.y * k;
   return [
-    { c: v3(feet.x + fx, y, feet.z + fz), r: WOLF_BODY.r * k },
-    { c: v3(feet.x - fx, y, feet.z - fz), r: WOLF_BODY.r * k },
+    { c: v3(feet.x + fx, y, feet.z + fz), r },
+    { c: v3(feet.x - fx, y, feet.z - fz), r },
   ];
 }
 
@@ -121,11 +126,11 @@ export function hitBox(kind: ActorKind, dist: number): { height: number; radius:
 
 /**
  * Altura (acima dos pés) a partir da qual o virote é crítico: os 22% de cima do corpo. A do lobo é a dos 22% de cima
- * da caixa de acerto (as esferas, até `WOLF_HIT_MAX`), não a do desenho nem a da regra: com a altura da regra (0,9 m) a
+ * da caixa de acerto (as esferas), não a do desenho nem a da regra: com a altura da regra (0,9 m) a
  * linha do crítico ficava ABAIXO do centro da esfera e quem mira no meio do lobo desenhado acertava crítico 3 vezes em 4.
  */
 export function critHeight(kind: ActorKind, dist: number): number {
-  if (kind === "lobo") return (WOLF_BODY.y + WOLF_BODY.r) * wolfHitScale(dist) * CRIT_FRAC;
+  if (kind === "lobo") return (WOLF_BODY.y * wolfDrawScale(dist) + WOLF_BODY.r * wolfHitScale(dist)) * CRIT_FRAC;
   return ACTOR[kind].height * CRIT_FRAC;
 }
 

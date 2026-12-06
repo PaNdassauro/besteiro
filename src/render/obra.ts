@@ -92,8 +92,45 @@ export const GROUND_SHADE = { tone: 0.12, fill: 0.25, near: 14, far: 32 } as con
 export const ACCENT_SOLID = 0.5;
 /** O aro em acento (golpe armado) grava este valor no PREP: tinge a marca, mas nunca chega a `ACCENT_SOLID`. */
 export const RING_ACCENT = 0.45;
-/** Bloco cheio só em fonte compacta: no máximo este tanto de células de acento numa janela de 7 × 5 (um par de olhos dá ~6). */
-export const ACCENT_COMPACT = 8;
+/**
+ * Bloco cheio só em fonte compacta: a mancha de acento que passa por esta célula tem no máximo `w` células seguidas
+ * na horizontal, `h` na vertical e `d` em cada diagonal (olho de lobo: 2 a 3 × 1; brasa: 2 × 2). É o tamanho da
+ * PRÓPRIA mancha: duas fontes pequenas lado a lado seguem bloco (a janela de 7 × 5 somava as duas e virava traço),
+ * e um risco fino e comprido, em qualquer direção, segue traço.
+ */
+export const ACCENT_RUN = { w: 3, h: 2, d: 2 } as const;
+/** Espelho em TS do teste do shader FINAL (é ele que os testes exercitam): `lit(x, y)` diz se a célula é de acento. */
+export function accentCompact(lit: (x: number, y: number) => boolean, x: number, y: number): boolean {
+  const run = (dx: number, dy: number, max: number): boolean => {
+    let n = 1;
+    for (const sgn of [1, -1]) {
+      for (let k = 1; k <= max; k++) {
+        if (!lit(x + dx * k * sgn, y + dy * k * sgn)) break;
+        n++;
+      }
+    }
+    return n <= max;
+  };
+  return run(1, 0, ACCENT_RUN.w) && run(0, 1, ACCENT_RUN.h) && run(1, 1, ACCENT_RUN.d) && run(1, -1, ACCENT_RUN.d);
+}
+/**
+ * Aro da figura: ela precisa estar na frente do ponto por esta fração de distância. De perto 4% (o chão aos pés
+ * não ganha aro); de longe 0,8%: a 30 m, 4% são 1,2 m, e o lobo encostado no tronco ficava sem aro nenhum, só
+ * com os olhos (tinta sobre tinta).
+ */
+export const HALO_FRONT = { near: 0.04, far: 0.008, from: 10, to: 25 } as const;
+/**
+ * Paredão: chão com a normal abaixo de `lo` (mais de ~45°) é rocha em tinta. Ali os pontos de sombra de perto
+ * saem e as curvas de nível entram já a `near` metros (no resto do chão, só a `HATCH.near`): estrato de pedra, e
+ * não um campo de pontos que, enchendo meia tela, lia como céu estrelado ao meio-dia. Entre `lo` e `hi`, mistura.
+ */
+export const STEEP = { lo: 0.72, hi: 0.86, near: 1.5 } as const;
+/**
+ * Tom por área ao longe (célula além da zona do meio, ~60 m): a janela cresce pra 7 × 5 e basta maioria `snap`;
+ * o que a vizinhança não decide vai pro lado do próprio tom, sem meio-tom. Copa rala vista de cima ou de longe
+ * era um retalho de tinta e papel de 2 a 4 células com franja de "+" e ":" (o cume e a encosta malhados).
+ */
+export const FAR_AREA = { rx: 3, ry: 2, snap: 0.55 } as const;
 export const HELD_OUT_DAY = 0.5;
 /** Largura máxima (linhas de texto) da faixa de dano na borda da tela, no golpe mais forte; some afinando até 1. */
 export const HURT_BAND = 2;
@@ -373,12 +410,14 @@ float mark(ivec2 q) {
 float haloAt(ivec2 q, float w) {
   bool dark = halo < 1.5;
   float found = 0.0;
+  // quanto a figura precisa estar na frente (ver HALO_FRONT)
+  float front = mix(${HALO_FRONT.near.toFixed(3)}, ${HALO_FRONT.far.toFixed(3)}, smoothstep(${HALO_FRONT.from.toFixed(1)}, ${HALO_FRONT.to.toFixed(1)}, 1.0 / max(w, 1e-6)));
   for (int i = 0; i < 8; i++) {
     float a = float(i) * 0.7853982;
     vec2 d = vec2(cos(a), sin(a));
     for (int k = 1; k <= 2; k++) {
       ivec2 o = q + ivec2(d * vec2(${SUB_X}.0, ${SUB_Y}.0) * float(k));
-      if (mark(o) < 0.5 || invDepth(o) <= w * 1.04) continue;
+      if (mark(o) < 0.5 || invDepth(o) <= w * (1.0 + front)) continue;
       if (k == 1 && texelFetch(tNormal, cl(o), 0).a > ${cut(GEO_CUTS.hostileLo)}) return 2.0;
       if (!dark) found = 1.0;
       // no escuro: um passo só, e só se a figura mesma é escura; osso claro já se destaca sozinho
@@ -424,8 +463,11 @@ void main() {
   float accent = step(0.6, mx - mn) * step(0.6, mx);
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
   bool gnd = groundAt(q);
-  // sol baixo: o chão ao sol segue papel (o olho se acostuma); árvore, casa e gente ficam como estão
-  if (gnd) lum *= groundLift;
+  float held = step(${cut(GEO_CUTS.figureHi)}, texelFetch(tNormal, q, 0).a) * step(texelFetch(tNormal, q, 0).a, ${cut(GEO_CUTS.heldHi)});
+  // sol baixo: o chão ao sol segue papel (o olho se acostuma); árvore, casa e gente ficam como estão.
+  // Vale também pro que se vê POR DENTRO da besta fora do passe de cor: ali a classe é "besta", não chão, e sem
+  // isto o miolo dela ficava com o chão sem compensar: uma massa preta sobre o chão de papel, às 7h30 e às 16h30
+  if (gnd || (held > 0.5 && heldOut > 0.5)) lum *= groundLift;
   // curva em S: luz vira luz, sombra vira sombra, o meio fica pro pontilhado
   float dist = 1.0 / max(invDepth(q), 1e-6);
   bool sky = dist > clip.y * 0.98;
@@ -455,7 +497,6 @@ void main() {
     shade = puppet * smoothstep(puppetNear, puppetFar, dist);
     v = min(v, 1.0 - shade);
   }
-  float held = step(${cut(GEO_CUTS.figureHi)}, texelFetch(tNormal, q, 0).a) * step(texelFetch(tNormal, q, 0).a, ${cut(GEO_CUTS.heldHi)});
   // a besta não entra no passe de cor: o miolo é o mundo atrás dela, em dois tons lisos, e o contorno sai da
   // profundidade. (Tinta fixa era a maior massa preta da tela; papel fixo, a maior mancha clara na sombra; lendo o
   // fundo em 8 pontos, piscava.)
@@ -470,10 +511,13 @@ void main() {
   float line = 0.0;
   // hachura: a serra em tinta ganha curvas de nível em papel (ver HATCH)
   bool hatched = false;
-  if (hatch > 0.01 && v <= 0.0 && dist > hatchNear * 0.6 && dist < hatchFar && groundAt(q)) {
+  // "pra cima" do mundo: a normal sai do passe de geometria no espaço da câmera
+  float up = gnd ? (camRot * nrm(q)).y : 1.0;
+  // paredão (ver STEEP): curva de nível desde perto, e sem pontos de sombra
+  float steep = 1.0 - smoothstep(${STEEP.lo.toFixed(2)}, ${STEEP.hi.toFixed(2)}, up);
+  float hNear = mix(hatchNear, ${STEEP.near.toFixed(1)}, steep);
+  if (hatch > 0.01 && v <= 0.0 && dist > hNear * 0.6 && dist < hatchFar && gnd) {
     hatched = true;
-    // "pra cima" do mundo: a normal sai do passe de geometria no espaço da câmera
-    float up = (camRot * nrm(q)).y;
     if (up < hatchFlat) {
       float t = log2(max(dist * hatchStep, 0.125));
       float h = exp2(floor(t));
@@ -496,7 +540,7 @@ void main() {
       }
       if (k > -1e8) {
         float keep = hatchDuty * hatch;
-        keep *= smoothstep(hatchNear * 0.6, hatchNear * 1.4, dist) * (1.0 - smoothstep(hatchFar * 0.6, hatchFar, dist));
+        keep *= smoothstep(hNear * 0.6, hNear * 1.4, dist) * (1.0 - smoothstep(hatchFar * 0.6, hatchFar, dist));
         keep *= mix(0.6, 1.0, smoothstep(hatchFlat, 0.6, up));
         // curva ímpar não existe na oitava seguinte: vai rareando ao longo desta, em vez de acabar num anel
         if (mod(k, 2.0) > 0.5) keep *= 1.0 - smoothstep(0.25, 0.85, fract(t));
@@ -517,8 +561,11 @@ void main() {
     vec3 P = worldAt(q, invDepth(q));
     vec3 c1 = floor(P / g);
     vec3 c2 = floor(P / (2.0 * g));
-    bool on = hash21(c1.xz + c1.y * 17.0 + g) < groundFill * (1.0 - oct) || hash21(c2.xz + c2.y * 17.0 + 2.0 * g) < groundFill * oct;
-    float f = on ? groundFloor * (1.0 - smoothstep(groundNear, groundFar, dist)) : 0.0;
+    // os pontos RAREIAM com a distância (o limiar cai) em vez de só perder tom: em 1 bit ponto fraco ainda é ponto,
+    // e a encosta em sombra a 40 m era um céu estrelado ao meio-dia
+    float fill = groundFill * (1.0 - smoothstep(groundNear, groundFar, dist)) * (1.0 - steep * step(0.01, hatch));
+    bool on = hash21(c1.xz + c1.y * 17.0 + g) < fill * (1.0 - oct) || hash21(c2.xz + c2.y * 17.0 + 2.0 * g) < fill * oct;
+    float f = on ? groundFloor : 0.0;
     if (f > v) {
       v = f;
       floored = f > 0.01;
@@ -630,17 +677,25 @@ void main() {
     // forma); assim a mancha solta some e a massa fica massa. Figura, besta e acento ficam de fora.
     if (area > 0.01 && prot < 0.5 && acc < 0.02) {
       ivec2 last = textureSize(tPrep, 0) - 1;
+      // ao longe (a maior parte da célula além da zona do meio) a janela cresce e basta maioria (ver FAR_AREA)
+      bool farCell = midN < ${SUB_X * SUB_Y}.0 * 0.5;
+      int rx = farCell ? ${FAR_AREA.rx} : 2;
+      int ry = farCell ? ${FAR_AREA.ry} : 1;
+      float snap = farCell ? ${FAR_AREA.snap.toFixed(2)} : areaSnap;
       float sum = 0.0;
-      for (int dy = -1; dy <= 1; dy++) {
-        for (int dx = -2; dx <= 2; dx++) {
+      for (int dy = -${FAR_AREA.ry}; dy <= ${FAR_AREA.ry}; dy++) {
+        for (int dx = -${FAR_AREA.rx}; dx <= ${FAR_AREA.rx}; dx++) {
+          if (abs(dx) > rx || abs(dy) > ry) continue;
           ivec2 o = (cell + ivec2(dx, dy)) * ivec2(${SUB_X}, ${SUB_Y});
           // 6 das 24 amostras de cada célula vizinha (uma por linha, em diagonal) bastam pra média
           for (int r = 0; r < ${SUB_Y}; r++) sum += texelFetch(tPrep, clamp(o + ivec2(r & 3, r), ivec2(0), last), 0).r;
         }
       }
-      float around = sum / ${15 * SUB_Y}.0;
-      if (around > areaSnap) mean = 1.0;
-      else if (around < 1.0 - areaSnap) mean = 0.0;
+      float around = sum / float((2 * rx + 1) * (2 * ry + 1) * ${SUB_Y});
+      if (around > snap) mean = 1.0;
+      else if (around < 1.0 - snap) mean = 0.0;
+      // ao longe não sobra meio-tom: o que a vizinhança não decidiu vai pro lado do próprio tom
+      else if (farCell) mean = step(0.5, mean);
       inv = mean >= 0.5 ? 1.0 : 0.0;
     }
     // borda de silhueta sem traço: tinta ou papel, nunca meio-tom (a franja de "+" em volta do lobo)
@@ -702,6 +757,20 @@ float glyph(float idx, vec2 cu) {
   return textureLod(tAtlas, vec2((col + q.x) / atlasGrid.x, 1.0 - (row + 1.0 - q.y) / atlasGrid.y), lod).r;
 }
 
+// a mancha de acento que passa por c tem no máximo n células seguidas na direção d? (ver ACCENT_RUN)
+bool accentRun(ivec2 c, ivec2 d, int n) {
+  ivec2 size = textureSize(tCells, 0);
+  int len = 1;
+  for (int sgn = -1; sgn <= 1; sgn += 2) {
+    for (int k = 1; k <= n; k++) {
+      ivec2 o = c + d * (k * sgn);
+      if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y) break;
+      if (texelFetch(tCells, o, 0).g < ${ACCENT_SOLID.toFixed(2)}) break;
+      len++;
+    }
+  }
+  return len <= n;
+}
 void main() {
   vec2 g = vUv * grid;
   vec2 cell = floor(g);
@@ -734,14 +803,8 @@ void main() {
   // disco, tocha virava ladrilho); ali segue a marca em acento sobre tinta
   if (cs.g >= ${ACCENT_SOLID.toFixed(2)}) {
     ivec2 ci = ivec2(cell);
-    ivec2 last = textureSize(tCells, 0) - 1;
-    int lit = 0;
-    for (int dy = -2; dy <= 2; dy++) {
-      for (int dx = -3; dx <= 3; dx++) {
-        if (texelFetch(tCells, clamp(ci + ivec2(dx, dy), ivec2(0), last), 0).g >= ${ACCENT_SOLID.toFixed(2)}) lit++;
-      }
-    }
-    if (lit <= ${ACCENT_COMPACT}) col = accentColor;
+    // no máximo 18 leituras, e só nas células de acento (ver ACCENT_RUN; accentCompact é o espelho testado)
+    if (accentRun(ci, ivec2(1, 0), ${ACCENT_RUN.w}) && accentRun(ci, ivec2(0, 1), ${ACCENT_RUN.h}) && accentRun(ci, ivec2(1, 1), ${ACCENT_RUN.d}) && accentRun(ci, ivec2(1, -1), ${ACCENT_RUN.d})) col = accentColor;
   }
   if (band) col = accentColor;
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);

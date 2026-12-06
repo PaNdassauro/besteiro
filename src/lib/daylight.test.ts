@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMBIENT_LIGHT, dayK, flatLight, GROUND_LIFT, groundLift, sunDir } from "./daylight";
+import { AMBIENT_LIGHT, dayK, flatLight, GROUND_LIFT, groundLift, LIGHT_MIN_Y, lightDir, sunDir } from "./daylight";
 
 describe("luz do dia", () => {
   it("o sol nasce às 6, está alto ao meio-dia e se põe às 18", () => {
@@ -17,6 +17,33 @@ describe("luz do dia", () => {
   });
 });
 
+describe("a luz não desce com o sol até o chão (lightDir)", () => {
+  it("com o sol alto é o próprio sol; com ele baixo, mesma direção no chão e altura presa", () => {
+    for (const h of [9, 11, 12, 14, 15]) expect(lightDir(h)).toEqual(sunDir(h));
+    for (const h of [6.2, 7, 7.5, 16.5, 17, 17.8]) {
+      const s = sunDir(h);
+      const l = lightDir(h);
+      expect(l.y, `${h} h`).toBeCloseTo(LIGHT_MIN_Y, 6);
+      expect(Math.hypot(l.x, l.y, l.z)).toBeCloseTo(1, 6);
+      // mesmo rumo no chão: a sombra aponta pro mesmo lado, só é mais curta
+      expect(Math.atan2(l.z, l.x)).toBeCloseTo(Math.atan2(s.z, s.x), 6);
+    }
+  });
+
+  it("a sombra de um pinheiro de 12 m nunca passa de 25 m, e não há pulo ao cruzar o limite", () => {
+    for (let h = 6; h <= 18; h += 0.05) {
+      const l = lightDir(h);
+      expect((12 * Math.hypot(l.x, l.z)) / l.y, `${h.toFixed(2)} h`).toBeLessThan(25);
+    }
+    let last = lightDir(15).y;
+    for (let h = 15; h <= 17; h += 0.05) {
+      const y = lightDir(h).y;
+      expect(Math.abs(y - last)).toBeLessThan(0.02);
+      last = y;
+    }
+  });
+});
+
 describe("compensação do chão com o sol baixo (groundLift)", () => {
   it("com o sol alto não mexe em nada (das 9 às 15 h)", () => {
     for (let h = 9; h <= 15; h += 0.5) expect(groundLift(h), `${h} h`).toBe(1);
@@ -31,7 +58,7 @@ describe("compensação do chão com o sol baixo (groundLift)", () => {
       expect(k - last).toBeLessThan(0.2);
       last = k;
     }
-    expect(groundLift(16.5)).toBeGreaterThan(1.25);
+    expect(groundLift(16.5)).toBeGreaterThan(1.15);
     expect(groundLift(7.5)).toBeCloseTo(groundLift(16.5), 5);
   });
 

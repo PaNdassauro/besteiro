@@ -29,6 +29,12 @@ export const MARCO_NOTES: readonly Note[] = [
   { title: "Estátua da balança", text: "Na base, riscado a prego: “Ela segurava a balança. Alguém levou o prato; ficou o peso, que não pesa nada.”" },
   { title: "Muro do celeiro caído", text: "No pedaço de muro que sobrou: “Aqui havia um celeiro. A colheita foi pro Forte e o Forte não mandou recibo.”" },
   { title: "Varal do atalho da serra", text: "Num couro do varal, entre as peles: “Atalho da serra: três horas a menos e um tornozelo a mais. Combine com o seu.”" },
+  { title: "Fogo do caçador de mata fechada", text: "Na pedra do fogo, em carvão: “Mantenho a fumaça acesa pra quem se perde. Quem me procura não precisa de mapa, só de nariz.”" },
+  { title: "Árvore descascada", text: "Cortado no tronco claro da árvore morta: “Descasquei até o osso pra que me vissem de longe. Ninguém olhou pra cima.”" },
+  { title: "Totem de caveiras", text: "No poste, entre as caveiras de lobo: “Cada uma é de um que desceu à vila. O poste avisa ao próximo que a mata tem dono.”" },
+  { title: "Brasa do guarda-mata", text: "Na lenha empilhada: “Acendi no dia em que a trilha sumiu. Se a brasa apagou, ande até a próxima fumaça.”" },
+  { title: "Árvore do desertor", text: "Riscado fundo na casca clara: “Subi aqui pra ver o forte. Vi só mais mata, e fiquei.”" },
+  { title: "Totem da serra", text: "Na base do poste, em pedras brancas: “Quem passa de joelhos pro norte é ouvido. Quem passa de pé é contado.”" },
 ];
 
 /** Riscos das pedras riscadas (miúdos de tipo `pedra`): `pedra.<n>`, n = ordem entre as pedras de `minors()`. */

@@ -116,8 +116,13 @@ describe("sinais dos achados", () => {
     // pego, o sinal alto some (sinal de pé em lugar vazio é pista que mente); os outros ficam
     const [first, second] = all;
     expect(s2.minorSignTris(first.id)).toBeGreaterThan(0);
+    const rev = s2.revision;
     s2.update(0, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
     expect(s2.minorSignTris(first.id)).toBe(0);
+    // a revisão sobe (é ela que manda refazer o mapa de sombra: a sombra do poste não fica no chão) e só uma vez
+    expect(s2.revision).toBe(rev + 1);
+    s2.update(1, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
+    expect(s2.revision).toBe(rev + 1);
     expect(s2.minorSignTris(second.id)).toBeGreaterThan(0);
     for (const name of ["signs:minors", "signs:minorsPale"]) {
       const pos = (s2.group.getObjectByName(name) as THREE.Mesh).geometry.getAttribute("position");

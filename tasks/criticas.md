@@ -671,3 +671,74 @@ Galeria de 41 prints do commit `b983335` (cópia congelada), os mesmos cinco cr�
 | Marina | Bússola amontoada; faixa do céu no crepúsculo | **não feito**. |
 
 Depois da leva: 1063 testes em 32 arquivos (um deles `it.fails`, a lacuna do aviso), `tsc` e build limpos.
+
+## Rodada 10 — conferência das correções da rodada 9
+Galeria de 49 prints (01–46 do commit `725bc6a`; 11 e 47–49 do `96ffccc`, cópia congelada), os mesmos cinco críticos.
+
+**Notas (Ragnar · Lúcia · Dário · Kenji · Marina):** rodada 8: 8 · 7 · 8 · 7 · 7 → rodada 9: 8 · 7 · 8 · 7 · 8 →
+**rodada 10: 8 · 7,5 · 8 · 7 · 8**.
+
+### Ragnar (mundo aberto) — 8
+- Sinal que some quando o miúdo é pego: **resolvido**. Medida do que se vê: **resolvida**, e ele concorda em não
+  inflar o sinal dos miúdos.
+- Forma dos miúdos: em parte (a 12 m a aljava é brilho e monte escuro; a pedra a 23 m passa batida).
+- Mata e sol baixo: em parte (23, 42 e 48 bons; o 46 tem ~70% de tinta; no 49 dois terços do quadro são pretos e a
+  estrada some).
+- "Ultra denso": **não**. Pede, nesta ordem: trilha pisada da orla até cada grupo de miúdos, contada na medida; um
+  farol alto por mata, com algo no pé; a estrada seguir papel às 16h30. Pra nota 9: "se vê" com mediana ≤ 30 m e
+  menos de 10% do chão sem nada à vista, provado por print de dentro da mata.
+
+### Lúcia (direção de arte) — 7,5
+- Acento: **resolvido** (07, 09, 10, 16, 17, 28, 29). Mata de dia: **resolvida** no 23 e no 39 ("o melhor salto da
+  rodada"), em parte no 42 e no 46.
+- Sol baixo: chão resolvido, mas **a besta virou massa preta** no 47 e no 48.
+- Seguem: cume (15) e esquerda do 31 malhados; a direita do 31 é um campo de pontos sobre tinta ("céu noturno ao
+  meio-dia"); lobo longe sobre tinta sem corpo (41); miúdo de longe só suja o quadro (43, 45).
+- "Ultra bonito": **ainda não**. "É quando nenhum quadro chia, não quando alguns acertam."
+
+### Dário (sistemas) — 8
+- Lobo de longe: resolvido em número, com efeito colateral: o desenho cresce 2× e as esferas de acerto 1,2×, mais
+  baixas; mirar na cabeça desenhada a 24 m erra.
+- Aviso do dragão: em parte. A ablação não isola o aviso (o mesmo dado de erro decide o pulo) e o rasante nunca
+  acerta quem anda de lado. Ordem pedida: rasante que corrige a mira, bot guiado pelo aviso, recalibrar uma vez,
+  trocar o `it.fails` por `it`.
+- Economia: resolvida, mas o contador diz "marco N de 18" e o cantil exige os 12 primeiros.
+
+### Kenji (engenharia gráfica) — 7
+- **O maior ponto**: dividir as árvores em dois grupos (com e sem sombra) custa chamada de desenho em todo quadro,
+  nos passes de cor e de geometria, pra economizar só no passe de sombra. Pede atributo por instância e material de
+  profundidade próprio.
+- O teste de fonte compacta do acento erra pros dois lados (dois lobos juntos viram traço; risco fino vira bloco).
+- `hideTaken` não avisa o mapa de sombra (a sombra do poste fica até a luz andar). O chão de mata clareia a partir
+  de 0,45 e a sombra corta em 0,5.
+- Medida honesta sem GPU: contar chamadas e triângulos por passe em poses fixas.
+
+### Marina (joga pouco) — 8
+- 05, mata de dia e vermelho demais: **melhoraram**. De perto os miúdos chamam; a 12 m ou mais, passa reto.
+- Bússola: o problema é o **significado** dos sinais (`o`, `?`, `!>` colado), não o aperto; queria o nome junto.
+- Sombra comprida da tarde parece estrada preta ou rio (48, 49). Faixa do céu no crepúsculo (22) parece cortina.
+
+### O que foi feito com a rodada 10
+| Quem | Ponto | O que foi feito |
+|---|---|---|
+| Kenji | Dividir as árvores em dois grupos custa chamada de desenho em todo quadro | **feito, com medida antes e depois**: a sombra é decidida por instância (atributo `casts` + `DEPTH_BY_INSTANCE` em `propField.ts`), um grupo por (célula, tipo, variante) de novo. Chamadas de desenho por quadro (`renderer.info`, 1280 × 720, cor + geometria): vila 1.009 → 842, campo 989 → 824, mata 404 → 377, dragão 323 → 328 (entraram faróis e cenário), cripta 488 → 488. No quadro em que a sombra se refaz: vila 1.145 → 995. O passe de sombra processa mais vértices (a instância que não projeta é descartada no vertex shader): vila 1,12 M → 1,23 M triângulos nesse quadro. É contagem, não quadros por segundo. |
+| Kenji | Teste de fonte compacta do acento erra pros dois lados | **feito**: em vez de contar células numa janela de 7 × 5 (35 leituras), mede a própria mancha: no máximo 3 células seguidas na horizontal, 2 na vertical e 2 em cada diagonal (`ACCENT_RUN`, no máximo 18 leituras, com saída cedo). Dois lobos lado a lado seguem bloco; risco fino em qualquer direção e canto de mancha grande seguem traço. O espelho em TS (`accentCompact`) tem teste pra cada caso. |
+| Kenji | `hideTaken` não avisa o mapa de sombra | **feito**: `FindSigns.revision` sobe quando um sinal some e entra na época da sombra (teste). |
+| Kenji | Chão de mata clareia em 0,45 e a sombra corta em 0,5 | **feito**: `FOREST_FLOOR.from` = `FOREST_DENSE` (teste compara os dois). |
+| Kenji | Medida honesta sem GPU | **feita em parte**: contagem de chamadas e triângulos em cinco poses fixas (script fora do repo, números acima). **Não** virou trava em teste (o vitest não tem WebGL) e segue sem GPU de verdade. MRT: não feito. |
+| Lúcia | A besta virou massa preta com o sol baixo | **feito, e a causa não era a apontada**: o fator de dia às 16h30 é 1,0. A compensação do chão não valia pro que se vê por dentro da besta (classe "besta", não "chão"). Agora vale. |
+| Lúcia | Cume (15) e esquerda do 31 malhados | **feito**: além de ~60 m o tom por área usa janela de 7 × 5, basta maioria (0,55) e não sobra meio-tom (`FAR_AREA`). O 15 virou massas limpas. |
+| Lúcia | Direita do 31: pontos sobre tinta, "céu noturno ao meio-dia" | **feito**: era um paredão de rocha a menos de 3 m. Chão a mais de ~45° não leva pontos de sombra e ganha curva de nível desde 1,5 m (`STEEP`); e os pontos de sombra agora rareiam com a distância em vez de perder tom. |
+| Lúcia | Lobo longe sobre tinta sem corpo (41) | **em parte**: a figura de longe só precisa estar 0,8% na frente do fundo pra ganhar aro (`HALO_FRONT`; eram 4%, 1,2 m a 30 m). Mas a 30 m um lobo de frente tem 1 a 2 células: o que se lê são os olhos. Não aumentei o lobo. Olho limitado a 1 célula além de 15 m: **não feito**. |
+| Ragnar | Trilha pisada até os miúdos, contada na medida | **feito**: 166 trilhas, 2.283 m (`lib/world/trails.ts`), tinta sobre o chão claro da mata, sem árvore em cima; contam a 8 m. |
+| Ragnar | Um farol alto por mata | **feito**: seis (dois fogos de caçador com fumaça e brasa, duas árvores mortas, dois totens), cada um num marco novo (24 marcos; os novos dão nota e XP, sem cantil). |
+| Ragnar | "Se vê" ≤ 30 m e < 10% sem nada à vista | **batido com a regra endurecida duas vezes**: (1) a mata tapa o trecho do raio abaixo da copa pra TODO sinal (`CANOPY_BLOCK`; a primeira versão isentava o farol e dava 4,6%: com a geometria certa, 16,6%); (2) alcance por 4 colunas de tela, não 2 (print a 40 e 70 m: a 70 m a peça era um cisco). Seis peças de cenário alto em campo aberto (cruzeiro 30 m, forca 40 m, moinho 70 m), todas em tinta. **Número final: mediana 25 m, 8,5% sem nada à vista (1,81% em aberto, 6,64% em mata densa), anda-se no máximo 22 m até ver algo.** |
+| Ragnar, Marina | Às 16h30 a estrada some; sombra comprida parece rio | **feito em parte**: a LUZ não desce abaixo de ~27° (`LIGHT_MIN_Y`); a sombra de um pinheiro fica em ~24 m (às 17 h passava de 50 m). No 49 a metade direita voltou a ser papel; à esquerda seguem faixas de sombra. |
+| Marina | Bússola: o que significa cada sinal | **feito**: linha de legenda sob a bússola com o sinal do centro, o nome e a distância (`! A Linhagem da Cinza · 477 m`, `o Encruzilhada · 231 m`); a seta de borda saiu separada do sinal (`! >`). O `?` segue "lugar novo" (dar o nome entregaria a descoberta). |
+| Marina | Faixa do céu no crepúsculo (22) | **não feito**: é a linha da noite descendo no céu de dois tons; fica pra próxima. |
+| Marina, Ragnar | Miúdo de longe (43–45) | **não inflado, de propósito** (alcance honesto de 12 m); o que chama de longe agora são trilha, farol e cenário. |
+| Dário | Esferas de acerto do lobo no lugar do desenho | **feito**: os centros seguem a escala do desenho, só o raio é limitado (teste: mirar na cabeça desenhada a 24 m acerta). |
+| Dário | Cantil: "marco N de 18" × 12 específicos | **feito**: quaisquer 12 marcos lidos dão o cantil; o texto diz que 12 bastam. O total de cantis não mudou. |
+| Dário | Rasante que corrige a mira, bot guiado pelo aviso, recalibrar, `it.fails` → `it` | **tentado e NÃO entrou**. Achado no caminho: **o rasante do dragão nunca acertou ninguém, nem alvo parado** (a âncora ficava em y = 2 e a cabeça passava 6 m acima do jogador). Com o rasante consertado e o bot reagindo ao aviso (0,15 / 0,30 / 0,60 s), a luta fica fácil demais: uma busca em paralelo de 28 minutos (`tools/calibra-dragao.ts`, 240 pontos) não achou curva sem violar trava; o melhor ponto viola 4 (só missão principal: mediano 14 de 16 com limite 13, e vitórias de 111 e 114 s com limite 110; lento × mediano: 177 × 179 de 192). Não afrouxei trava: `bot.ts`, `dragon.ts` e os testes voltaram ao estado da rodada 9, o diff ficou guardado fora do repo e o `it.fails` leva os números novos. **O defeito do rasante segue no jogo.** Falta uma tática de fogo comum aos três bots, ou incluir a duração do aviso por rodada na busca. |
+
+Depois da leva: 1115 testes em 37 arquivos (um deles `it.fails`, a lacuna do aviso), `tsc` e build limpos.

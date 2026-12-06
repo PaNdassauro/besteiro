@@ -83,7 +83,13 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 - [x] O que saiu das rodadas 6, 7 e 8 (tabelas em `tasks/criticas.md`).
 - [x] Galeria da rodada 9 e personas conferindo a leva da rodada 8 (8 · 7 · 8 · 7 · 8); correções na tabela "O que foi
   feito com a rodada 9" de `tasks/criticas.md`.
-- [ ] Galeria da rodada 10 e personas conferindo a leva da rodada 9; PR atualizado (sem merge: precisa de permissão).
+- [x] Galeria da rodada 10 e personas conferindo a leva da rodada 9 (8 · 7,5 · 8 · 7 · 8).
+- [x] Leva da rodada 10: sombra por instância (com contagem de chamadas de desenho), acento pela própria mancha, tom
+      por área ao longe, paredão com estratos, besta e sombra no sol baixo, bússola com nome, trilhas, faróis e
+      cenário alto com a medida do que se vê refeita (mediana 25 m, 8,5% sem nada à vista), lobo e cantil.
+- [ ] Dragão: rasante que acerta + bot guiado pelo aviso + curva recalibrada (tentado na rodada 10; a busca não
+      fechou; diff guardado fora do repo; `tools/calibra-dragao.ts` fica).
+- [ ] Galeria da rodada 11 e personas conferindo a leva da rodada 10; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

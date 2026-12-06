@@ -40,7 +40,7 @@ describe("mapa médio porém ultra denso", () => {
     }
   });
 
-  it("os marcos postos depois (12 em diante) estão em chão pisável e seco, fora de mata densa, e a 25 m ou mais de outro marco ou lugar", () => {
+  it("os marcos postos depois (12 em diante) estão em chão pisável e seco, a 25 m ou mais de outro marco ou lugar, e os de 12 a 17 fora de mata densa (os faróis ficam no miolo dela)", () => {
     const reach = reachFromRoad();
     for (const [i, m] of WAYMARKS.entries()) {
       if (i < 12) continue;
@@ -50,7 +50,7 @@ describe("mapa médio porém ultra denso", () => {
       for (let dx = -4; dx <= 4 && !ok; dx += 1) for (let dz = -4; dz <= 4 && !ok; dz += 1) ok = Math.hypot(dx, dz) <= 4 && reach(m.x + dx, m.z + dz);
       expect(ok, `${at}: alcançável`).toBe(true);
       expect(waterLevel(m.x, m.z), `${at}: seco`).toBeNull();
-      expect(sample(field().forest, m.x, m.z), `${at}: fora de mata densa`).toBeLessThanOrEqual(FOREST_DENSE);
+      if (!m.beacon) expect(sample(field().forest, m.x, m.z), `${at}: fora de mata densa`).toBeLessThanOrEqual(FOREST_DENSE);
       for (const [j, o] of WAYMARKS.entries()) if (j !== i) expect(Math.hypot(o.x - m.x, o.z - m.z), `${at} e marco ${j}`).toBeGreaterThanOrEqual(25);
       for (const p of PLACES) expect(Math.hypot(p.x - m.x, p.z - m.z), `${at} e lugar ${p.id}`).toBeGreaterThanOrEqual(25);
     }
@@ -127,38 +127,59 @@ describe("mapa denso do que tem nome e história", () => {
 describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", () => {
   const v = visibleReport();
 
-  it("só sinal FIXO conta: um por coisa que paga, menos bicho e gente, que andam", () => {
+  it("só sinal FIXO conta: um por coisa que paga, menos bicho e gente (que andam), mais as trilhas, os faróis e o cenário alto", () => {
     const fixos = payoffs().filter((t) => t.type !== "bicho" && t.type !== "gente");
-    expect(v.count).toBe(fixos.length);
-    expect(signs()).toHaveLength(fixos.length);
-    expect(signs().some((x) => x.type === "bicho" || x.type === "gente")).toBe(false);
-    expect(signs(true)).toHaveLength(payoffs().length);
+    const guias = signs().filter((x) => x.type === "trilha" || x.type === "farol" || x.type === "cenario");
+    expect(signs().filter((x) => x.type === "cenario")).toHaveLength(6);
+    expect(guias.length).toBeGreaterThan(0);
+    expect(signs(false, false)).toHaveLength(fixos.length);
+    expect(v.count).toBe(fixos.length + guias.length);
+    expect(signs(false, false).some((x) => x.type === "bicho" || x.type === "gente")).toBe(false);
+    expect(signs(true, false)).toHaveLength(payoffs().length);
   });
 
-  // número real de agora (mata de 12 m, só sinal fixo, 98 miúdos e 18 marcos, miúdo legível a 12 m — `MINOR_READ`):
-  // mediana 39 m, 23,1% do chão sem nada à vista (4,3% em aberto e 18,7% dentro de mata densa), e por isso o p90 é
-  // "nada". Com os miúdos a 24–32 m (o que se queria, não o que os prints mostram) dava 22 m e 15,5%: era a medida inflada.
-  it("de metade do chão pisável se vê algo a menos de 41 m", () => {
-    expect(v.median).toBeLessThanOrEqual(41);
-    // e a trava não é frouxa: miúdo não chama de longe, a mediana não é a de antes
-    expect(v.median).toBeGreaterThan(24);
+  // número real de agora (mata de 12 m, só sinal fixo, miúdo legível a 12 m, a copa só tapa o raio abaixo de CANOPY_BLOCK, alcances
+  // de silhueta de 4 colunas por medida em print, mais 2.283 m de trilha na mata (bordas e 100+ vias de caçador), os 6 faróis
+  // e as 6 peças de cenário alto em campo aberto): mediana 25,5 m, p90 101 m, 7,55% do chão sem nada à vista (1,38% em aberto,
+  // 6,17% dentro de mata densa) e, de onde não se vê nada, até 22 m a pé. Antes de tudo isso: mediana 39 m, p90 "nada",
+  // 23,1% sem nada (4,3% / 18,7%), 28 m a pé. As travas só apertam em relação a esses números de antes.
+  it("de metade do chão pisável se vê algo a menos de 26,5 m (a meta do Ragnar é 30 m)", () => {
+    expect(v.median).toBeLessThanOrEqual(26.5);
+    // e a trava não é frouxa: miúdo não chama de longe, a mediana não é a de quando eles se liam a 24–32 m
+    expect(v.median).toBeGreaterThan(22);
   });
 
-  it("onde se vê algo, nunca é mais longe que 160 m", () => {
-    expect(v.max).toBeLessThanOrEqual(160);
+  it("de nove décimos do chão se vê algo a menos de 118 m, e onde se vê algo nunca é mais longe que 196 m (o fogo de farol)", () => {
+    expect(v.p90).toBeLessThanOrEqual(118);
+    expect(v.max).toBeLessThanOrEqual(196);
   });
 
-  it("sem nada à vista: no máximo 24% do chão pisável, 4,6% em aberto (o resto é dentro de mata densa)", () => {
-    expect(v.nothing).toBeLessThanOrEqual(0.24);
-    expect(v.nothingOpen).toBeLessThanOrEqual(0.046);
-    expect(v.nothingForest).toBeLessThanOrEqual(0.195);
+  it("sem nada à vista: no máximo 8,7% do chão pisável (a meta é < 10%), 1,9% em aberto e 6,8% dentro de mata densa", () => {
+    expect(v.nothing).toBeLessThanOrEqual(0.087);
+    expect(v.nothingOpen).toBeLessThanOrEqual(0.019);
+    expect(v.nothingForest).toBeLessThanOrEqual(0.068);
     expect(v.nothingOpen + v.nothingForest).toBeCloseTo(v.nothing, 10);
   });
 
-  it("de onde não se vê nada se anda pouco até ver algo: mediana 10 m, p90 20 m, no máximo 30 m", () => {
-    expect(v.walkToSee.median).toBeLessThanOrEqual(11);
-    expect(v.walkToSee.p90).toBeLessThanOrEqual(22);
-    expect(v.walkToSee.max).toBeLessThanOrEqual(30);
+  it("de onde não se vê nada se anda pouco até ver algo: mediana 10 m, p90 15 m, no máximo 23 m", () => {
+    expect(v.walkToSee.median).toBeLessThanOrEqual(10);
+    expect(v.walkToSee.p90).toBeLessThanOrEqual(15);
+    expect(v.walkToSee.max).toBeLessThanOrEqual(23);
+  });
+
+  it("as trilhas, os faróis e o cenário pesam: sem eles a medida é a de antes (mais chão sem nada à vista e p90 sem fim)", () => {
+    const sem = visibleReport(75, signs(false, false));
+    expect(sem.nothing).toBeGreaterThan(v.nothing * 2);
+    expect(Number.isFinite(sem.p90)).toBe(false);
+    expect(signs().filter((x) => x.type === "farol")).toHaveLength(WAYMARKS.filter((m) => m.beacon).length);
+    expect(signs().filter((x) => x.type === "trilha").length).toBeGreaterThan(600);
+  });
+
+  it("o cenário alto paga a mediana: sem as seis peças ela sobe mais de 2 m, o chão em aberto sem nada passa de 2% e o total sobe mais de 1,2 ponto", () => {
+    const sem = visibleReport(75, signs().filter((x) => x.type !== "cenario"));
+    expect(sem.median - v.median).toBeGreaterThan(2);
+    expect(sem.nothingOpen).toBeGreaterThan(0.02);
+    expect(sem.nothing).toBeGreaterThan(v.nothing + 0.012);
   });
 
   it("a mata densa no caminho pesa: com 12 m se vê menos que com os 25 m de antes", () => {

@@ -208,27 +208,29 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
 }
 
 /**
- * Quantos dos primeiros marcos valem o frasco máximo. Os marcos de 12 em diante (postos depois, pra tapar os pontos
- * em aberto sem nada à vista) dão só nota e XP: o prêmio não infla, e um save que já leu os 12 não ganha de novo.
+ * Quantos marcos lidos valem o frasco máximo: QUAISQUER 12 dos que existem (o aviso diz "12 de N bastam", com o N do mundo). O frasco sobe uma vez,
+ * no marco que completa 12; os de depois dão só nota e XP, então o prêmio não infla (o total de frascos do jogo é o
+ * mesmo de quando eram os 12 primeiros) e um save que já leu 12 não ganha de novo.
  */
 export const MARCOS_CORE = 12;
 
 /**
  * Ler a inscrição de um marco: a nota de lore (`marco.<i>`) e XP. `read` já inclui este marco; ao completar
- * os `MARCOS_CORE` primeiros, o frasco máximo sobe (uma vez: é o marco que os completa).
+ * `MARCOS_CORE` marcos quaisquer, o frasco máximo sobe (uma vez: é o marco que os completa).
  */
 export function marcoReward(story: Story, stats: Stats, index: number, read: readonly number[], total: number): StoryEvent[] {
   const ev: StoryEvent[] = [];
   const id = `marco.${index}`;
   addNote(story, id);
   gainXp(story, ev, MARCO_XP);
-  ev.push(toast(`marco ${read.length} de ${total}: ${NOTES_TITLE(id)}.`));
-  const coreDone = index < MARCOS_CORE && Array.from({ length: MARCOS_CORE }, (_, i) => i).every((i) => read.includes(i));
+  const hint = read.length < MARCOS_CORE ? ` (${MARCOS_CORE} de ${total} bastam pro frasco)` : "";
+  ev.push(toast(`marco ${read.length} de ${total}${hint}: ${NOTES_TITLE(id)}.`));
+  const coreDone = read.length === MARCOS_CORE;
   if (coreDone) {
     stats.maxFlasks += MARCOS_FLASKS;
     story.maxFlasks = stats.maxFlasks;
     grantItem(story, ev, "pocao", MARCOS_FLASKS);
-    ev.push(toast(`os ${MARCOS_CORE} primeiros marcos lidos: +${MARCOS_FLASKS} frasco máximo.`));
+    ev.push(toast(`${MARCOS_CORE} marcos lidos: +${MARCOS_FLASKS} frasco máximo.`));
   }
   return ev;
 }

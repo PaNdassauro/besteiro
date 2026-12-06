@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { ACCENT_COMPACT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -177,7 +177,58 @@ describe("acento, besta e moldura de dano (rodada 8)", () => {
   it("fonte compacta de acento é bloco; aro do golpe armado é traço (nunca chega ao limiar do bloco)", () => {
     expect(RING_ACCENT).toBeLessThan(ACCENT_SOLID);
     expect(RING_ACCENT).toBeGreaterThan(0.3); // ainda tinge a marca quando cobre a maior parte da célula
-    expect(ACCENT_COMPACT).toBeGreaterThanOrEqual(6); // um par de olhos de 2 × 1 células com vão cabe
-    expect(ACCENT_COMPACT).toBeLessThan(12); // o canto de uma mancha grande (4 × 3) não cabe
+  });
+
+  /** Grade de acento a partir de linhas de texto ("#" = célula de acento). */
+  const grid = (rows: string[]) => (x: number, y: number): boolean => rows[y]?.[x] === "#";
+  const all = (rows: string[]): boolean[] => rows.flatMap((r, y) => [...r].flatMap((c, x) => (c === "#" ? [accentCompact(grid(rows), x, y)] : [])));
+
+  it("mancha pequena é bloco: olho de 1 a 3 células, brasa de 2 × 2, bloco de 3 × 2", () => {
+    for (const rows of [["#"], ["##"], ["###"], ["##", "##"], ["###", "###"]]) expect(all(rows).every(Boolean)).toBe(true);
+  });
+
+  it("duas fontes pequenas lado a lado seguem bloco (a janela antiga somava as duas e virava traço)", () => {
+    // dois lobos a três colunas um do outro: quatro olhos de 2 células
+    const rows = ["##.##...##.##"];
+    expect(all(rows).every(Boolean)).toBe(true);
+    // e empilhados com uma linha de vão
+    expect(all(["##.##", ".....", "##.##"]).every(Boolean)).toBe(true);
+  });
+
+  it("risco fino e comprido é traço em qualquer direção; mancha grande também, até no canto", () => {
+    expect(all(["#####"]).some(Boolean)).toBe(false);
+    expect(all(["#", "#", "#", "#"]).some(Boolean)).toBe(false);
+    expect(all(["#...", ".#..", "..#.", "...#"]).some(Boolean)).toBe(false);
+    expect(all(["...#", "..#.", ".#..", "#..."]).some(Boolean)).toBe(false);
+    // disco de caveira: nem o canto de cima (2 células de largura) vira bloco, porque a coluna desce
+    expect(all([".##.", "####", "####", ".##."]).some(Boolean)).toBe(false);
+    expect(ACCENT_RUN.w).toBeGreaterThanOrEqual(3); // o olho de lobo de longe, alargado, tem até 3
+    expect(ACCENT_RUN.h).toBeLessThanOrEqual(2);
+  });
+});
+
+describe("aro de longe e tom por área ao longe", () => {
+  it("de longe a figura só precisa estar um palmo na frente pra ganhar aro; de perto segue 4%", () => {
+    expect(HALO_FRONT.near).toBeCloseTo(0.04, 6);
+    // a 30 m: menos de 30 cm (o lobo encostado no tronco ganha aro), mas não zero (o chão à mesma distância não)
+    expect(HALO_FRONT.far * 30).toBeLessThan(0.3);
+    expect(HALO_FRONT.far).toBeGreaterThan(0.004);
+    expect(HALO_FRONT.to).toBeLessThanOrEqual(30);
+    expect(HALO_FRONT.from).toBeGreaterThan(PUPPET.far);
+  });
+
+  it("paredão: mais íngreme que o corte da hachura comum, com curva de nível desde perto", () => {
+    expect(STEEP.lo).toBeLessThan(STEEP.hi);
+    expect(STEEP.hi).toBeLessThan(HATCH.flat); // todo paredão já é chão de hachura
+    expect(STEEP.near).toBeLessThan(GROUND_SHADE.near); // as curvas entram onde os pontos de sombra ainda existiriam
+    expect(STEEP.near).toBeLessThan(HATCH.near);
+    // encostado no paredão o passo entre curvas é de um palmo: estrato, não grade
+    expect(contourStep(STEEP.near)).toBeLessThanOrEqual(0.25);
+  });
+
+  it("ao longe a janela é maior que a de perto (5 × 3) e pede só maioria, menos que o limiar de perto", () => {
+    expect((2 * FAR_AREA.rx + 1) * (2 * FAR_AREA.ry + 1)).toBeGreaterThan(15);
+    expect(FAR_AREA.snap).toBeGreaterThan(0.5);
+    expect(FAR_AREA.snap).toBeLessThan(AREA_SNAP);
   });
 });
