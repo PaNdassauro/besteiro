@@ -13,8 +13,8 @@ import { GLOW_COLOR } from "./siteMeshes";
  * acento é o que chama de longe, igual ao fogo, que as personas acharam "o único que funciona"):
  * - arvore: árvore morta em TINTA (acima da copa o fundo é o céu, papel): tronco de 1 m, seis galhos grossos (0,5 m)
  *   que abrem num leque de ~9 m acima da copa, e uma lanterna de brasa pendurada num galho;
- * - totem: poste de 18 m com uma brasa em acento no topo e, abaixo dela, um cacho largo (3 m) de caveiras sobre uma
- *   tábua, tudo em tinta, pra ser massa e não ponto;
+ * - totem: poste grosso de 20 m com uma trave larga (4,4 m) no alto, chifres nas pontas e crânios pendurados em bloco
+ *   cheio, a brasa no centro: um "T" com chifres em tinta contra o céu, pra ser forma e não ponto;
  * - fogo: tripé de varas de 16 m com um cesto de brasa no topo e uma COLUNA de fumaça que afina com a altura (gorda
  *   na base, fina no alto), em vez da bola que de dia lia como "um bloco preto pendurado".
  * Como os outros sinais: tons por vértice, sem luz.
@@ -91,34 +91,55 @@ function dead(b: Builder, x: number, z: number, glows: Glow[]): number {
   return y + 20.6;
 }
 
-/** Totem: poste de 18 m, brasa em acento no topo e, abaixo, um cacho largo de caveiras claras sobre uma tábua. */
+/**
+ * O totem acima da copa (os últimos ~5 m, de 17,5 a 23 m): uma trave larga de 4,4 m por 0,7 m, com um galho de chifre
+ * subindo de cada ponta (um ramo com uma bifurcação) e três crânios pendurados de cordas curtas, blocos cheios de ~1 m,
+ * a brasa no meio. De longe é um "T" com chifres, tudo em tinta contra o céu de papel: a 30 m o cacho de caveiras
+ * (0,016·d de coluna = 0,5 m) sumia e o que sobrava era a brasa em cima de um pinheiro.
+ */
+export const TOTEM = { barLen: 4.4, barThick: 0.7, barY: 20.4, top: 23, skull: [0.95, 1.1, 0.95] as const, pole: 0.5 };
+
+/** O eixo da trave: de lado pro centro do vale, de onde mais se chega (o totem fica na beira, a trave de frente pra quem vem). Em planta, vetor unitário. */
+export function totemAxis(x: number, z: number): { ux: number; uz: number } {
+  const r = Math.hypot(x, z) || 1;
+  return { ux: z / r, uz: -x / r };
+}
+
+/** Totem em T com chifres: poste grosso até a trave, galhos nas pontas, crânios pendurados e a brasa no centro. */
 function totem(b: Builder, x: number, z: number, glows: Glow[]): number {
   const y = groundAt(x, z);
-  const rot = jit(x, z) * Math.PI;
-  const ax = Math.cos(rot);
-  const az = Math.sin(rot);
-  b.cyl(0.36, 0.25, 18.3, 8, x, y - 0.3, z, WOOD);
-  const skull = (lx: number, cy: number, size: number, turn: number): void => {
-    const px = x + ax * lx;
-    const pz = z + az * lx;
-    // crânio (prisma) e focinho (barra) pra frente do cacho
-    b.prism(size, size * 0.9, size * 0.72, size * 0.7, size * 0.8, px, y + cy, pz, INK, { ry: rot + turn });
-    const fx = Math.sin(rot + turn) * size * 0.9;
-    const fz = Math.cos(rot + turn) * size * 0.9;
-    b.bar([px + fx * 0.3, y + cy + size * 0.3, pz + fz * 0.3], [px + fx, y + cy + size * 0.25, pz + fz], size * 0.4, INK, ENDS);
-  };
-  // a tábua clara atrás, 3 m de largura: faz do cacho uma massa
-  b.box(3, 1.9, 0.14, x, y + 13.4, z, INK, { ry: rot + Math.PI / 2 });
-  // duas travas e três fileiras de caveiras: 5 em cima, 4 no meio, 5 embaixo
-  for (const [cy, len] of [[15.5, 3.2], [12.8, 3.2]] as const) b.bar([x - ax * len * 0.5, y + cy, z - az * len * 0.5], [x + ax * len * 0.5, y + cy, z + az * len * 0.5], 0.22, WOOD, ENDS);
-  for (let k = 0; k < 5; k++) skull(-1.2 + k * 0.6, 15.5, 0.82, (k - 2) * 0.18);
-  for (let k = 0; k < 4; k++) skull(-0.9 + k * 0.6, 14.2, 0.78, (k - 1.5) * 0.2);
-  for (let k = 0; k < 5; k++) skull(-1.2 + k * 0.6, 12.9, 0.82, (k - 2) * 0.16);
-  skull(0, 16.9, 1.2, 0.3); // a maior, sob a brasa
-  // cesta de brasa no alto: o acento é o que chama (mesmo vocabulário do fogo)
-  b.cyl(0.8, 0.55, 0.5, 8, x, y + 17.9, z, WOOD);
-  glows.push({ at: [x, y + 18.45, z], scale: 0.6 });
-  return y + 18.4;
+  const { ux, uz } = totemAxis(x, z);
+  const ry = Math.atan2(-uz, ux); // o x local da caixa cai no eixo da trave
+  const T = TOTEM;
+  const P = (u: number, h: number): [number, number, number] => [x + ux * u, y + h, z + uz * u]; // u ao longo da trave, h acima do chão
+  // o poste: grosso, de tinta, até a trave
+  b.cyl(T.pole, T.pole * 0.8, T.barY + 0.2, 8, x, y - 0.3, z, INK);
+  // a trave larga
+  const bar = P(0, T.barY - T.barThick / 2);
+  b.box(T.barLen, T.barThick, T.barThick, bar[0], bar[1], bar[2], INK, { ry });
+  // os chifres: o galho sobe e abre das duas pontas, com uma ponta lateral (bifurcação) cada
+  const tipH = T.barY + T.barThick / 2;
+  for (const sg of [-1, 1]) {
+    const e = T.barLen / 2 - 0.25;
+    b.bar(P(sg * e, tipH - 0.1), P(sg * (e + 0.6), T.top), 0.55, INK);
+    b.bar(P(sg * (e + 0.2), tipH + 1.3), P(sg * (e - 1.0), T.top - 0.4), 0.45, INK);
+  }
+  // três crânios pendurados: corda curta e um bloco cheio com a mandíbula
+  const hang = T.barY - T.barThick / 2;
+  T.skull.forEach((size, k) => {
+    const u = (k - 1) * 1.45;
+    const lo = hang - 0.35 - size; // base do crânio
+    b.bar(P(u, hang), P(u, hang - 0.4), 0.22, INK);
+    const c = P(u, lo + 0.3);
+    b.prism(size, size * 0.9, size * 0.75, size * 0.75, size * 0.75, c[0], c[1], c[2], INK, { ry });
+    const j = P(u, lo);
+    b.box(size * 0.7, 0.3, size * 0.7, j[0], j[1], j[2], INK, { ry });
+  });
+  // a brasa no centro da trave, entre os chifres
+  const basket = P(0, T.barY + T.barThick / 2);
+  b.cyl(0.65, 0.5, 0.55, 8, basket[0], basket[1], basket[2], INK);
+  glows.push({ at: [x, y + T.barY + T.barThick / 2 + 0.55, z], scale: 0.6 });
+  return y + T.top;
 }
 
 /** Tripé de varas com cesto de brasa no alto. Devolve o topo e o ponto do fogo. */

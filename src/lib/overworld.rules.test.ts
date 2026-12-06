@@ -24,7 +24,8 @@ import {
   type Overworld,
 } from "./overworld";
 import { NO_INPUT, type Input } from "./player";
-import { DRAGON_GOLD, dragonXp, MANOPLA_MULT, SCALE_ARMOR_MULT, scalesHeld, scalesOwed, SCALE_ARMOR_TIERS, SCALE_DEBT_MAX, startTalk, npcs, trophies } from "./rpg/story";
+import { DRAGON_GOLD, dragonGold, dragonXp, MANOPLA_MULT, SCALE_ARMOR_MULT, scalesHeld, scalesOwed, SCALE_ARMOR_TIERS, SCALE_DEBT_MAX, startTalk, npcs, trophies } from "./rpg/story";
+import { MARCOS_FLAG, MARCOS_FLASKS, MARCOS_RULE } from "./rpg/minorRewards";
 import { baseStats, HEAVY_BONUS, UPGRADES } from "./upgrades";
 import { barrowDoor, crypt, CRYPT_Y } from "./world/crypt";
 import { groundAt } from "./world/field";
@@ -912,7 +913,7 @@ describe("a cripta: sair cura quem ficou, e o Guardião deixa a Manopla", () => 
   });
 });
 
-describe("dragão: 120 fixos e uma escama por dragão", () => {
+describe("dragão: 110 de ouro só no primeiro e uma escama por dragão", () => {
   const winDuel = (s: Overworld): void => {
     startFirstDuel(s);
     if (!s.duel) throw new Error("sem duelo");
@@ -922,7 +923,7 @@ describe("dragão: 120 fixos e uma escama por dragão", () => {
     if (s.zone !== "mundo") throw new Error("o duelo não acabou");
   };
 
-  it("o primeiro e os da linhagem pagam os mesmos 120 (não × rodada), e cada um deixa uma escama que a bolsa lista", () => {
+  it("só o primeiro dragão paga ouro (110); do segundo em diante o prêmio é escama e XP, sem ouro; cada um deixa uma escama que a bolsa lista", () => {
     const s = createOverworld();
     calm(s);
     s.story.gold = 0;
@@ -933,9 +934,10 @@ describe("dragão: 120 fixos e uma escama por dragão", () => {
     expect(s.story.scales).toBe(1);
     winDuel(s);
     expect(s.dragons).toBe(2);
-    expect(s.story.gold).toBe(2 * DRAGON_GOLD); // 120 + 120, não 120 + 240
+    expect(s.story.gold).toBe(DRAGON_GOLD); // o segundo não paga ouro (era 120 + 120 antes da rodada 12; ver `dragonGold`)
     expect(s.story.scales).toBe(2);
-    expect(DRAGON_GOLD).toBe(120);
+    expect(DRAGON_GOLD).toBe(110);
+    expect([1, 2, 3, 9].map(dragonGold)).toEqual([110, 0, 0, 0]);
     const t = trophies(s.story).find((x) => x.id === "escama");
     expect(t).toMatchObject({ name: "Escama de dragão", n: 2 });
     // o aviso da escama vem como evento
@@ -1211,5 +1213,45 @@ describe("andar no mundo: ré e recarga custam velocidade (a arena não)", () =>
     runIn(s, 120, { moveZ: 1 }); // recarregou: volta a correr
     expect(s.combat.bow.loaded).toBe(true);
     expect(Math.hypot(s.player.vel.x, s.player.vel.z)).toBeCloseTo(7.5, 1);
+  });
+});
+
+describe("o frasco dos marcos e a versão do save (`MARCOS_RULE`)", () => {
+  /** Um save de um mundo com `read` marcos lidos, com a versão do prêmio dos marcos dada (`null` = save de antes do número). */
+  const saveWith = (read: number[], version: number | null, flag: boolean): string => {
+    const s = createOverworld();
+    s.marksRead = read;
+    if (flag) s.story.flags[MARCOS_FLAG] = true;
+    const raw = JSON.parse(saveGame(s)) as Record<string, unknown>;
+    if (version === null) delete raw.marcos;
+    else raw.marcos = version;
+    return JSON.stringify(raw);
+  };
+  const maxFlasks = (json: string): number | undefined => loadGame(json)?.stats.maxFlasks;
+  const base = baseStats().maxFlasks;
+  const noPrize = Array.from({ length: 14 }, (_, i) => i + 2); // 14 lidos, sem os índices 0 e 1: a regra antiga nunca deu
+  const hadFirst12 = Array.from({ length: 14 }, (_, i) => i); // os 12 primeiros: o frasco veio no dia
+
+  it("save antigo (sem versão) sem prêmio com 12 ou mais lidos: ganha o frasco AO CARREGAR (sem ler nada) e a marca; carregar de novo o save salvo não repete", () => {
+    const loaded = loadGame(saveWith(noPrize, null, false));
+    expect(loaded?.stats.maxFlasks).toBe(base + MARCOS_FLASKS);
+    expect(loaded?.story.flags[MARCOS_FLAG]).toBe(true);
+    expect(loaded?.story.maxFlasks).toBe(base + MARCOS_FLASKS);
+    if (!loaded) throw new Error("não carregou");
+    const again = loadGame(saveGame(loaded)); // o save já sai na versão nova
+    expect(again?.stats.maxFlasks).toBe(base + MARCOS_FLASKS);
+    expect(JSON.parse(saveGame(loaded)).marcos).toBe(MARCOS_RULE);
+  });
+
+  it("save antigo que já ganhou o frasco (leu os 12 primeiros, ou já tem a marca) e passou de 12: não ganha de novo", () => {
+    const first = loadGame(saveWith(hadFirst12, null, false));
+    expect(first?.stats.maxFlasks).toBe(base);
+    expect(first?.story.flags[MARCOS_FLAG]).toBe(true);
+    expect(maxFlasks(saveWith(noPrize, null, true))).toBe(base);
+  });
+
+  it("save novo (versão atual): nunca migra, nem com 14 lidos; e sem ler 12 não há frasco", () => {
+    expect(maxFlasks(saveWith(noPrize, MARCOS_RULE, false))).toBe(base);
+    expect(maxFlasks(saveWith([2, 3, 4], null, false))).toBe(base);
   });
 });

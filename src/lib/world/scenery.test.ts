@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { field, sample } from "./field";
 import { finds } from "./finds";
-import { HALF } from "./layout";
+import { HALF, roadDist } from "./layout";
 import { minors } from "./minor";
 import { SCENERY, SCENERY_CLEAR, SCENERY_COLUMN, SCENERY_KIND, SCENERY_RANGE_MAX, sceneryDist, sceneryRange, scenerySign } from "./scenery";
 import { seen } from "./signReach";
@@ -49,6 +49,30 @@ describe("cenário alto de campo aberto", () => {
       for (const [dx, dz] of [[4, 0], [-4, 0], [0, 4], [0, -4]]) expect(Math.abs(sample(f.height, s.x + dx, s.z + dz) - sample(f.height, s.x, s.z)), s.name).toBeLessThan(1.3);
       for (const a of finds()) expect(Math.hypot(a.x - s.x, a.z - s.z), `${s.name} x achado`).toBeGreaterThan(12);
       for (const a of WAYMARKS) expect(Math.hypot(a.x - s.x, a.z - s.z), `${s.name} x marco`).toBeGreaterThan(12);
+    }
+  });
+
+  it("forca: o braço fica de perfil (a menos de 20° do ângulo reto) pro eixo de onde mais se chega, a estrada a 30–55 m ou, sem ela, a mais perto", () => {
+    for (const s of SCENERY.filter((q) => q.kind === "forca")) {
+      // eixo de chegada: a média (em ângulo dobrado, que não distingue ir de vir) dos pontos de estrada nos anéis de 30 a 55 m
+      let sx = 0;
+      let sz = 0;
+      let n = 0;
+      for (const r of [30, 37, 45, 55]) {
+        for (let k = 0; k < 360; k++) {
+          const a = (k / 360) * 2 * Math.PI;
+          if (roadDist(s.x + Math.cos(a) * r, s.z + Math.sin(a) * r) < 3) {
+            sx += Math.cos(2 * a);
+            sz += Math.sin(2 * a);
+            n++;
+          }
+        }
+      }
+      expect(n, `${s.name}: estrada ao alcance da vista`).toBeGreaterThan(0);
+      const approach = Math.atan2(sz, sx) / 2; // rad em planta (atan2(z, x))
+      const arm = -s.yaw; // o braço corre em +x local, que em planta é (cos yaw, -sin yaw)
+      const off = Math.abs((((arm - approach) * 180) / Math.PI + 90 + 360) % 180 - 90); // 0 = o braço aponta pro eixo de chegada
+      expect(Math.abs(90 - off), s.name).toBeLessThanOrEqual(20);
     }
   });
 

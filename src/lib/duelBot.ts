@@ -1,5 +1,5 @@
-import { makeBot, PERFECT_BOT, type BotSkill } from "./bot";
-import { createDragon } from "./dragon";
+import { makeBot, PERFECT_BOT, type BotOptions, type BotSkill } from "./bot";
+import { createDragon, isHolding } from "./dragon";
 import { createGame, step, type State } from "./game";
 import { createPlayer } from "./player";
 import { ACTOR, type ActorKind } from "./rpg/actors";
@@ -28,7 +28,18 @@ export const ARRIVAL_FLASKS_SPENT = 1;
 /** O que o besteiro leva pra um duelo. */
 export type Loadout = { stats: Stats; boltBonus: number; dmgTaken: number; flasks: number; level: number; pedra: boolean };
 
-export type DuelResult = { won: boolean; died: boolean; seconds: number; damage: number; potions: number; hits: number; maxHit: number };
+export type DuelResult = {
+  won: boolean;
+  died: boolean;
+  seconds: number;
+  damage: number;
+  potions: number;
+  hits: number;
+  maxHit: number;
+  /** Dano que o bot deu na cabeça (acerto crítico) e a parte dele que caiu com o dragão segurando a pose (`isHolding`). */
+  headDamage: number;
+  holdHeadDamage: number;
+};
 
 /** Jogador que acabou o vale (todos os abates e missões) antes do primeiro dragão: o XP que isso soma. */
 export function valleyXp(kinds: readonly ActorKind[]): number {
@@ -95,7 +106,7 @@ export function loadoutAt(round: number, baseXp: number, opts: { manopla?: boole
 }
 
 /** Joga um duelo da rodada `round` com a semente `seed`, do primeiro passo até a vitória, a morte ou o limite. */
-export function botDuel(round: number, seed: number, load: Loadout, skill: BotSkill = PERFECT_BOT): DuelResult {
+export function botDuel(round: number, seed: number, load: Loadout, skill: BotSkill = PERFECT_BOT, opts: BotOptions = {}): DuelResult {
   const s: State = createGame(seed);
   s.stats = { ...load.stats, boltDamage: duelBoltDamage(load.stats.boltDamage, load.boltBonus, load.pedra) };
   s.player = createPlayer(s.stats);
@@ -103,11 +114,13 @@ export function botDuel(round: number, seed: number, load: Loadout, skill: BotSk
   s.round = round;
   s.dragon = createDragon(round);
   s.dmgTaken = load.dmgTaken;
-  const bot = makeBot(skill, seed);
+  const bot = makeBot(skill, seed, opts);
   let damage = 0;
   let potions = 0;
   let hits = 0;
   let maxHit = 0;
+  let headDamage = 0;
+  let holdHeadDamage = 0;
   const steps = Math.round(DUEL_LIMIT_SECONDS / DT);
   for (let i = 0; i < steps && s.status === "playing"; i++) {
     step(s, bot(s), DT);
@@ -118,9 +131,13 @@ export function botDuel(round: number, seed: number, load: Loadout, skill: BotSk
         maxHit = Math.max(maxHit, e.dmg);
       }
       else if (e.type === "drink") potions++;
+      else if (e.type === "hit" && e.crit) {
+        headDamage += e.dmg;
+        if (isHolding(s.dragon)) holdHeadDamage += e.dmg;
+      }
     }
   }
-  return { won: s.status === "won", died: s.status === "lost", seconds: s.time, damage, potions, hits, maxHit };
+  return { won: s.status === "won", died: s.status === "lost", seconds: s.time, damage, potions, hits, maxHit, headDamage, holdHeadDamage };
 }
 
 /** Fração da reserva de vida (vida máxima + a cura de todos os frascos) que o duelo consumiu: 0 = intocado, 1 = esgotado. */
@@ -143,13 +160,13 @@ export type RoundStats = {
 };
 
 /** Joga o duelo em várias sementes e resume: vitórias, pressão média, dano médio, golpes levados e duração. */
-export function measureRound(round: number, seeds: readonly number[], baseXp: number, skill: BotSkill = PERFECT_BOT, deaths = 0): RoundStats {
-  return measureLoad(round, seeds, loadoutAt(round, baseXp, { deaths: Math.round(deaths) }), skill, deaths);
+export function measureRound(round: number, seeds: readonly number[], baseXp: number, skill: BotSkill = PERFECT_BOT, deaths = 0, opts: BotOptions = {}): RoundStats {
+  return measureLoad(round, seeds, loadoutAt(round, baseXp, { deaths: Math.round(deaths) }), skill, deaths, opts);
 }
 
 /** O mesmo resumo, com um equipamento dado (perfis como o de "só a missão principal", `mainOnlyLoad`). */
-export function measureLoad(round: number, seeds: readonly number[], load: Loadout, skill: BotSkill = PERFECT_BOT, deaths = 0): RoundStats {
-  const rs = seeds.map((seed) => botDuel(round, seed, load, skill));
+export function measureLoad(round: number, seeds: readonly number[], load: Loadout, skill: BotSkill = PERFECT_BOT, deaths = 0, opts: BotOptions = {}): RoundStats {
+  const rs = seeds.map((seed) => botDuel(round, seed, load, skill, opts));
   const mean = (f: (r: DuelResult) => number): number => rs.reduce((a, r) => a + f(r), 0) / rs.length;
   return {
     wins: rs.filter((r) => r.won).length,
@@ -180,3 +197,11 @@ export function measureLineage(rounds: number, seeds: readonly number[], baseXp:
   }
   return out;
 }
+
+/**
+ * ORÇAMENTO de dano dos duelos de dragão das rodadas 1 a 3 (`DRAGON_ROUNDS_PLAYED` de `economy.test.ts`), somado, que o design de ouro supõe que
+ * o bot mediano leve (vida, já com equipamento, vantagens e couraça descontados). É uma constante de DESIGN, não uma
+ * medida: assim mexer na curva do dragão (`tuning.ts`) não derruba `economy.test.ts`. Quem garante que o dragão de verdade
+ * cumpre o orçamento é `lineage.test.ts` ("o dano do mediano nas rodadas 1 a 3 fica na faixa do orçamento"); se a curva sair da faixa, ou se recalibra o dragão ou se revisa o orçamento e esta conta.
+ */
+export const DUEL_DAMAGE_BUDGET = 330;

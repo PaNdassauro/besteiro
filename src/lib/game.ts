@@ -29,6 +29,7 @@ export type GameEvent =
         | "healed"
         | "perfect"
         | "roar"
+        | "snap" // a segunda deixa: o dragão solta o sopro ou o rasante depois de segurar a pose
         | "enrage"
         | "fire"
         | "won"
@@ -257,6 +258,8 @@ function stepFire(s: State, dt: number): void {
         if (s.burns.length > T.maxBurns) s.burns.shift();
       }
     } else if (dist(f.pos, pc) < T.fireR + T.bodyR) {
+      // DECISÃO (rodada 12): a esquiva (`dodging`) ainda anula a bola (`hurtPlayer` devolve cedo), mas o fogo deixou de exigir
+      // esquiva: quem anda de lado escapa (`T.fireLead`); quem fica parado ou vem reto apanha. Não é enfeite: sem andar, dói.
       hurtPlayer(s, Math.round(T.fireDamage * mult));
       f.ttl = 0;
     }

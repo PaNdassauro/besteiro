@@ -1,0 +1,36 @@
+#!/bin/sh
+# Antes de todo push: tipos e sondas do filtro (o GLSL de verdade, em Chromium). Se o push mexe em src/render ou no
+# próprio orçamento, roda também o orçamento de desenho. Ligar uma vez por clone: git config core.hooksPath .githooks
+# Config da máquina (fora do git) em .navegador.env: PLAYWRIGHT_CORE=<pasta>, LD_LIBRARY_PATH=<libs>, BASE=<url do dev>
+# Pular de propósito: git push --no-verify
+set -e
+cd "$(git rev-parse --show-toplevel)"
+if [ -f .navegador.env ]; then
+  set -a
+  . ./.navegador.env
+  set +a
+fi
+BASE="${BASE:-http://localhost:5190/}"
+export BASE
+
+render=0
+while read -r _local sha _remote base; do
+  case "$sha" in 0000000000000000000000000000000000000000) continue ;; esac
+  case "$base" in 0000000000000000000000000000000000000000) base=$(git merge-base "$sha" origin/main 2>/dev/null || echo "") ;; esac
+  [ -n "$base" ] || { render=1; continue; }
+  if git diff --name-only "$base" "$sha" | grep -qE '^(src/render/|tools/orcamento\.mjs)'; then render=1; fi
+done
+
+echo "pre-push: tipos"
+npm run -s typecheck
+if ! curl -s -o /dev/null --max-time 5 "$BASE"; then
+  echo "pre-push: o dev não responde em $BASE (npm run dev). Sem ele as sondas do filtro não rodam." >&2
+  echo "pre-push: suba o dev, ou pule de propósito com git push --no-verify." >&2
+  exit 1
+fi
+echo "pre-push: sondas do filtro"
+node tools/sonda.mjs
+if [ "$render" = 1 ]; then
+  echo "pre-push: orçamento de desenho (o push mexe em src/render)"
+  node tools/orcamento.mjs
+fi

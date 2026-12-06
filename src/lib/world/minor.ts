@@ -7,7 +7,7 @@
  */
 import type { StructureKind } from "./types";
 
-export type MinorKind = "aljava" | "erva" | "alforje" | "pedra" | "toca";
+export type MinorKind = "aljava" | "erva" | "alforje" | "pedra" | "toca" | "laco" | "marca";
 
 /** A ordem em que o gerador reparte os tipos (a cada 11 miúdos: 4 tocas, 3 aljavas, 2 pedras, 1 alforje e 1 erva; o que rende ouro ou frasco é raro de propósito, ver `economy.test.ts`). */
 export const MINOR_CYCLE: readonly MinorKind[] = ["aljava", "toca", "pedra", "alforje", "toca", "aljava", "erva", "pedra", "toca", "toca", "aljava"];
@@ -24,6 +24,10 @@ export const MINOR_PIECE: Readonly<Record<MinorKind, { piece: StructureKind; w: 
   alforje: { piece: "bones", w: 1.3, d: 2.6, h: 0.4 },
   pedra: { piece: "standingStone", w: 1.1, d: 0.8, h: 1.8 },
   toca: { piece: "den", w: 2.2, d: 2.2, h: 0.9 },
+  // laço de caçador: a trave do varal, pequena, com as tiras de couro (a corda e o laço estão no sinal)
+  laco: { piece: "rack", w: 1.8, d: 1, h: 1.5 },
+  // marca de batedor: o montinho de pedras empilhadas, ~1,2 m
+  marca: { piece: "cairn", w: 1.1, d: 1.1, h: 1.2 },
 };
 
 /**
@@ -45,6 +49,8 @@ export const MINOR_SIGN: Readonly<Record<MinorKind, { top: number; range: number
   erva: { top: 2.1, range: MINOR_READ }, // leque de lâminas escuras e claras
   pedra: { top: 2.6, range: MINOR_READ }, // a pedra com um pano amarrado
   toca: { top: 2.8, range: MINOR_READ }, // estaca em T com ossos
+  laco: { top: 2.7, range: MINOR_READ }, // galho dobrado com a argola de corda pendurada
+  marca: { top: 2.6, range: MINOR_READ }, // tripé de varas com tiras de pano
 };
 
 /** O que o aviso do HUD chama cada tipo. */
@@ -54,6 +60,8 @@ export const MINOR_LABEL: Readonly<Record<MinorKind, string>> = {
   alforje: "abrir o alforje do viajante",
   pedra: "ler a pedra riscada",
   toca: "espiar a toca",
+  laco: "examinar o laço de caçador",
+  marca: "ler a marca do batedor",
 };
 
 const DATA: readonly (readonly [MinorKind, number, number])[] = [
@@ -189,6 +197,25 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["pedra", -44, 120],
   ["pedra", 0, 92],
   ["pedra", -180, 36],
+  // ids 128 a 143: dezesseis miúdos de mata, nos maiores vazios que a medida "o que se vê" ainda tem SEM contar as trilhas
+  // (`tools/miudos.ts --sem-trilha 24 --peso-b 3`). Seis laços de caçador e seis marcas de batedor (tipos novos), duas pedras
+  // riscadas e dois alforjes: só XP, nota e pista, nada de ouro, frasco nem virote (`economy.test.ts` está no limite).
+  ["laco", 160, -4],
+  ["marca", -252, 180],
+  ["laco", -140, -24],
+  ["marca", 136, -60],
+  ["pedra", -116, -80],
+  ["laco", -80, 108],
+  ["marca", -80, 252],
+  ["alforje", -60, -184],
+  ["laco", -40, 20],
+  ["marca", -12, -140],
+  ["laco", 44, 260],
+  ["marca", 180, 148],
+  ["alforje", -236, 200],
+  ["pedra", -176, -40],
+  ["laco", -28, 76],
+  ["marca", 64, -260],
 ];
 
 let cache: Minor[] | null = null;

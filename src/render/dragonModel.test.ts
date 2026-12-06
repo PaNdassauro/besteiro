@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDragon, radiusAt, spineAt, SPINE_N } from "../lib/dragon";
-import { accentRadius, bodyRadius, DragonModel, spineInto, wingPose, wingPoseInto } from "./dragonModel";
+import { accentRadius, bodyRadius, DragonModel, SNAP_FLASH, snapGain, spineInto, wingPose, wingPoseInto } from "./dragonModel";
 import { FIGURE_GEO_MATERIAL, HOSTILE_GEO_MATERIAL } from "./obra";
 
 // o ambiente é node: o DragonModel pinta texturas num canvas, então basta um contexto 2d de mentira
@@ -110,5 +110,54 @@ describe("aro do dragão", () => {
       model.update(d, 0, 1 / 60);
       expect(all(FIGURE_GEO_MATERIAL)).toBe(true);
     }
+  });
+});
+
+describe("segunda deixa (o instante em que ele solta o golpe)", () => {
+  it("snapGain vale o ganho inteiro na soltura, cai sem pular e volta a 1", () => {
+    expect(snapGain(SNAP_FLASH.seconds)).toBeCloseTo(SNAP_FLASH.gain, 9);
+    expect(snapGain(0)).toBe(1);
+    expect(snapGain(-1)).toBe(1);
+    let last = snapGain(SNAP_FLASH.seconds);
+    for (let t = SNAP_FLASH.seconds; t >= 0; t -= 0.01) {
+      expect(snapGain(t)).toBeLessThanOrEqual(last + 1e-9);
+      last = snapGain(t);
+    }
+    // estouro que se vê: quase o dobro do acento, por mais de 6 quadros a 60 Hz
+    expect(SNAP_FLASH.gain).toBeGreaterThanOrEqual(1.5);
+    expect(SNAP_FLASH.seconds).toBeGreaterThanOrEqual(0.1);
+  });
+
+  it("a brasa estoura quando o aviso vira golpe (sopro e rasante), e não em outra troca de modo", () => {
+    const d = createDragon(3);
+    const model = new DragonModel();
+    // esferas de acento: a brasa e os olhos (o clarão da boca tem tamanho 0 com a boca fechada)
+    const balls: THREE.Mesh[] = [];
+    model.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && (m.geometry.type === "IcosahedronGeometry" || m.geometry.type === "SphereGeometry")) balls.push(m);
+    });
+    expect(balls.length).toBeGreaterThan(0);
+    const sizes = (): number[] => balls.map((m) => m.scale.x);
+    const size = (): number => Math.max(...sizes());
+    for (const [tell, strike] of [["breathTell", "breath"], ["swoopTell", "swoop"]] as const) {
+      d.mode = tell;
+      d.t = 0;
+      model.update(d, 0, 1 / 60);
+      const calm = sizes();
+      d.mode = strike;
+      model.update(d, 0, 1 / 60);
+      const burst = sizes();
+      // pelo menos uma esfera (a brasa) cresce mais de 1,5 vez no quadro da soltura
+      expect(Math.max(...burst.map((v, i) => (calm[i] > 0 ? v / calm[i] : 0))), strike).toBeGreaterThan(1.5);
+      for (let i = 0; i < 30; i++) model.update(d, 0, 1 / 60);
+      sizes().forEach((v, i) => expect(v, strike).toBeLessThanOrEqual(Math.max(calm[i], burst[i] / SNAP_FLASH.gain) + 1e-6));
+    }
+    d.mode = "circle";
+    model.update(d, 0, 1 / 60);
+    const idle = size();
+    d.mode = "recover";
+    model.update(d, 0, 1 / 60);
+    expect(size()).toBeCloseTo(idle, 6);
   });
 });

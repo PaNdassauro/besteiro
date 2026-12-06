@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { chestGold, createOverworld, perkHealed, respawnsAt } from "./overworld";
 import type { ActorKind } from "./rpg/actors";
-import { MEDIAN_BOT } from "./bot";
-import { botDuel, loadoutAt, valleyXp } from "./duelBot";
+import { DUEL_DAMAGE_BUDGET, loadoutAt, valleyXp } from "./duelBot";
 import { bagSize, expectedDamage, GAME_DAYS_LIVED, levelHealPotions, potionsBought, shrinePotions, type FoeGroup } from "./rpg/potionModel";
 import {
   BESTA_PRICES,
   COIN_VALUE,
   DRAGON_GOLD,
+  dragonGold,
   lootFor,
   POTION_PRICE,
   POTION_PRICE_ANGRY,
@@ -55,25 +55,9 @@ function foeGroups(): FoeGroup[] {
   return [...groups.values()];
 }
 
-/** Rodadas da linhagem que uma partida joga (o jogador mediano para antes do fim) e sementes de cada medida. */
+/** Rodadas da linhagem que uma partida joga (o jogador mediano para antes do fim): o dano e a renda contam as MESMAS. */
 const DRAGON_ROUNDS_PLAYED = 3;
-// 32 sementes: com 4 a média do dano nas três rodadas variava ~±20 de vida (296 com 4, 288 com 8, 309 com 16, 319 com
-// 32, medido com o rasante que acerta), mais que a folga das travas de ouro abaixo: a trava media o sorteio
-const DUEL_SEEDS = Array.from({ length: 32 }, (_, i) => i + 1);
-/**
- * MEDIDO: dano médio que o bot MEDIANO da arena (reação 0,25 s, erra 1 esquiva em 5, mira com ~3° de erro: `bot.ts`)
- * leva em cada duelo das rodadas 1..DRAGON_ROUNDS_PLAYED, com o equipamento que o besteiro teria na rodada
- * (`loadoutAt`: nível, vantagens, Bram, Manopla e couraça já descontados no dano). Sem fator de palpite.
- */
-function dragonDamage(): number {
-  const baseXp = valleyXp(createOverworld().combat.actors.map((a) => a.kind));
-  let total = 0;
-  for (let round = 1; round <= DRAGON_ROUNDS_PLAYED; round++) {
-    const load = loadoutAt(round, baseXp);
-    total += DUEL_SEEDS.reduce((a, seed) => a + botDuel(round, seed, load, MEDIAN_BOT).damage, 0) / DUEL_SEEDS.length;
-  }
-  return total;
-}
+// `DUEL_DAMAGE_BUDGET` (`duelBot.ts`): constante de design do dano dos duelos de dragão, não uma medida
 
 /** Poções que o saque dá numa partida: bandidos e arqueiros abatidos (cada abate conta) × chance média de soltar. */
 function lootPotions(groups: readonly FoeGroup[]): number {
@@ -102,20 +86,18 @@ function levelHeal(): number {
 }
 
 /**
- * Poções que uma partida inteira COMPRA, saídas do modelo de `rpg/potionModel.ts`. Medido: o dano do duelo do
- * dragão (bot mediano da arena). Pela regra: a cura dos níveis e a bolsa de cada visita ao santuário (3 de base, o
+ * Poções que uma partida inteira COMPRA, saídas do modelo de `rpg/potionModel.ts`. Orçado: o dano do duelo do
+ * dragão (`DUEL_DAMAGE_BUDGET`). Pela regra: a cura dos níveis e a bolsa de cada visita ao santuário (3 de base, o
  * frasco extra e o +1 dos 12 marcos, cada visita enche um a mais). Suposto: os golpes que um mediano leva dos inimigos
  * do vale (`HITS_TAKEN_PER_FOE`), que o dano do vale vem antes da Manopla (conta cheio, a favor da poção), os dias
- * vividos, as visitas ao santuário e a vida que falta na hora de subir de nível. Arredondado: poção é inteira.
+ * vividos, as visitas ao santuário e a vida que falta na hora de subir de nível. Fracionário: valor esperado.
  */
 const GROUPS = foeGroups();
-const DRAGON_DAMAGE = dragonDamage();
 const BAG = bagSize(loadoutAt(DRAGON_ROUNDS_PLAYED, valleyXp(createOverworld().combat.actors.map((a) => a.kind))).stats.maxFlasks - T.flasks, true);
 const LEVEL_HEAL = levelHeal();
 const LOOT_POTIONS = lootPotions(GROUPS);
-const POTIONS_BOUGHT = Math.round(
-  potionsBought(GROUPS, { days: GAME_DAYS_LIVED, bag: BAG, lootPotions: LOOT_POTIONS, levelHeal: LEVEL_HEAL, extraDamage: DRAGON_DAMAGE }),
-);
+// fracionário de propósito: é um valor esperado, e arredondar uma poção inteira (20 a 30 de ouro) valia mais que a folga do teto
+const POTIONS_BOUGHT = potionsBought(GROUPS, { days: GAME_DAYS_LIVED, bag: BAG, lootPotions: LOOT_POTIONS, levelHeal: LEVEL_HEAL, extraDamage: DUEL_DAMAGE_BUDGET });
 
 type SealPath = "devolver" | "vender";
 
@@ -147,7 +129,7 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
     moedas: finds().filter((f) => f.kind === "cova").length * COIN_VALUE,
     abates: kills,
     matilha: respawning, // quem renasce, até o teto de abates
-    dragao: DRAGON_GOLD, // só o primeiro: cada um da linhagem paga os mesmos 120 (ver overworld.rules.test.ts)
+    dragao: Array.from({ length: DRAGON_ROUNDS_PLAYED }, (_, i) => dragonGold(i + 1)).reduce((a, b) => a + b, 0), // os mesmos dragões do dano; só o primeiro paga ouro
     miudos: tocaGold + Math.floor(ervas / ERVAS_PER_FLASK) * potionPrice, // aljava, alforje, ninho e lobos pagam virote, XP e pista: fora da conta
     marcos: MARCOS_FLASKS * potionPrice, // ler os 12 marcos: +1 frasco máximo, que vem cheio
   };
@@ -173,19 +155,18 @@ function sinks(path: SealPath): { total: number; parts: Record<string, number> }
 }
 
 /**
- * Teto de renda ÷ gasto. Era 1,40 até a rodada 11. Com o rasante do dragão acertando e a curva recalibrada
- * (`tuning.ts`), o bot mediano leva ~16 de vida a menos nas rodadas 1 a 3 (319 contra 335, 32 sementes); isso tira
- * 0,35 poção do modelo, o arredondamento derruba uma poção inteira (20 a 30 de ouro de gasto) e a razão medida foi a
- * 1,420 (devolver) e 1,414 (vender). Fechar por tuning não deu: todo preço e prêmio é fixado por outra trava (baixar
- * o ouro do dragão põe os miúdos acima de 10% da renda; ervas por frasco não muda a conta), e subir o dano das
- * rodadas 1 a 3 quebra a curva da linhagem (a busca de 20 min de `tools/calibra-dragao.ts` não fechou). O teto
- * cedeu 3 pontos, de propósito e por escrito; se a razão passar de 1,43 é mudança de verdade, não arredondamento.
+ * Teto de renda ÷ gasto: 1,40 (a cessão para 1,43 da rodada 11 foi desfeita). O modelo agora é honesto nos dois lados:
+ * poção fracionária (valor esperado não se arredonda), renda e dano contam os MESMOS `DRAGON_ROUNDS_PLAYED` dragões, e o
+ * dano é o orçamento fixo `DUEL_DAMAGE_BUDGET` (330), não uma medida do dragão. Contando os três dragões a renda, a
+ * linhagem pagava 120 de ouro por dragão sem destino (razão ~1,64); o conserto foi de design: só o primeiro dragão paga
+ * ouro (`dragonGold`) e ele paga 110, não 120 (com 120 a razão ficava em 1,408 no devolver; com 100 os miúdos passavam
+ * de 10% da renda). Medido com o conserto: 1,397 (devolver) e 1,388 (vender). Se passar de 1,40 é mudança de verdade, não arredondamento.
  */
-const LIMIT = 1.43;
+const LIMIT = 1.40;
 const PATHS: readonly SealPath[] = ["devolver", "vender"];
 
 describe("economia do ouro", () => {
-  it.each(PATHS)("selo: %s. a renda de uma partida inteira não passa de 143% dos gastos que o design não anula, nem é miséria", (path) => {
+  it.each(PATHS)("selo: %s. a renda de uma partida inteira não passa de 140% dos gastos que o design não anula, nem é miséria", (path) => {
     const inc = income(path);
     const out = sinks(path);
     expect(inc.total, `renda ${JSON.stringify(inc.parts)} contra gasto ${JSON.stringify(out.parts)}`).toBeLessThanOrEqual(out.total * LIMIT);
@@ -221,7 +202,7 @@ describe("economia do ouro", () => {
 
   it("o modelo de poções: dano esperado ÷ cura, menos o santuário em dias vividos, dá um número positivo e abaixo do que se precisaria sem santuário", () => {
     const damage = expectedDamage(GROUPS);
-    const semSantuario = Math.round((damage + DRAGON_DAMAGE) / T.flaskHeal);
+    const semSantuario = Math.round((damage + DUEL_DAMAGE_BUDGET) / T.flaskHeal);
     expect(damage).toBeGreaterThan(0);
     expect(POTIONS_BOUGHT).toBeGreaterThan(0); // o santuário não zera a poção: ela continua custando ouro
     expect(POTIONS_BOUGHT).toBeLessThan(semSantuario);
@@ -262,10 +243,10 @@ describe("economia do ouro", () => {
     expect(chestGold(0.5)).toBe(12);
   });
 
-  it("os reforços da besta custam 100, 220 e 320, a poção 25 (20 pra amiga de Sága, 30 pra quem vendeu o selo) e o dragão paga 120 fixos", () => {
+  it("os reforços da besta custam 100, 220 e 320, a poção 25 (20 pra amiga de Sága, 30 pra quem vendeu o selo) e o primeiro dragão paga 110 (os outros, escama e XP)", () => {
     expect([...BESTA_PRICES]).toEqual([100, 220, 320]);
     expect([POTION_PRICE, POTION_PRICE_FRIEND, POTION_PRICE_ANGRY]).toEqual([25, 20, 30]);
     expect(QUEST_GOLD.selovendido).toBe(220);
-    expect(DRAGON_GOLD).toBe(120);
+    expect(DRAGON_GOLD).toBe(110);
   });
 });

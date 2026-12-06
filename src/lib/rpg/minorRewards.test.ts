@@ -4,7 +4,7 @@ import { finds } from "../world/finds";
 import { minors, type Minor } from "../world/minor";
 import { WAYMARKS } from "../world/sites";
 import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS, type MinorTarget } from "./minorLore";
-import { MARCO_NOTES, NOTES, PEDRA_NOTES } from "./lore";
+import { LACO_NOTES, MARCA_NOTES, MARCO_NOTES, NOTES, PEDRA_NOTES } from "./lore";
 import {
   ALFORJE_XP,
   ALJAVA_BOLTS,
@@ -19,10 +19,14 @@ import {
   MARCOS_FLAG,
   MARCOS_FLASKS,
   marcoReward,
+  MARCOS_RULE,
+  migrateMarcos,
   minorReward,
   minorText,
   NINHO_XP,
   PEDRA_XP,
+  LACO_XP,
+  MARCA_XP,
   pedraNoteId,
   minorTarget,
   pointTo,
@@ -52,10 +56,12 @@ describe("miúdos: cada um com texto próprio", () => {
     expect(ALJAVA_NOTES.length).toBeGreaterThanOrEqual(ofKind("aljava").length);
     expect(ALFORJE_NOTES.length).toBeGreaterThanOrEqual(ofKind("alforje").length);
     expect(PEDRA_NOTES.length).toBeGreaterThanOrEqual(ofKind("pedra").length);
+    expect(LACO_NOTES.length).toBeGreaterThanOrEqual(ofKind("laco").length);
+    expect(MARCA_NOTES.length).toBeGreaterThanOrEqual(ofKind("marca").length);
     expect(ERVA_TEXTS.length).toBeGreaterThanOrEqual(ofKind("erva").length);
     expect(ESCONDERIJO_NOTES.length).toBeGreaterThanOrEqual(tocasOf("esconderijo").length);
     for (const o of ["fuga", "lobos", "ninho"] as const) expect(TOCA_TEXTS[o].length, o).toBeGreaterThanOrEqual(tocasOf(o).length);
-    const titles = [...ALJAVA_NOTES, ...ALFORJE_NOTES, ...ESCONDERIJO_NOTES, ...PEDRA_NOTES, ...MARCO_NOTES].map((n) => n.title);
+    const titles = [...ALJAVA_NOTES, ...ALFORJE_NOTES, ...ESCONDERIJO_NOTES, ...PEDRA_NOTES, ...LACO_NOTES, ...MARCA_NOTES, ...MARCO_NOTES].map((n) => n.title);
     expect(new Set(titles).size).toBe(titles.length);
   });
 
@@ -126,10 +132,10 @@ describe("pistas dos miúdos: o alvo é fixo, existe e bate com o texto", () => 
   /** Até onde um alvo pode ficar do miúdo que aponta: 200 m, um terço da largura do vale (640 m), uns três minutos a pé. */
   const MAX_TARGET_M = 200;
 
-  it("são 52 os que apontam: 21 aljavas, 21 alforjes e 10 esconderijos de toca, e os outros miúdos não apontam", () => {
-    expect(pointers).toHaveLength(52);
+  it("são 54 os que apontam: 21 aljavas, 23 alforjes e 10 esconderijos de toca, e os outros miúdos não apontam", () => {
+    expect(pointers).toHaveLength(54);
     expect(pointers.filter((p) => p.m.kind === "aljava")).toHaveLength(21);
-    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(21);
+    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(23);
     expect(pointers.filter((p) => p.m.kind === "toca")).toHaveLength(10);
   });
 
@@ -362,6 +368,30 @@ describe("pedra riscada e marcos", () => {
     expect(journalNotes(s).map((n) => n.title)).toEqual([PEDRA_NOTES[0].title, PEDRA_NOTES[1].title]);
   });
 
+  it("laço de caçador e marca de batedor: só a nota (registrada como `laco.<n>` e `marca.<n>`) e XP, nada de ouro, frasco ou virote", () => {
+    expect(ofKind("laco").length).toBeGreaterThan(0);
+    expect(ofKind("marca").length).toBeGreaterThan(0);
+    for (const [kind, notes, xp] of [["laco", LACO_NOTES, LACO_XP], ["marca", MARCA_NOTES, MARCA_XP]] as const) {
+      const s = createStory();
+      const gold = s.gold;
+      const flasks = s.items.pocao;
+      const bolts = s.items.virote;
+      const lista = ofKind(kind);
+      lista.forEach((m, i) => {
+        expect(NOTES[`${kind}.${i}`], `${kind}.${i}`).toBe(notes[i]);
+        expect(minorText(m, all), `${kind}#${m.id}`).toBe(notes[i].text);
+        expect(minorTarget(m, all)).toBeNull();
+        const { effect } = minorReward(s, m, all, ctx);
+        expect(effect).toBeNull();
+      });
+      expect(s.xp, kind).toBe(lista.length * xp);
+      expect(s.gold, kind).toBe(gold);
+      expect(s.items.pocao, kind).toBe(flasks);
+      expect(s.items.virote, kind).toBe(bolts);
+      expect(journalNotes(s).map((n) => n.title)).toEqual(lista.map((_, i) => notes[i].title));
+    }
+  });
+
   it("cada marco tem uma nota própria, curta e em português, registrada como `marco.<i>`", () => {
     expect(MARCO_NOTES).toHaveLength(WAYMARKS.length);
     for (const [i, n] of MARCO_NOTES.entries()) {
@@ -396,6 +426,7 @@ describe("pedra riscada e marcos", () => {
     const stats = baseStats();
     const before = stats.maxFlasks;
     const read: number[] = Array.from({ length: MARCOS_CORE }, (_, i) => i); // save antigo: os 12 já lidos
+    expect(migrateMarcos(s, stats, read, 0)).toEqual([]); // ao carregar: já tinha o prêmio, só ganha a marca
     for (let i = MARCOS_CORE; i < WAYMARKS.length; i++) {
       read.push(i);
       marcoReward(s, stats, i, read, WAYMARKS.length);
@@ -423,27 +454,46 @@ describe("pedra riscada e marcos", () => {
     expect(toasts(first).join(" ")).toContain(`${MARCOS_CORE} de ${WAYMARKS.length} bastam`);
   });
 
-  it("save antigo (sem a marca) com 12 lidos ou mais: quem passou de 12 sem os 12 primeiros recebe o frasco na primeira leitura seguinte, uma vez; quem já tinha os 12 primeiros só ganha a marca", () => {
+  it("migração ao CARREGAR (`migrateMarcos`): save sem versão e sem prêmio com 12 ou mais lidos ganha o frasco na hora, uma vez; quem já tinha os 12 primeiros só ganha a marca", () => {
     // sem os índices 0 e 1: passou de 12 sem o prêmio da regra antiga
     const noPrize = Array.from({ length: 14 }, (_, i) => i + 2); // 2..15, 14 marcos, a marca nunca foi posta
     const s = createStory();
     const stats = baseStats();
     const before = stats.maxFlasks;
     expect(s.flags[MARCOS_FLAG]).toBeUndefined();
-    const ev = marcoReward(s, stats, 15, noPrize, WAYMARKS.length); // leitura seguinte (o 14º)
+    const ev = migrateMarcos(s, stats, noPrize, 0); // sem nenhuma leitura nova
     expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS);
     expect(s.flags[MARCOS_FLAG]).toBe(true);
     expect(toasts(ev).join(" ")).toContain("+1 frasco máximo");
-    marcoReward(s, stats, 15, [...noPrize, 0], WAYMARKS.length); // outra leitura: a marca impede repetir
+    expect(migrateMarcos(s, stats, noPrize, 0)).toEqual([]); // carregar de novo não repete (a marca)
+    marcoReward(s, stats, 15, [...noPrize, 0], WAYMARKS.length); // nem a leitura seguinte
     expect(stats.maxFlasks).toBe(before + MARCOS_FLASKS);
 
     // com os 12 primeiros lidos antes (o prêmio veio naquele dia): ganha só a marca, o total de frascos não muda
     const had = Array.from({ length: 13 }, (_, i) => i); // 0..12
     const s2 = createStory();
     const stats2 = baseStats();
-    marcoReward(s2, stats2, 12, had, WAYMARKS.length);
+    expect(migrateMarcos(s2, stats2, had, 0)).toEqual([]);
     expect(stats2.maxFlasks).toBe(before);
     expect(s2.flags[MARCOS_FLAG]).toBe(true);
+    marcoReward(s2, stats2, 13, [...had, 13], WAYMARKS.length);
+    expect(stats2.maxFlasks, "e a leitura seguinte não dá outro").toBe(before);
+
+    // menos de 12 lidos: nada a migrar (o prêmio vem na leitura do 12º, pela regra nova)
+    const s3 = createStory();
+    const stats3 = baseStats();
+    expect(migrateMarcos(s3, stats3, [2, 3, 4], 0)).toEqual([]);
+    expect(s3.flags[MARCOS_FLAG]).toBeUndefined();
+  });
+
+  it("save da versão atual (`MARCOS_RULE`) nunca migra: o prêmio só vem da leitura", () => {
+    const s = createStory();
+    const stats = baseStats();
+    const before = stats.maxFlasks;
+    const read = Array.from({ length: 14 }, (_, i) => i + 2);
+    expect(migrateMarcos(s, stats, read, MARCOS_RULE)).toEqual([]);
+    expect(stats.maxFlasks).toBe(before);
+    expect(s.flags[MARCOS_FLAG]).toBeUndefined();
   });
 
   it("os 12 primeiros dão o frasco em qualquer ordem, mesmo com os novos lidos antes, e uma vez só", () => {

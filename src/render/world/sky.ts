@@ -49,8 +49,10 @@ void main() {
     vec2 uv = d.xz / (d.y + 0.12) * 1.6 + vec2(time * 0.004, time * 0.0015);
     float c = smoothstep(0.52, 0.78, fbm(uv));
     float lit = 0.55 + 0.45 * max(sd, 0.0);
-    // de dia a nuvem é papel liso num céu pontilhado; de noite, um nada mais claro que o preto
-    col = mix(col, vec3(mix(0.07, 1.0, day) * lit), c * smoothstep(0.02, 0.2, d.y) * 0.95);
+    // de dia a nuvem é papel liso num céu pontilhado; de noite, um nada mais claro que o preto.
+    // Nunca mais escura que o céu atrás dela: no crepúsculo o tom da nuvem caía abaixo do corte com o céu ainda
+    // claro, e ela virava pingo de tinta pendurado no papel (e recortava em babado a faixa escura do zênite)
+    col = mix(col, max(col, vec3(mix(0.07, 1.0, day) * lit)), c * smoothstep(0.02, 0.2, d.y) * 0.95);
   }
   // abaixo do horizonte, a cor da névoa
   col = mix(col, horizon * 0.8, smoothstep(0.0, -0.1, d.y));

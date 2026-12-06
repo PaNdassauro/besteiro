@@ -7,7 +7,7 @@ import { Builder } from "../structures";
 /**
  * Cenário alto de campo aberto: moinho quebrado, forca de gibão e cruzeiro de pedra (dois de cada, `lib/world/scenery.ts`
  * tem onde, nome e o miúdo do pé). Tudo em tinta contra o papel do campo, e cada peça tem UM elemento que a nomeia: as
- * quatro pás em X (moinho), a gaiola pendurada (forca), a cruz latina com braços a 2/3 (cruzeiro). As personas, sem saber o
+ * quatro pás em X (moinho), a gaiola maciça pendurada do braço (forca), a cruz latina com braços a 2/3 (cruzeiro). As personas, sem saber o
  * que eram, leram "torre preta", "portão" e "poste em T" das primeiras versões. Malha fixa sem luz, tons por vértice, sem
  * fumaça nem brasa: nada aqui se mexe.
  * Ligação: `new SceneryMeshes()` e `scene.add(scenery.group)`; não precisa de `update`.
@@ -75,38 +75,30 @@ function windmill(b: Builder, f: Frame): void {
 }
 
 /**
- * Forca de gibão: UM poste alto (7 m), braço de 3 m com escora em diagonal e, pendurada do braço por uma corrente,
- * uma gaiola de ferro (1 × 1,8 m, barras verticais com vãos de papel) torta. É a gaiola que diz "forca": dois postes e
- * uma trave liam como "portão".
+ * Forca de gibão, um Γ limpo pra ler a 37–45 m (uma coluna do filtro ≈ 0,016·d m: 0,6 a 0,7 m; uma linha ≈ 1,2 a 1,4 m):
+ * UM poste grosso de 8 m (0,8 m), UM braço de 0,7 m saindo do topo pra um lado só (4 m além do poste), uma mão-francesa
+ * curta em diagonal e UMA coisa pendurada na ponta por uma corda visível, um bloco cheio de ~1 × 1,6 m (a gaiola
+ * maciça), com 3 m de céu entre ela e o poste. Sem grade, sem barra fina, sem segunda perna: as versões de grade liam
+ * "portão" e "emaranhado de paus". O braço corre no eixo x local, então com `yaw` ele fica de perfil pra quem chega.
  */
+export const GALLOWS = { post: 0.8, height: 8, arm: 0.7, reach: 4.4, brace: 0.5, rope: 0.25, cageW: 1, cageH: 1.6, cageX: 4 } as const;
+
 function gallows(b: Builder, f: Frame): void {
-  const POST = -1.2;
-  const step = (w: number, d: number, y: number, tone: number): void => {
-    const p = at(f, POST + 1, y, 0);
-    b.box(w, 0.4, d, p[0], p[1] - 0.2, p[2], tone, { ry: f.yaw });
-  };
-  step(2.6, 1.5, 0.4, STONE);
-  b.bar(at(f, POST, 0.2, 0), at(f, POST, 7.1, 0), 0.55, DARK, ENDS); // o poste
-  b.bar(at(f, POST - 0.25, 6.6, 0), at(f, POST + 3.05, 6.6, 0), 0.4, DARK, ENDS); // o braço de 3 m
-  b.bar(at(f, POST, 4.7, 0), at(f, POST + 1.7, 6.35, 0), 0.3, DARK, ENDS); // a escora em diagonal
-  // a gaiola, pendurada a 3 m do poste e torta: tudo gira em torno do ponto da corrente
-  const hx = POST + 2.7;
-  const hy = 6.4;
-  const tilt = 0.28;
-  const cage = (cx: number, cy: number): [number, number, number] => {
-    // (cx, cy) no quadro da gaiola, com o gancho em (0, 0): gira `tilt` e põe no mundo
-    const x = cx * Math.cos(tilt) - cy * Math.sin(tilt);
-    const y = cx * Math.sin(tilt) + cy * Math.cos(tilt);
-    return at(f, hx + x, hy + y, 0);
-  };
-  b.bar(cage(0, 0), cage(0, -0.55), 0.09, DARK, ENDS); // corrente
-  const top = -0.55;
-  const bot = -2.35;
-  b.bar(cage(-0.5, top), cage(0.5, top), 0.12, DARK, ENDS); // aro de cima
-  b.bar(cage(-0.5, bot), cage(0.5, bot), 0.12, DARK, ENDS); // aro de baixo
-  b.bar(cage(-0.5, top), cage(0, top + 0.35), 0.1, DARK, ENDS); // a cúpula
-  b.bar(cage(0.5, top), cage(0, top + 0.35), 0.1, DARK, ENDS);
-  for (const x of [-0.5, -0.17, 0.17, 0.5]) b.bar(cage(x, top), cage(x, bot), 0.1, DARK, ENDS); // barras verticais, vãos de papel
+  const G = GALLOWS;
+  const armY = G.height - G.arm / 2; // o topo do braço é o topo do poste
+  const base = at(f, 0, -0.1, 0);
+  b.box(1.9, 0.45, 1.9, base[0], base[1], base[2], STONE, { ry: f.yaw }); // base baixa
+  b.bar(at(f, 0, -0.1, 0), at(f, 0, G.height, 0), G.post, DARK); // o poste
+  b.bar(at(f, -G.post / 2, armY, 0), at(f, G.reach, armY, 0), G.arm, DARK); // o braço, de um lado só
+  b.bar(at(f, G.post / 2, armY - 1.9, 0), at(f, 2.1, armY - G.arm / 2, 0), G.brace, DARK); // a mão-francesa curta
+  // a corda (visível, 1 m) e a gaiola maciça: um bloco cheio com uma tampa mais estreita
+  const ropeTop = armY - G.arm / 2;
+  const cageTop = ropeTop - 1;
+  b.bar(at(f, G.cageX, ropeTop, 0), at(f, G.cageX, cageTop, 0), G.rope, DARK);
+  const cage = at(f, G.cageX, cageTop - G.cageH, 0);
+  b.box(G.cageW, G.cageH, G.cageW, cage[0], cage[1], cage[2], DARK, { ry: f.yaw });
+  const cap = at(f, G.cageX, cageTop, 0);
+  b.box(G.cageW * 0.6, 0.25, G.cageW * 0.6, cap[0], cap[1], cap[2], DARK, { ry: f.yaw });
 }
 
 /**

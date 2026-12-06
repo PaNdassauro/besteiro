@@ -112,7 +112,7 @@ describe("sinais dos achados", () => {
       expect(i.top, `${i.kind} ${i.id}`).toBeGreaterThanOrEqual(MINOR_SIGN[i.kind].top * 0.85);
       expect(i.top, `${i.kind} ${i.id}`).toBeLessThanOrEqual(MINOR_SIGN[i.kind].top + 1.6); // a estaca fica ao lado: em encosta o pé dela sobe
     }
-    expect(kinds.size).toBe(5);
+    expect(kinds.size).toBe(7); // aljava, erva, alforje, pedra, toca, laço e marca
     // pego, o sinal alto some (sinal de pé em lugar vazio é pista que mente); os outros ficam
     const [first, second] = all;
     expect(s2.minorSignTris(first.id)).toBeGreaterThan(0);

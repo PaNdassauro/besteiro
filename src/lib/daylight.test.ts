@@ -10,17 +10,21 @@ describe("luz do dia", () => {
     expect(dayK(0)).toBe(0);
   });
 
-  it("a luz no chão plano cai com o sol: 11 h > 15 h > 16h30 > 17h30 > noite", () => {
-    const at = [11, 15, 16.5, 17.5, 23].map(flatLight);
+  it("a luz no chão plano cai com o sol: 12 h > 15 h > 17h12 > 17h30 > noite", () => {
+    const at = [12, 15, 17.2, 17.5, 23].map(flatLight);
     for (let i = 1; i < at.length; i++) expect(at[i]).toBeLessThan(at[i - 1]);
+    // com a luz presa em LIGHT_MIN_Y, o chão plano não escurece enquanto o dia está inteiro: quem escurece é o
+    // crepúsculo (dayK), não o ângulo do sol
+    expect(flatLight(16.5)).toBeCloseTo(flatLight(15), 9);
+    expect(flatLight(7.5)).toBeCloseTo(flatLight(15), 9);
     expect(flatLight(23)).toBeCloseTo(AMBIENT_LIGHT.night, 5);
   });
 });
 
 describe("a luz não desce com o sol até o chão (lightDir)", () => {
   it("com o sol alto é o próprio sol; com ele baixo, mesma direção no chão e altura presa", () => {
-    for (const h of [9, 11, 12, 14, 15]) expect(lightDir(h)).toEqual(sunDir(h));
-    for (const h of [6.2, 7, 7.5, 16.5, 17, 17.8]) {
+    for (const h of [11, 12, 13]) expect(lightDir(h)).toEqual(sunDir(h));
+    for (const h of [6.2, 7, 7.5, 9, 15, 16.5, 17, 17.8]) {
       const s = sunDir(h);
       const l = lightDir(h);
       expect(l.y, `${h} h`).toBeCloseTo(LIGHT_MIN_Y, 6);
@@ -30,13 +34,13 @@ describe("a luz não desce com o sol até o chão (lightDir)", () => {
     }
   });
 
-  it("a sombra de um pinheiro de 12 m nunca passa de 25 m, e não há pulo ao cruzar o limite", () => {
+  it("a sombra de um pinheiro de 12 m nunca passa de 10 m (menos que o vão entre árvores da mata densa cobre), e não há pulo ao cruzar o limite", () => {
     for (let h = 6; h <= 18; h += 0.05) {
       const l = lightDir(h);
-      expect((12 * Math.hypot(l.x, l.z)) / l.y, `${h.toFixed(2)} h`).toBeLessThan(25);
+      expect((12 * Math.hypot(l.x, l.z)) / l.y, `${h.toFixed(2)} h`).toBeLessThan(10);
     }
-    let last = lightDir(15).y;
-    for (let h = 15; h <= 17; h += 0.05) {
+    let last = lightDir(12).y;
+    for (let h = 12; h <= 17; h += 0.05) {
       const y = lightDir(h).y;
       expect(Math.abs(y - last)).toBeLessThan(0.02);
       last = y;
@@ -45,24 +49,24 @@ describe("a luz não desce com o sol até o chão (lightDir)", () => {
 });
 
 describe("compensação do chão com o sol baixo (groundLift)", () => {
-  it("com o sol alto não mexe em nada (das 9 às 15 h)", () => {
-    for (let h = 9; h <= 15; h += 0.5) expect(groundLift(h), `${h} h`).toBe(1);
+  it("com o dia inteiro não mexe em nada (das 7h30 às 16h30: a luz presa já segura o chão)", () => {
+    for (let h = 7.5; h <= 16.5; h += 0.5) expect(groundLift(h), `${h} h`).toBe(1);
   });
 
-  it("à tarde sobe sem pular e nunca passa do teto; de manhã é o espelho", () => {
+  it("no fim da tarde sobe sem pular e nunca passa do teto; de manhã é o espelho", () => {
     let last = 1;
-    for (let h = 15; h <= 17; h += 0.25) {
+    for (let h = 15; h <= 17.5; h += 0.25) {
       const k = groundLift(h);
       expect(k, `${h} h`).toBeGreaterThanOrEqual(last);
       expect(k).toBeLessThanOrEqual(GROUND_LIFT.cap);
       expect(k - last).toBeLessThan(0.2);
       last = k;
     }
-    expect(groundLift(16.5)).toBeGreaterThan(1.15);
-    expect(groundLift(7.5)).toBeCloseTo(groundLift(16.5), 5);
+    expect(groundLift(17.5)).toBeGreaterThan(1.15);
+    expect(groundLift(6.5)).toBeCloseTo(groundLift(17.5), 5);
   });
 
-  it("leva a luz das 16h30 de volta à das 15 h: o chão ao sol segue papel", () => {
+  it("às 16h30 o chão ao sol tem a luz das 15 h: segue papel", () => {
     expect(flatLight(16.5) * groundLift(16.5)).toBeCloseTo(flatLight(GROUND_LIFT.ref), 5);
   });
 

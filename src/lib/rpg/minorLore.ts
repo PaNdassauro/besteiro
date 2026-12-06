@@ -73,6 +73,8 @@ export const ALFORJE_NOTES: readonly PointNote[] = [
   { title: "Alforje do afiador", text: "Afiava faca de feira em feira e largou o alforje numa carroça que não era a dele. Dentro, a pedra de amolar e o desenho da carroça do mascate, com uma seta e a palavra “devolva”.", target: achado(7) },
   { title: "Alforje do cantador de feira", text: "Cantava a história dos ninhos de dragão por uma moeda e nunca terminou a última estrofe. O alforje guarda a letra e um rabisco do varal do caçador de ninhos, onde ele a esquecia de propósito.", target: marco(7) },
   { title: "Alforje do remador", text: "Remava gente pra lá e pra cá até o dia em que o lago quis ficar com o barco. O alforje boiou até aqui, com um pedaço de mapa: a cova do náufrago, na beira.", target: achado(20) },
+  { title: "Alforje do pastor de cabras", text: "Levava as cabras pela mata pra fugir do imposto. No alforje, um queijo duro como pedra e um rabisco da toca onde o contrabandista guardava a troca, com uma cabra no lugar da cruz.", target: achado(10) },
+  { title: "Alforje do mensageiro da serra", text: "Subia a serra com cartas que ninguém queria receber. No alforje, uma carta sem selo e o desenho de uma cabana torta, com a chaminé riscada de fumaça e a ordem “entregar em mãos”.", target: achado(12) },
 ];
 
 /**

@@ -9,7 +9,7 @@ import { finds } from "../world/finds";
 import type { Minor } from "../world/minor";
 import { hash2 } from "../world/noise";
 import { WAYMARKS } from "../world/sites";
-import { PEDRA_NOTES } from "./lore";
+import { LACO_NOTES, MARCA_NOTES, PEDRA_NOTES } from "./lore";
 import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS, type MinorTarget, type TocaOutcome } from "./minorLore";
 import { addNote, gainXp, grantGold, grantItem, NOTES_TITLE, type Story, type StoryEvent } from "./story";
 
@@ -27,6 +27,8 @@ export const ALJAVA_XP = 2;
 export const ALFORJE_XP = 4;
 export const ERVA_XP = 2;
 export const PEDRA_XP = 3;
+export const LACO_XP = 3;
+export const MARCA_XP = 3;
 export const NINHO_XP = 6;
 export const MARCO_XP = 8;
 /** O prêmio de quem lê os `MARCOS_CORE` primeiros marcos: o frasco máximo sobe (e o novo já vem cheio). */
@@ -65,6 +67,10 @@ export function minorText(m: Minor, all: readonly Minor[]): string | null {
       return ALFORJE_NOTES[i]?.text ?? null;
     case "pedra":
       return PEDRA_NOTES[i]?.text ?? null;
+    case "laco":
+      return LACO_NOTES[i]?.text ?? null;
+    case "marca":
+      return MARCA_NOTES[i]?.text ?? null;
     case "erva":
       return ERVA_TEXTS[i] ?? null;
     case "toca": {
@@ -183,6 +189,14 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
       gainXp(story, ev, PEDRA_XP);
       break;
     }
+    case "laco":
+      note(story, `laco.${i}`, ev, "um laço de caçador, armado e esquecido.");
+      gainXp(story, ev, LACO_XP);
+      break;
+    case "marca":
+      note(story, `marca.${i}`, ev, "a marca de um batedor.");
+      gainXp(story, ev, MARCA_XP);
+      break;
     case "toca": {
       const o = tocaOutcome(m);
       if (o === "fuga") {
@@ -226,9 +240,30 @@ function giveMarcosFlask(story: Story, stats: Stats, ev: StoryEvent[]): boolean 
   return true;
 }
 
-/** Antes do `>=` o prêmio era dos 12 PRIMEIROS marcos (índices 0 a 11): `read` (sem o `skip`) já os tinha todos? */
-const hadOldPrize = (read: readonly number[], skip: number): boolean =>
-  Array.from({ length: MARCOS_CORE }, (_, i) => i).every((i) => i !== skip && read.includes(i));
+/** Versão da regra do prêmio dos marcos que o save grava (`marcos` no save): 0 é o save sem número, de antes da marca. */
+export const MARCOS_RULE = 1;
+
+/** Antes da marca o prêmio era dos 12 PRIMEIROS marcos (índices 0 a 11): `read` já os tinha todos? */
+const hadOldPrize = (read: readonly number[]): boolean => Array.from({ length: MARCOS_CORE }, (_, i) => i).every((i) => read.includes(i));
+
+/**
+ * Migração do prêmio dos marcos, ao CARREGAR o save (não na próxima leitura: quem já leu todos nunca mais lê). Só mexe em
+ * save de versão menor que `MARCOS_RULE` (sem número) e sem a marca, com `MARCOS_CORE` marcos lidos ou mais:
+ *  - já tinha os 12 primeiros: o frasco veio naquele dia (regra antiga), só falta a marca: sem frasco em dobro;
+ *  - senão a regra antiga nunca deu: dá agora o frasco e põe a marca.
+ * Um save da regra `===` da rodada 10 (frasco ao 12º lido, quaisquer 12) que não leu os 12 primeiros é indistinguível de um
+ * save sem prêmio, porque o save não tinha versão: esse caso, e só ele, pode ganhar o frasco uma vez de novo.
+ */
+export function migrateMarcos(story: Story, stats: Stats, read: readonly number[], version: number): StoryEvent[] {
+  if (version >= MARCOS_RULE || story.flags[MARCOS_FLAG] || read.length < MARCOS_CORE) return [];
+  if (hadOldPrize(read)) {
+    story.flags[MARCOS_FLAG] = true;
+    return [];
+  }
+  const ev: StoryEvent[] = [];
+  if (giveMarcosFlask(story, stats, ev)) ev.push(toast(`${MARCOS_CORE} marcos lidos: +${MARCOS_FLASKS} frasco máximo.`));
+  return ev;
+}
 
 /**
  * Ler a inscrição de um marco: a nota de lore (`marco.<i>`) e XP. `read` já inclui este marco; ao completar
@@ -241,11 +276,7 @@ export function marcoReward(story: Story, stats: Stats, index: number, read: rea
   gainXp(story, ev, MARCO_XP);
   const hint = read.length < MARCOS_CORE ? ` (${MARCOS_CORE} de ${total} bastam pro frasco)` : "";
   ev.push(toast(`marco ${read.length} de ${total}${hint}: ${NOTES_TITLE(id)}.`));
-  if (read.length >= MARCOS_CORE && !story.flags[MARCOS_FLAG]) {
-    // migração: save de antes da marca com mais de 12 lidos. Se já tinha os 12 primeiros (a regra antiga) o frasco veio
-    // naquele dia e só falta a marca; senão nunca recebeu e recebe agora, na primeira leitura seguinte
-    if (read.length > MARCOS_CORE && hadOldPrize(read, index)) story.flags[MARCOS_FLAG] = true;
-    else if (giveMarcosFlask(story, stats, ev)) ev.push(toast(`${MARCOS_CORE} marcos lidos: +${MARCOS_FLASKS} frasco máximo.`));
-  }
+  // save de antes da marca já foi migrado ao carregar (`migrateMarcos`): aqui a marca decide
+  if (read.length >= MARCOS_CORE && giveMarcosFlask(story, stats, ev)) ev.push(toast(`${MARCOS_CORE} marcos lidos: +${MARCOS_FLASKS} frasco máximo.`));
   return ev;
 }

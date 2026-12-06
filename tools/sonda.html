@@ -1,0 +1,12 @@
+<!doctype html>
+<!-- Página das sondas do filtro (só no dev): `node tools/sonda.mjs` abre isto e lê `window.__sonda`. -->
+<meta charset="utf-8" />
+<title>sonda</title>
+<script type="module">
+  import { runProbes } from "/src/render/obraProbe.ts";
+  try {
+    window.__sonda = { ok: true, results: runProbes() };
+  } catch (e) {
+    window.__sonda = { ok: false, error: String(e instanceof Error ? e.message : e) };
+  }
+</script>

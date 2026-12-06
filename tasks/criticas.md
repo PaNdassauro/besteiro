@@ -817,3 +817,102 @@ conserto); Kenji subiu meio (sombra por instância medida antes e depois).
 | (consequência) | Economia depois do rasante | A medida do dano do dragão passou de 4 pra 32 sementes (com 4 variava ±20 de vida). Mesmo assim a renda ÷ gasto foi a 1,42: **o teto cedeu de 1,40 pra 1,43, por escrito no teste**, porque todo preço e prêmio é fixado por outra trava. |
 
 Verificação desta leva: `tsc` limpo, 1149 testes em 36 arquivos, build ok, orçamento de desenho dentro do teto.
+
+## Rodada 12 (commit `c802521`, galeria de 69 prints)
+
+Notas: **8 · 8 · 8 · 7,5 · 8,5** (Ragnar · Lúcia · Dário · Kenji · Marina). Rodada 11: 8 · 7,5 · 7,5 · 7,5 · 8.
+
+### Ragnar (mundo aberto) — 8
+- Trilha: **resolvida ao sol** (60, 62); na sombra (61) é "rampa de neve", uma cunha de 470 px; o 53 segue ambíguo.
+- Faróis a 60 m: lê 3 de 6 (árvore morta 63, fogo 64 "o melhor farol do jogo", moinho 65 "por pouco"). Forca (66)
+  emaranhado, cruzeiro (67) minúsculo, totem (68, 54) só a brasa. "Tiveram o alcance cortado em vez de ganharem
+  silhueta: com esses alcances não são faróis, são cenário."
+- Sem trilhas abaixo de 12%: **não** no commit julgado (12,9%), e os 30 miúdos eram pedra e alforje ("enchimento de
+  tipo único").
+- "Três metas mexidas pra caber no resultado": teto da economia 1,40 → 1,43, forca 37 → 30 m, totem a 30 m.
+- Segue: 46 (mata às 15 h, ~75% de tinta), 22 (cortina), 41 (dois olhos), uivo, arena do duelo sem borda.
+- Pra 8,5: forca e totem lidos como silhueta a 60 m ou fora da lista de faróis; sem trilhas < 12% com miúdo que
+  paga outra coisa; trilha na sombra com 1,2 m; 53 sem ambiguidade. Pra 9: 46 com 40% de chão legível, 22 sem
+  cortina, arena com borda, lobo com corpo a 30 m, uivo, 4 tipos de miúdo novos, economia dentro de 1,40.
+- Ultra denso: **não** ("nas trilhas, sim; fora delas 12,9% não veem nada").
+
+### Lúcia (direção de arte) — 8
+- Trilha ao sol e na mata com sol: **resolvida** (39, 43, 53, 60); "melhor quadro: 39". Pontos sobre tinta:
+  **resolvidos** (33, 36, 37, 45; 48, 49, 55 só na beira).
+- Trilha na sombra: **não**: "trocou vala preta por lâmina de papel" (61 é o pior quadro; também 31, 37; no 64 uma
+  cunha de papel parece entrar na água).
+- Ilhas e borda ao longe: em parte (15 ainda tem ilhas e uma reta vertical; 30 retângulos soltos; 44 fita preta).
+- Novo: campos de hachura regular que viram ladrilho (`=` e `+` no 62, 52, 53); manchas de tinta no céu do 69;
+  quatro blocos vermelhos sem dono no 63; bloco vermelho no 22. Iguais: 41, 46, 22, 50 (fumaça em bloco), 52, 54.
+- Traço vertical puxado pra dentro da célula (da árvore, fora da galeria): **fica, em toda distância**.
+- Consertos pedidos: (1) trilha na sombra com miolo em tinta e beiras em traço de papel, só beiras quando a faixa
+  passa de 6 colunas, campo multiplicado pela máscara de água; (2) janela 5 × 3 com 80% do mesmo glifo vira tom
+  liso, só a borda guarda o glifo; (3) componente conexo ao longe com menos de 6 células vai com a vizinhança, borda
+  vertical reta longa ganha deslocamento; descobrir as manchas do céu do 69.
+- Ultra bonito: **não**.
+
+### Dário (sistemas) — 8
+- Lobo: resolvido com fragilidade (três esferas têm cintura: entre elas a altura coberta cai de ±0,72 pra ±0,46 m;
+  o teste só varre na altura do centro). Pede cápsula.
+- Cantil: **em parte**. A migração só roda na próxima leitura (quem já leu tudo nunca migra) e, sem versão no
+  save, um save da regra antiga pode ganhar o frasco duas vezes. Pede migração no carregar e versão no save.
+- Rasante: resolvido no núcleo; a prova é em parte circular (o bot erra mais com aviso curto porque uma fórmula
+  manda). Pede a ablação com `TELL_SENSE.slope = 0`.
+- **Recusa a cessão do teto da economia**: o motivo foi `Math.round(POTIONS_BOUGHT)` (valor esperado não se
+  arredonda), e a renda conta 1 dragão enquanto o dano conta 3 rodadas. Pede N dragões dos dois lados, sem
+  arredondar, teto de volta em 1,40, e a economia desacoplada do bot (orçamento fixo de dano).
+- Espera variável (em andamento na árvore): sete condições (alvo trava no `snap`; bot reage ao `snap` e a ablação
+  por contagem perde ≥ 4/16 a mais; pose parada não vira alvo grátis; fogo não vira enfeite; zero no primeiro
+  dragão; recalibrar uma vez; segunda deixa visível em 1 bit e audível).
+
+### Kenji (engenharia gráfica) — 7,5
+- Resolvidos: `groundLift` só no chão, costura do `FAR_AREA`, sombra com o sol posto, trilha fora do vértice,
+  cenário com sombra. Em parte: espelho × GLSL (sondas só na árvore, fora do `npm test`), orçamento (não roda
+  sozinho). Não: fumaça todo quadro, FINAL por célula, `forestAt` duas vezes, MRT.
+- Caro ou frágil: `trailSide` (12 leituras por amostra de chão perto da trilha; a beira sai de graça com
+  `fwidth(td)`); trilha só de dia (acende e apaga de uma vez no crepúsculo); `SHADE_EDGE` (16 leituras sem saída
+  cedo, raio fixo na tela, vai chiar em movimento; pede um canal "ao sol" lido num mip); `rim` ferve quando
+  `around` fica perto do limiar; `edgePull` supõe que o vizinho desenha (se o vizinho cair na rampa, o traço some
+  dos dois lados).
+- As sondas valem como "GLSL testado" pro FINAL e o MATCH. Falta: sonda do PREP, casos em 127/128, rodar sem
+  depender de memória (hook de pre-push), outro driver.
+- Pra 8: commitar as sondas, sonda do PREP com 127/128, `npm run navegador` obrigatório antes do push, `fwidth` no
+  lugar do `trailSide`, mip no lugar do anel. Pra 9: tempo de GPU de verdade, MRT (ou o número que o dispense),
+  FINAL por célula.
+
+### Marina (joga pouco) — 8,5
+- Bússola: **resolvida** ("finalmente fala como gente: nome do lugar, seta e distância"). Problema novo: a legenda
+  às vezes troca a missão pelo sinal do centro (04, 22, 44).
+- Sombra da tarde: **não** (49, 55 com faixas pretas; 45 com uma faixa clara enorme). Trilha: 60 e 62 sim; 61 é
+  "um triângulo claro gigante, um holofote". Forca: não (57 portão, 66 nó de paus). Moinho: sim.
+- Não entendeu: 64, 66, 63 (blocos vermelhos no morro).
+- Pra 9: legenda sempre da missão; forca que se lê; trilha na sombra da largura da do sol; diário sem "0 de 128".
+
+### O que foi feito com a rodada 12
+
+| Quem | Ponto | O que foi feito |
+|---|---|---|
+| Lúcia, Ragnar, Marina | Trilha na sombra é lâmina de papel (61, 31, 37) | **feito**: na sombra o miolo fica tinta lisa (sem hachura) e as duas beiras saem em traço de papel contínuo; ao sol segue papel entre dois riscos de tinta. Travado na sonda do PREP (sol e sombra). |
+| Lúcia | Ladrilho de hachura (`=` e `+` em bloco no 62, 52, 53) | **feito**: `TILE_FIELD` no MATCH: célula sem traço com 80% das 15 vizinhas em meio-tom vira o tom liso da vizinhança; só a beira do pano guarda a marca. Sonda nova. |
+| Lúcia | Manchas de tinta no céu do 69; babado na faixa do 22 | **feito**: a nuvem nunca fica mais escura que o céu atrás dela (`sky.ts`). A faixa do crepúsculo segue (céu claro sobre terra escura), agora com a beira lisa. |
+| Lúcia | Ilhas ao longe (15, 30, 44) por componente conexo; borda vertical reta | **não feito** (pede um passe a mais: o MATCH não conhece a resposta das vizinhas). |
+| Lúcia | Traço vertical puxado pra dentro (`EDGE_PULL`) | **fica**, como ela decidiu: em toda distância. |
+| Ragnar, Lúcia, Marina | Mata às 15 h quase toda em tinta (46); faixas pretas de sombra à tarde (49, 55) | **feito**: a luz não desce de ~53° (`LIGHT_MIN_Y` 0,45 → 0,8). A sombra de um pinheiro fica em ~9 m o dia todo; no 46 o chão voltou a ser papel. Custo assumido: o comprimento da sombra não conta mais a hora (o rumo dela, o disco do sol e o céu contam). |
+| Ragnar, Lúcia, Marina | Forca é emaranhado, totem é só a brasa | **feito em parte**: forca redesenhada em Γ de peças grossas com um bloco pendurado, de perfil pra estrada: lê a 45 m em print; alcance declarado 30 → 40 m. Totem com trave de 4,4 m, chifres e três crânios em bloco acima da copa (topo a 23 m): lê a 37 m de campo aberto; de dentro da mata a copa tapa. Alcance do totem segue 30 m. |
+| Ragnar | Sem trilhas abaixo de 12%; "enchimento de tipo único" | **feito**: 16 miúdos novos em mata densa, com dois tipos novos (laço de caçador, marca de batedor): 10,1% sem trilhas (era 12,9%), 5,0% com trilhas (era 6,2%). O teto de metros de trilha subiu de 2.300 pra 2.500 (cada miúdo de mata ganha a trilha de borda dele). Os tipos novos dão XP e nota, como os outros: "miúdo que paga outra coisa" **não** foi feito. |
+| Ragnar, Dário | Teto da economia cedido pra 1,43 | **desfeito**: teto de volta em 1,40. O modelo conta os mesmos três dragões na renda e no gasto, com poção fracionária, e usa um orçamento fixo de dano de duelo (um teste garante que o mediano fica a ±10% dele). Mudança de desenho: só o primeiro dragão paga ouro (110); os seguintes dão escama e XP. Renda ÷ gasto: 1,397 e 1,388. |
+| Dário | Cantil: migração só na próxima leitura, sem versão | **feito**: versão da regra no save (zod, 0 pro save antigo) e migração no `loadGame`; três testes. Resta uma ambiguidade escrita no código: save da regra da rodada 10 que leu 12 marcos fora dos 12 primeiros é indistinguível de um save sem prêmio. |
+| Dário | Lobo com cintura entre as esferas | **feito**: uma cápsula do ombro à anca; o teste varre o eixo inteiro a ±0,6 m de altura. |
+| Dário | Ablação sem `TELL_SENSE` | **feito**: sem a fórmula o lento ainda perde (163 × 129 de 192): quem pune é a física. |
+| Dário | Espera variável com segunda deixa; fogo que se evita andando | **feito, com um item não atingido**. Espera sorteada até 0,6 s depois do aviso (zero no primeiro dragão), evento `snap`, linha do rasante travada no `snap`. Segunda deixa no desenho (brasa pulsa depressa segurando; olhos e brasa estouram 1,9× por 0,18 s na soltura), no som (estalo seco) e na câmera (tremida curta). Fogo: de lado andando leva ≤ 1 bola, parado ≥ 8, reto ≥ 6. Pose parada não vira alvo grátis (3% do dano na cabeça cai durante a espera; tempo de luta igual). **Não atingido**: quem esquiva por contagem perde ~2 duelos em 16 a mais que quem reage ao `snap`; ele pedia 4. |
+| Kenji | Sondas só na árvore, fora do `npm test`; sonda do PREP; casos no limiar | **feito**: sondas commitadas; sonda do PREP com cena mínima (trilha ao sol e na sombra, sem trilha, e o corte de tom do chão varrendo os 256 cinzas: corta no 81); hook `.githooks/pre-push` roda tipos e sondas antes de todo push, e o orçamento quando o push mexe em `src/render`. Segue fora do `npm test` (precisa de navegador) e num driver só (SwiftShader). |
+| Kenji | `trailSide` com 12 leituras por amostra | **feito**: a beira sai da derivada do campo (`dFdx`/`dFdy`, fora de `if`), sem leitura de vizinho. |
+| Kenji | Trilha só de dia (acende e apaga no crepúsculo) | **feito**: sem o corte por `groundFlat`; de noite aparece até 12 m. |
+| Kenji | `SHADE_EDGE`: 16 leituras sem saída cedo | **em parte**: sai do anel quando dois toques já deram sol. O canal "ao sol" lido num mip **não** foi feito (não há canal livre sem MRT). |
+| Kenji | `"#.#.#.#"` na sonda "trava" a placa salpicada | Esclarecido: a sonda compara shader com espelho, não diz que o caso deve ser bloco. A regra do acento salpicado segue como estava: **não mexida**. |
+| Kenji | `rim` que ferve; `edgePull` quando o vizinho cai na rampa; MRT; FINAL por célula; `forestAt` duas vezes; fumaça todo quadro; GPU de verdade | **não feitos**. |
+| Marina | Legenda troca a missão pelo sinal do centro | **feito**: a legenda mostra sempre a missão; um sinal bem no centro entra depois dela, só se couber ("! Túmulo de Ossofundo · 226 m <   ·   ? lugar novo · 126 m"). |
+| Marina | Diário abre com "0 de 128" | **feito**: com zero, um convite sem número; depois só quantos achou; o total aparece a partir de 100 (ou quando o total é pequeno, até 30). |
+| Ragnar, Lúcia | Lobo a 30 m é só olhos (41); blocos vermelhos sem dono (63) | **não feito**: a 30 m o lobo de frente tem 1 × 1 célula; o corpo não cabe sem aumentar o bicho. |
+| Ragnar | Uivo; arena do duelo com borda | **não feitos**. |
+

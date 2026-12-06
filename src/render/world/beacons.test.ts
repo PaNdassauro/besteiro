@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { BEACON, BEACON_BODY, CANOPY_TOP } from "../../lib/world/beacons";
 import { groundAt } from "../../lib/world/field";
 import { WAYMARKS } from "../../lib/world/sites";
-import { BEACON_MESH_MIN, Beacons, columnRadius } from "./beacons";
+import { BEACON_MESH_MIN, Beacons, columnRadius, TOTEM, totemAxis } from "./beacons";
 
 describe("faróis de mata", () => {
   const marks = WAYMARKS.filter((m) => m.beacon);
@@ -95,11 +95,41 @@ describe("faróis de mata", () => {
     expect(above).toBeGreaterThan(50);
   });
 
-  it("totem: cacho de caveiras de 3 m ou mais, abaixo da brasa", () => {
+  it("totem: acima da copa é um T com chifres (trave de 4 m ou mais por 0,6 m ou mais, chifres nas pontas, crânios de 0,9 m ou mais em bloco), a brasa no centro", () => {
+    expect(TOTEM.barLen).toBeGreaterThanOrEqual(4);
+    expect(TOTEM.barThick).toBeGreaterThanOrEqual(0.6);
+    for (const s of TOTEM.skull) expect(s).toBeGreaterThanOrEqual(0.9);
+    expect(TOTEM.top).toBe(BEACON.totem.top);
+    expect(BEACON_BODY.totem).toBeCloseTo(TOTEM.barLen, 5);
     for (const m of marks.filter((q) => q.beacon === "totem")) {
       const g = groundAt(m.x, m.z);
-      const v = near(m.x, m.z).filter((p) => p.y > g + 12 && p.y < g + 17.5);
-      expect(widest(v), `cacho ${m.x},${m.z}`).toBeGreaterThanOrEqual(BEACON_BODY.totem - 0.05);
+      const v = near(m.x, m.z);
+      const at = `totem ${m.x},${m.z}`;
+      // a trave: largura de ponta a ponta e espessura, no nível dela
+      const bar = v.filter((p) => p.y > g + TOTEM.barY - TOTEM.barThick / 2 - 0.01 && p.y < g + TOTEM.barY + TOTEM.barThick / 2 + 0.01);
+      expect(widest(bar), `${at}: trave`).toBeGreaterThanOrEqual(TOTEM.barLen - 0.05);
+      const ys = bar.map((p) => p.y);
+      expect(Math.max(...ys) - Math.min(...ys), `${at}: espessura`).toBeGreaterThanOrEqual(0.6);
+      // os chifres sobem acima da trave, das duas pontas, e a forma toda passa da copa
+      const horns = v.filter((p) => p.y > g + TOTEM.barY + 1.6);
+      expect(horns.length, `${at}: chifres`).toBeGreaterThan(0);
+      expect(widest(horns), `${at}: os chifres abrem de uma ponta a outra`).toBeGreaterThanOrEqual(3);
+      expect(Math.max(...v.map((p) => p.y)) - g, at).toBeGreaterThanOrEqual(TOTEM.top - 0.05);
+      // crânios: blocos cheios pendurados sob a trave, juntos mais largos que 3 m
+      const skulls = v.filter((p) => p.y > g + TOTEM.barY - 2.6 && p.y < g + TOTEM.barY - TOTEM.barThick / 2 - 0.4);
+      expect(widest(skulls), `${at}: crânios`).toBeGreaterThanOrEqual(3);
+      // a trave fica de lado pro centro do vale (de frente pra quem vem): o eixo dela ⟂ ao rumo do centro, a menos de 10°
+      const { ux, uz } = totemAxis(m.x, m.z);
+      let best = 0;
+      let bestW = 0;
+      for (let a = 0; a < Math.PI; a += Math.PI / 90) {
+        const t = bar.map((p) => p.x * Math.cos(a) + p.z * Math.sin(a));
+        const w = Math.max(...t) - Math.min(...t);
+        if (w > bestW) [best, bestW] = [a, w];
+      }
+      const want = Math.atan2(uz, ux);
+      const diff = Math.abs(((((best - want) * 180) / Math.PI) % 180 + 270) % 180 - 90);
+      expect(diff, `${at}: a trave de frente pro centro`).toBeLessThanOrEqual(10);
     }
   });
 

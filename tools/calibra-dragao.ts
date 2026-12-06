@@ -10,7 +10,7 @@ import { botDuel, loadoutAt, mainOnlyLoad, measureLineage, measureLoad, measureR
 import { createOverworld } from "../src/lib/overworld";
 import { T } from "../src/lib/tuning";
 
-type Knobs = { fireDamage: number; roundDamage: number; roundHp: number; maxFireHaste: number; roundTell: number; roundHaste: number; swoopDamage: number };
+type Knobs = { fireDamage: number; roundDamage: number; roundHp: number; maxFireHaste: number; roundTell: number; roundHaste: number; swoopDamage: number; fireLead: number; holdMax: number };
 type Report = {
   knobs: Knobs;
   seeds: number;
@@ -174,7 +174,7 @@ async function main(): Promise<void> {
   const deadline = start + minutes * 60_000;
   const width = Math.max(1, Math.min(10, cpus().length - 2));
   // ponto de partida = o tuning de hoje; a grade varre ao redor dele (os eixos mudam de leva pra leva)
-  const base: Knobs = { fireDamage: T.fireDamage, roundDamage: T.roundDamage, roundHp: T.roundHp, maxFireHaste: T.maxFireHaste, roundTell: T.roundTell, roundHaste: T.roundHaste, swoopDamage: T.swoopDamage };
+  const base: Knobs = { fireDamage: T.fireDamage, roundDamage: T.roundDamage, roundHp: T.roundHp, maxFireHaste: T.maxFireHaste, roundTell: T.roundTell, roundHaste: T.roundHaste, swoopDamage: T.swoopDamage, fireLead: T.fireLead, holdMax: T.holdMax };
   const axes: { [K in keyof Knobs]?: number[] } = JSON.parse(process.env.CALIBRA_AXES ?? "{}");
   const grid: Knobs[] = Object.keys(axes).reduce<Knobs[]>(
     (acc, key) => acc.flatMap((k) => (axes[key as keyof Knobs] ?? [base[key as keyof Knobs]]).map((v) => ({ ...k, [key]: v }))),

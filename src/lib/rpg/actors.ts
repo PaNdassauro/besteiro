@@ -90,9 +90,9 @@ export function wolfDrawScale(dist: number): number {
 }
 
 /**
- * Caixa de acerto do lobo: duas esferas no eixo do corpo, uma no ombro e outra na anca (na direção do yaw), as duas
- * escaladas por `wolfDrawScale`. A ×1 o corpo desenhado tem ~2,2 m do focinho à ponta da cauda: as esferas (raio 0,6,
- * a 0,55 m do centro pra cada lado, a 0,62 m do chão) cobrem de ponta a ponta e deixam de fora o que o desenho não tem.
+ * Caixa de acerto do lobo: uma CÁPSULA horizontal do ombro à anca (na direção do yaw), escalada por `wolfDrawScale`. A ×1
+ * o corpo desenhado tem ~2,2 m do focinho à ponta da cauda: a cápsula (raio 0,6, eixo a 0,55 m do centro pra cada lado, a
+ * 0,62 m do chão) cobre de ponta a ponta e não tem cintura (três esferas deixavam um vão na beira de cima e de baixo entre elas).
  */
 export const WOLF_BODY = { span: 0.55, y: 0.62, r: 0.6 } as const;
 /** Escala máxima da caixa de acerto do lobo (o desenho passa disso a longe: ×2 a 24 m, mas a esfera para em ×1,4). */
@@ -101,25 +101,20 @@ export const WOLF_HIT_MAX = 1.2;
 export const wolfHitScale = (dist: number): number => Math.min(WOLF_HIT_MAX, wolfDrawScale(dist));
 
 /**
- * As três esferas de acerto de um lobo (ombro, anca e meio do corpo) com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro (ombro primeiro).
- * Os CENTROS seguem o desenho (`wolfDrawScale`: quem mira o meio da cabeça ou da anca que vê acerta); só o RAIO para em
+ * A cápsula de acerto de um lobo (eixo do ombro `a` à anca `b`) com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro.
+ * As PONTAS seguem o desenho (`wolfDrawScale`: quem mira o meio da cabeça ou da anca que vê acerta); só o RAIO para em
  * `WOLF_HIT_MAX` (de longe o desenho engorda mais que o que se acerta).
  */
-export function wolfSpheres(feet: V3, yaw: number, dist: number): { c: V3; r: number }[] {
+export function wolfCapsule(feet: V3, yaw: number, dist: number): { a: V3; b: V3; r: number } {
   const k = wolfDrawScale(dist);
   const r = WOLF_BODY.r * wolfHitScale(dist);
   const fx = -Math.sin(yaw) * WOLF_BODY.span * k;
   const fz = -Math.cos(yaw) * WOLF_BODY.span * k;
   const y = feet.y + WOLF_BODY.y * k;
-  // a terceira, no meio: de longe os centros se afastam (×2 a 24 m) e o raio não, e sem ela abre um vão entre ombro e anca
-  return [
-    { c: v3(feet.x + fx, y, feet.z + fz), r },
-    { c: v3(feet.x - fx, y, feet.z - fz), r },
-    { c: v3(feet.x, y, feet.z), r },
-  ];
+  return { a: v3(feet.x + fx, y, feet.z + fz), b: v3(feet.x - fx, y, feet.z - fz), r };
 }
 
-/** Altura e raio de acerto do virote contra um bicho a `dist` m do besteiro (o lobo: só o alcance do teste; o corpo é `wolfSpheres`). */
+/** Altura e raio de acerto do virote contra um bicho a `dist` m do besteiro (o lobo: só o alcance do teste; o corpo é `wolfCapsule`). */
 export function hitBox(kind: ActorKind, dist: number): { height: number; radius: number } {
   const def = ACTOR[kind];
   const k = kind === "lobo" ? wolfHitScale(dist) : 1;
@@ -392,7 +387,33 @@ function segPointDist(a: V3, b: V3, p: V3): number {
   return Math.hypot(a.x + dx * u - p.x, a.y + dy * u - p.y, a.z + dz * u - p.z);
 }
 
-const firstHit = (ts: readonly (number | null)[]): number | null => ts.reduce<number | null>((m, t) => (t !== null && (m === null || t < m) ? t : m), null);
+
+/**
+ * Primeiro t em [0,1] em que o segmento a→b toca a cápsula de eixo p→q e raio r (a distância do ponto do segmento ao eixo
+ * é convexa em t: acha o mínimo por busca ternária e, se ele cabe no raio, o primeiro t por bisseção). Começar dentro é t = 0.
+ */
+export function segAxisCapsule(a: V3, b: V3, p: V3, q: V3, r: number): number | null {
+  const gap = (t: number): number => segPointDist(p, q, lerp(a, b, t)) - r;
+  if (gap(0) <= 0) return 0;
+  let lo = 0;
+  let hi = 1;
+  for (let i = 0; i < 40; i++) {
+    const m1 = lo + (hi - lo) / 3;
+    const m2 = hi - (hi - lo) / 3;
+    if (gap(m1) < gap(m2)) hi = m2;
+    else lo = m1;
+  }
+  const tMin = (lo + hi) / 2;
+  if (gap(tMin) > 0) return null;
+  let l = 0;
+  let h = tMin; // gap(0) > 0 e gap(tMin) <= 0: a raiz está entre os dois
+  for (let i = 0; i < 40; i++) {
+    const m = (l + h) / 2;
+    if (gap(m) > 0) l = m;
+    else h = m;
+  }
+  return h;
+}
 
 /** Primeiro t em [0,1] em que o segmento a→b toca a cápsula (pés→cabeça, raio r). */
 export function segCapsule(a: V3, b: V3, feet: V3, height: number, r: number): number | null {
@@ -570,10 +591,8 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
       const box = hitBox(a.kind, hdist(a.pos.x, a.pos.z, ctx.player.pos.x, ctx.player.pos.z));
       const reach = box.height + box.radius + 1.5 + Math.hypot(next.x - s.pos.x, next.z - s.pos.z);
       if (hdist(a.pos.x, a.pos.z, s.pos.x, s.pos.z) > reach) continue;
-      const t =
-        a.kind === "lobo"
-          ? firstHit(wolfSpheres(a.pos, a.yaw, hdist(a.pos.x, a.pos.z, ctx.player.pos.x, ctx.player.pos.z)).map((sp) => segSphere(s.pos, next, sp.c, sp.r)))
-          : segCapsule(s.pos, next, a.pos, box.height, box.radius);
+      const wolf = a.kind === "lobo" ? wolfCapsule(a.pos, a.yaw, hdist(a.pos.x, a.pos.z, ctx.player.pos.x, ctx.player.pos.z)) : null;
+      const t = wolf ? segAxisCapsule(s.pos, next, wolf.a, wolf.b, wolf.r) : segCapsule(s.pos, next, a.pos, box.height, box.radius);
       if (t !== null && (best === null || t < best)) {
         best = t;
         target = a;

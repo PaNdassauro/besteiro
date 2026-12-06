@@ -98,7 +98,8 @@ describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot medi
   // y=2 e a cabeça passava 6 m acima do jogador), então o aviso só entrava pelo termo de `dodgeMissFor`: com 64 sementes
   // o mediano vencia 136 e o lento 132. Com a descida em reta até a altura do jogador e a mira que corrige nos 40%
   // iniciais do voo (`dragon.ts`), e `roundDamage` 0,26 → 0,23, `roundHaste` 0,35 → 0,25 e `roundTell` 0,05 → 0,03
-  // (`tools/calibra-dragao.ts`): mediano 155, lento 105 de 192. Sementes 1 a 64 fixas, rodadas 7 a 9.
+  // (`tools/calibra-dragao.ts`): mediano 155, lento 105 de 192. Rodada 12: espera variável depois do aviso (`holdMax`) e sopro
+  // que antecipa só `fireLead` 0,2 do passo, com `roundHaste` 0,25 → 0,33: mediano 155, lento 109 de 192. Sementes 1 a 64 fixas, rodadas 7 a 9.
   it("aviso curto: com 64 sementes fixas (1 a 64) nas rodadas 7 a 9, o lento vence ao menos 8 duelos a menos que o mediano", () => {
     const seeds = Array.from({ length: 64 }, (_, i) => i + 1);
     let median = 0;

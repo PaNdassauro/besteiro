@@ -102,7 +102,21 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - [x] Kenji: marca de chão no passe de cor (besta com sol baixo), sombra some com o sol posto, cenário projeta
         sombra, orçamento de chamadas de desenho no repositório (`tools/orcamento.mjs`)
   - [x] medida sem trilhas na ferramenta e em trava; 30 achados novos: 12,9% sem trilhas (a meta de 12% do crítico não foi batida), 6,2% com trilhas
-- [ ] Galeria da rodada 12 e personas conferindo a leva da rodada 11; PR atualizado (sem merge: precisa de permissão).
+- [x] Galeria da rodada 12 (69 prints de `c802521`) e personas: 8 · 8 · 8 · 7,5 · 8,5.
+- [x] Leva da rodada 12:
+  - [x] sem trilhas abaixo de 12%: 16 miúdos em mata densa, dois tipos novos → 10,1% sem trilhas, 5,0% com
+  - [x] GLSL testado no navegador (`tools/sonda.mjs`: FINAL, MATCH e PREP) e hook de pre-push
+  - [x] achado da sonda: traço vertical na borda da célula sumia; `EDGE_PULL` fecha o contorno
+  - [x] trilha na sombra (miolo em tinta, beiras em papel), beira pela derivada do campo, trilha de noite até 12 m
+  - [x] ladrilho de meio-tom vira tom liso (`TILE_FIELD`); nuvem nunca mais escura que o céu
+  - [x] luz presa em ~53°: mata às 15 h legível, sombra curta o dia todo
+  - [x] forca em Γ (lida a 45 m) e totem com trave e chifres (lido a 37 m)
+  - [x] dragão: espera variável com segunda deixa (som, estouro do acento, tremida), fogo que se evita andando;
+        economia de volta ao teto de 1,40; cantil migra no carregar; lobo em cápsula
+  - [x] bússola sempre com a missão; diário sem "0 de 144"
+  - [ ] não feitos, ficam pra próxima: ilhas ao longe por componente conexo, lobo com corpo a 30 m, uivo, arena do
+        duelo com borda, miúdo que paga outra coisa, MRT e medida em GPU de verdade
+- [ ] Galeria da rodada 13 e personas conferindo a leva da rodada 12; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { botInput } from "./bot";
-import { createDragon, damageMult, haste, SPACING, SPECIES, speciesOf, SPINE_N, spineRadius, swoopTellSeconds, SWOOP_TRACK_FRAC, SWOOP_TURN, type DragonMode, type Species } from "./dragon";
+import { botInput, makeBot, PERFECT_BOT } from "./bot";
+import { createDragon, damageMult, haste, holdMaxFor, isHolding, SPACING, SPECIES, speciesOf, SPINE_N, spineRadius, swoopTellSeconds, breathTellSeconds, SWOOP_TRACK_FRAC, SWOOP_TURN, type DragonMode, type Species } from "./dragon";
 import { chooseUpgrade, createGame, hurtDragon, hurtPlayer, step, type GameEvent, type State } from "./game";
-import { lookDir, NO_INPUT, type Input } from "./player";
+import { bodyCenter, lookDir, NO_INPUT, type Input } from "./player";
 import { T } from "./tuning";
 import { baseStats, offerUpgrades, upgradeById, UPGRADES } from "./upgrades";
 import { dist, rand, segSphere, v3 } from "./vec";
@@ -696,5 +696,241 @@ describe("o rasante: corrige a mira no começo do voo, depois trava", () => {
     expect(SWOOP_TRACK_FRAC).toBe(0.4);
     expect(SWOOP_TURN).toBeGreaterThan(0.3); // acompanha quem corre de lado (~0,3 rad/s a 24 m)
     expect(SWOOP_TURN).toBeLessThan(1.5); // mas não gira o bastante pra seguir uma esquiva tardia
+  });
+});
+
+describe("o sopro se evita andando (a mira antecipa só `T.fireLead` do passo)", () => {
+  /** Bolas de fogo que acertam o jogador num sopro inteiro a 20 m, com `inp` mantido o tempo todo (sem esquiva). */
+  const fireHits = (seed: number, enraged: boolean, inp: Partial<Input>): number => {
+    const s = createGame(seed);
+    s.dragon = createDragon(enraged ? 4 : 1);
+    s.dragon.enraged = enraged;
+    s.player.hp = Infinity;
+    s.dragon.mode = "breathTell";
+    s.dragon.t = 0;
+    const h = s.dragon.spine[0];
+    const yaw = Math.atan2(-h.x, -h.z); // olha pro dragão: moveX é de lado, moveZ é na direção dele
+    const ball = Math.round(T.fireDamage * damageMult(s.dragon)); // o golpe da bola (o fogo no chão dá outro)
+    let n = 0;
+    for (let t = 0; t < 5 && (s.dragon.mode as string) !== "recover"; t += DT) {
+      s.player.iframes = 0; // conta todas as bolas, não só a primeira de cada 0,35 s
+      step(s, { ...NO_INPUT, yaw, ...inp }, DT);
+      n += s.events.filter((e) => e.type === "hurt" && e.dmg === ball).length;
+    }
+    return n;
+  };
+  const SEEDS_F = Array.from({ length: 20 }, (_, i) => i + 1);
+  const over = (enraged: boolean, inp: Partial<Input>): number[] => SEEDS_F.map((sd) => fireHits(sd, enraged, inp));
+
+  it("sopro normal: andar de lado a passo normal (7,5 m/s) ou mirando (3,6 m/s), sem esquiva, leva no máximo 1 bola (passo normal) ou 2 (mirando, que antecipa um pouco mais por ser lento) em 20 sementes; parado leva 8 ou mais e vindo reto ao dragão 6 ou mais", () => {
+    expect(Math.max(...over(false, { moveX: 1 })), "de lado, passo normal").toBeLessThanOrEqual(1);
+    expect(Math.max(...over(false, { moveX: -1 })), "pro outro lado").toBeLessThanOrEqual(1);
+    // X declarado: mirando (3,6 m/s) a mira antecipa mais do passo (`fireLead` 0,2) e uma bola isolada ainda pega
+    expect(Math.max(...over(false, { moveX: 1, aim: true })), "de lado, mirando").toBeLessThanOrEqual(2);
+    expect(Math.min(...over(false, {})), "parado").toBeGreaterThanOrEqual(8);
+    expect(Math.min(...over(false, { moveZ: 1 })), "reto na direção do dragão").toBeGreaterThanOrEqual(6);
+  });
+
+  it("DECISÃO: a esquiva ainda anula o sopro (invulnerável enquanto dura): parado, mas esquivando quando a bola chega a 5 m, leva bem menos que parado sem esquivar", () => {
+    const withDash = (seed: number): number => {
+      const s = createGame(seed);
+      s.dragon = createDragon(1);
+      s.player.hp = Infinity;
+      s.dragon.mode = "breathTell";
+      s.dragon.t = 0;
+      const h = s.dragon.spine[0];
+      const yaw = Math.atan2(-h.x, -h.z);
+      const pc = bodyCenter(s.player);
+      const ball = Math.round(T.fireDamage * damageMult(s.dragon));
+      let n = 0;
+      for (let t = 0; t < 5 && (s.dragon.mode as string) !== "recover"; t += DT) {
+        const near = s.fireballs.some((f) => dist(f.pos, pc) < 5);
+        step(s, { ...NO_INPUT, yaw, dash: near && s.player.dashCd <= 0 }, DT);
+        n += s.events.filter((e) => e.type === "hurt" && e.dmg === ball).length;
+      }
+      return n;
+    };
+    const dashed = SEEDS_F.map(withDash);
+    expect(Math.max(...dashed), `com esquiva: ${dashed.join(",")}`).toBeLessThanOrEqual(1);
+    expect(Math.min(...over(false, {})), "parado, sem esquiva").toBeGreaterThanOrEqual(8);
+  });
+
+  it("sopro enfurecido (leque de 3): de lado a passo normal leva no máximo 1 bola; mirando (devagar) o leque ainda alcança (10 ou mais); parado leva 12 ou mais", () => {
+    expect(Math.max(...over(true, { moveX: 1 })), "de lado, passo normal").toBeLessThanOrEqual(1);
+    expect(Math.min(...over(true, { moveX: 1, aim: true })), "de lado, mirando").toBeGreaterThanOrEqual(10);
+    expect(Math.min(...over(true, {})), "parado").toBeGreaterThanOrEqual(12);
+  });
+});
+
+describe("a espera depois do aviso e a segunda deixa (`snap`)", () => {
+  /** Um sopro ou rasante recém-sorteado: devolve o estado logo depois de `startAttack` (via `step` até sair do círculo). */
+  const attackOf = (level: number, seed: number): State => {
+    const s = createGame(seed);
+    s.dragon = createDragon(level);
+    s.player.hp = Infinity;
+    s.dragon.modeDur = 0; // ataca já
+    // roda até sair um sopro ou um rasante (o pouso, quando sorteado, passa direto)
+    for (let i = 0; i < 60 * 120 && s.dragon.mode !== "breathTell" && s.dragon.mode !== "swoopTell"; i++) {
+      step(s, NO_INPUT, DT);
+      if (s.dragon.mode === "recover" || s.dragon.mode === "circle") s.dragon.modeDur = 0;
+    }
+    return s;
+  };
+
+  it("a espera máxima é 0 na rodada 1, cresce com a rodada e para em HOLD_MAX (0,6 s)", () => {
+    expect(holdMaxFor(1)).toBe(0);
+    expect(holdMaxFor(2)).toBeGreaterThan(0);
+    for (let l = 2; l <= 9; l++) expect(holdMaxFor(l)).toBeGreaterThan(holdMaxFor(l - 1) - 1e-12);
+    expect(holdMaxFor(9)).toBeCloseTo(T.holdMax, 9);
+    expect(holdMaxFor(20)).toBeCloseTo(T.holdMax, 9);
+    expect(T.holdMax).toBe(0.6);
+  });
+
+  it("a espera sorteada de cada sopro e rasante fica em [0, espera máxima da rodada], varia entre ataques, e é a mesma pra mesma semente", () => {
+    const holds: number[] = [];
+    for (let seed = 1; seed <= 24; seed++) {
+      const a = attackOf(9, seed);
+      expect(["breathTell", "swoopTell"]).toContain(a.dragon.mode);
+      expect(a.dragon.hold).toBeGreaterThanOrEqual(0);
+      expect(a.dragon.hold).toBeLessThanOrEqual(holdMaxFor(9) + 1e-9);
+      holds.push(a.dragon.hold);
+      expect(attackOf(9, seed).dragon.hold).toBe(a.dragon.hold); // rolagem semeada do estado
+    }
+    expect(new Set(holds.map((h) => h.toFixed(3))).size).toBeGreaterThan(12);
+    expect(Math.max(...holds)).toBeGreaterThan(0.4);
+    for (let seed = 1; seed <= 12; seed++) expect(attackOf(1, seed).dragon.hold, "rodada 1: sem espera").toBe(0);
+  });
+
+  it("o dragão segura a pose até a hora sorteada e solta com UM evento `snap`; `isHolding` vale só entre o fim do aviso e a deixa", () => {
+    for (const mode of ["breathTell", "swoopTell"] as const) {
+      const s = createGame(3);
+      s.dragon = createDragon(9);
+      s.player.hp = Infinity;
+      s.dragon.mode = mode;
+      s.dragon.t = 0;
+      s.dragon.anchor = { ...s.dragon.spine[0], y: s.dragon.spine[0].y + 4 };
+      s.dragon.hold = 0.5;
+      const tell = mode === "breathTell" ? breathTellSeconds(s.dragon) : swoopTellSeconds(s.dragon);
+      let snapAt = -1;
+      let snaps = 0;
+      let holdingSeen = false;
+      for (let t = 0; t < tell + 1; t += DT) {
+        step(s, NO_INPUT, DT);
+        if (s.events.some((e) => e.type === "snap")) {
+          snaps++;
+          snapAt = t;
+        }
+        if (isHolding(s.dragon)) holdingSeen = true;
+        if (t < tell - 2 * DT) expect(isHolding(s.dragon)).toBe(false);
+      }
+      expect(snaps, mode).toBe(1);
+      expect(snapAt, mode).toBeGreaterThan(tell + 0.5 - 0.05);
+      expect(snapAt, mode).toBeLessThan(tell + 0.5 + 0.05);
+      expect(holdingSeen, mode).toBe(true);
+      expect(isHolding(s.dragon), "depois da deixa").toBe(false);
+    }
+  });
+
+  it("quem esquiva no fim do aviso (por contagem) é seguido e atingido com espera longa; quem reage à deixa e esquiva depois da janela de correção escapa", () => {
+    const run = (hold: number, dashAfterTell: number | null, dashAfterSnap: number | null, seed: number, side: -1 | 1): boolean => {
+      const s = createGame(seed);
+      s.dragon = createDragon(9);
+      s.player.hp = Infinity;
+      const head = s.dragon.spine[0];
+      s.dragon.mode = "swoopTell";
+      s.dragon.t = 0;
+      s.dragon.hold = hold;
+      s.dragon.anchor = v3(head.x, head.y + 4, head.z);
+      const tell = swoopTellSeconds(s.dragon);
+      const yaw = Math.atan2(-head.x, -head.z);
+      let hit = false;
+      for (let t = 0; t < tell + hold + 3 && !hit; t += DT) {
+        const at = dashAfterTell !== null ? tell + dashAfterTell : tell + hold + (dashAfterSnap ?? 1e9);
+        step(s, { ...NO_INPUT, yaw, moveX: side, dash: t >= at && t < at + DT }, DT);
+        hit = s.events.some((e) => e.type === "hurt");
+        s.events.length = 0;
+        if ((s.dragon.mode as string) === "recover" || (s.dragon.mode as string) === "circle") break;
+      }
+      return hit;
+    };
+    for (const seed of [1, 2, 3, 4]) {
+      for (const side of [-1, 1] as const) {
+        expect(run(0.6, 0, null, seed, side), `contagem, espera 0,6, semente ${seed}`).toBe(true);
+        expect(run(0.6, null, 0.45, seed, side), `reação à deixa, semente ${seed}`).toBe(false);
+        expect(run(0.6, null, 0.65, seed, side), `reação à deixa (tarde), semente ${seed}`).toBe(false);
+      }
+    }
+  });
+
+  it("A1: a linha do rasante trava na partida (`snap`), não no fim do aviso: quem muda de lugar durante a espera é o alvo", () => {
+    for (const seed of [1, 2, 3]) {
+      const s = createGame(seed);
+      s.dragon = createDragon(9);
+      s.player.hp = Infinity;
+      const head = s.dragon.spine[0];
+      s.dragon.mode = "swoopTell";
+      s.dragon.t = 0;
+      s.dragon.hold = 0.6;
+      s.dragon.anchor = v3(head.x, head.y + 4, head.z);
+      const tell = swoopTellSeconds(s.dragon);
+      const start = { x: s.player.pos.x, z: s.player.pos.z };
+      let moved = false;
+      let angleToOld = -1;
+      let angleToNew = -1;
+      for (let t = 0; t < tell + 1 && angleToNew < 0; t += DT) {
+        if (!moved && t > tell + 0.2) {
+          s.player.pos.z = start.z + 18; // muda de lugar já com o aviso encerrado, durante a espera
+          moved = true;
+        }
+        step(s, NO_INPUT, DT);
+        if (s.events.some((e) => e.type === "snap")) {
+          const h = s.dragon.spine[0];
+          const bearing = (x: number, z: number): number => Math.atan2(z - h.z, x - h.x);
+          const line = bearing(s.dragon.anchor.x, s.dragon.anchor.z);
+          const diff = (a: number): number => Math.abs(Math.atan2(Math.sin(a - line), Math.cos(a - line)));
+          angleToOld = diff(bearing(start.x, start.z));
+          angleToNew = diff(bearing(s.player.pos.x, s.player.pos.z));
+        }
+      }
+      expect(moved, `semente ${seed}`).toBe(true);
+      expect(angleToNew, `semente ${seed}: mira o lugar de quando partiu`).toBeLessThan(0.05);
+      expect(angleToOld, `semente ${seed}: não o lugar do fim do aviso`).toBeGreaterThan(0.3);
+    }
+  });
+
+  it("os bots reagem à segunda deixa com a própria reação: nenhuma esquiva durante a espera, e cada um esquiva ao menos `reaction` depois do perfeito", () => {
+    /** Instante da primeira esquiva de um bot com `reaction` diante de um rasante com espera de 0,6 s (e o instante do `snap`). */
+    const firstDash = (reaction: number, seed: number): { snapAt: number; dashAt: number } => {
+      const s = createGame(seed);
+      s.dragon = createDragon(9);
+      s.player.hp = Infinity;
+      const head = s.dragon.spine[0];
+      s.dragon.mode = "swoopTell";
+      s.dragon.t = 0;
+      s.dragon.hold = 0.6;
+      s.dragon.anchor = v3(head.x, head.y + 4, head.z);
+      const bot = makeBot({ ...PERFECT_BOT, reaction }, seed);
+      let snapAt = -1;
+      let dashAt = -1;
+      for (let t = 0; t < 4 && dashAt < 0; t += DT) {
+        const input = bot(s);
+        step(s, input, DT);
+        if (snapAt < 0 && s.events.some((e) => e.type === "snap")) snapAt = t;
+        if (input.dash && dashAt < 0) dashAt = t;
+        s.events.length = 0;
+      }
+      return { snapAt, dashAt };
+    };
+    for (const seed of [1, 2, 3]) {
+      const perfect = firstDash(0, seed);
+      expect(perfect.snapAt, `semente ${seed}`).toBeGreaterThan(0);
+      expect(perfect.dashAt, "o perfeito não esquiva durante a espera").toBeGreaterThanOrEqual(perfect.snapAt);
+      for (const reaction of [0.1, 0.25, 0.4]) {
+        const bot = firstDash(reaction, seed);
+        expect(bot.dashAt - perfect.dashAt, `reação ${reaction}, semente ${seed}`).toBeGreaterThanOrEqual(reaction - 2 * DT);
+        // no máximo a reação mais a janela de erro de esquiva do próprio bot (0,5 s), nunca mais que isso
+        expect(bot.dashAt - perfect.dashAt, `reação ${reaction}, semente ${seed}`).toBeLessThanOrEqual(reaction + 0.5 + 2 * DT);
+      }
+    }
   });
 });

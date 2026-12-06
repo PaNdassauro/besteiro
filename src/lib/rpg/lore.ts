@@ -81,6 +81,28 @@ export const PEDRA_NOTES: readonly Note[] = [
   { title: "Remendo", text: "“Remendei a bota, a rede e o telhado. O resto fica pra quem tiver tempo.”" },
   { title: "Hora do sino", text: "Um sino riscado e, ao lado, três horas. Quem seguiu o horário chegou em casa; quem leu a pedra, também." },
   { title: "Dívida de vento", text: "“Devo ao vento um chapéu e uma desculpa. O chapéu ele guardou.”" },
+  { title: "Nome apagado", text: "Um nome riscado fundo e depois raspado, com cuidado, até sobrar um sulco liso. Quem raspou escreveu embaixo, bem pequeno: “Desculpa.”" },
+  { title: "Pegadas contadas", text: "Riscos curtos em duas colunas, uma de “passou” e outra de “voltou”. A primeira tem trinta e quatro; a segunda, trinta e três." },
+];
+
+/** Laços de caçador (miúdos de tipo `laco`): `laco.<n>`, n = ordem entre os laços de `minors()`. Só XP e a nota. */
+export const LACO_NOTES: readonly Note[] = [
+  { title: "Laço de coelho", text: "Um laço de crina na ponta do galho, armado na altura de um coelho. Um bilhete preso: “Se pegou alguma coisa, é sua. Se pegou o dono do laço, avise a vila.”" },
+  { title: "Laço da raposa", text: "Corda trançada com três cabelos de cores diferentes. No nó, a marca de quem armou: uma letra só. Embaixo, riscado: “Raposa não cai duas vezes. Eu caí três.”" },
+  { title: "Laço sem dono", text: "Armado há tanto tempo que a corda virou raiz. O galho cresceu em volta e agora segura o laço sozinho. Nenhum bicho passou, e o caçador também não voltou." },
+  { title: "Laço do contrabandista", text: "O laço é só desculpa: embaixo dele, enterrada rasa, uma lata vazia com um “obrigado” riscado. Quem passava fingia caçar enquanto trocava mercadoria." },
+  { title: "Laço torto", text: "O nó está ao contrário e o galho, dobrado pro lado errado. Quem armou aprendeu a caçar de ouvir falar. Ao pé, pegadas de lobo: o lobo aprendeu melhor." },
+  { title: "Laço do menino", text: "Um laço pequeno, feito com a corda de um chapéu. No galho, uma mão desenhada e a frase: “Pra pegar o dragão.” Ninguém riu quando ele armou, e o laço ainda está aqui." },
+];
+
+/** Marcas de batedor (miúdos de tipo `marca`): `marca.<n>`, n = ordem entre as marcas de `minors()`. Só XP e a nota. */
+export const MARCA_NOTES: readonly Note[] = [
+  { title: "Marca do batedor cansado", text: "Três varas amarradas e uma fita presa no alto: “Cheguei até aqui sem mapa. Daqui pra frente, me siga ou me esqueça.” Entre as pedras, um nó de corda e nenhuma moeda." },
+  { title: "Marca de água", text: "No montinho de pedras, um traço de carvão e uma gota desenhada. Quem marcou achou água a uma hora dali e esqueceu de dizer em que direção." },
+  { title: "Marca do rumo errado", text: "As varas do tripé apontam todas pro mesmo lado, e o pano preso na ponta de uma delas aponta pro outro. Um dos dois mente. O batedor dizia que era sempre o pano." },
+  { title: "Marca da última contagem", text: "Doze pedras empilhadas, uma por noite dormida. A décima terceira caiu ao lado, e nenhuma noite foi riscada depois dela." },
+  { title: "Marca do rebanho", text: "Um nó de lã no alto do tripé: “Aqui passou o pastor com as ovelhas, e três ficaram pra trás. Quem achar, fique com a metade.”" },
+  { title: "Marca da mata fechada", text: "Tripé de varas e uma tira de pano escuro: o batedor marcava assim os trechos onde não se vê o céu. Ao pé, o aviso: “Aqui a bússola mente. A trilha, mais ainda.”" },
 ];
 
 export const NOTES: Readonly<Record<string, Note>> = {
@@ -113,6 +135,8 @@ export const NOTES: Readonly<Record<string, Note>> = {
   },
   ...Object.fromEntries(MARCO_NOTES.map((n, i): [string, Note] => [`marco.${i}`, n])),
   ...Object.fromEntries(PEDRA_NOTES.map((n, i): [string, Note] => [`pedra.${i}`, n])),
+  ...Object.fromEntries(LACO_NOTES.map((n, i): [string, Note] => [`laco.${i}`, n])),
+  ...Object.fromEntries(MARCA_NOTES.map((n, i): [string, Note] => [`marca.${i}`, n])),
   ...Object.fromEntries(ALJAVA_NOTES.map((n, i): [string, Note] => [`aljava.${i}`, n])),
   ...Object.fromEntries(ALFORJE_NOTES.map((n, i): [string, Note] => [`alforje.${i}`, n])),
   ...Object.fromEntries(ESCONDERIJO_NOTES.map((n, i): [string, Note] => [`esconderijo.${i}`, n])),

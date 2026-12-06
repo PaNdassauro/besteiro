@@ -347,8 +347,14 @@ export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 220, peles: 45
  * Empatam em M = 10 (o modelo de poções de `economy.test.ts` dá ~10 numa partida): com menos compras que isso o selo vendido rende mais, com mais compras a amizade de Sága vence.
  */
 export const SEAL_BREAK_EVEN_POTIONS = 10;
-/** Ouro de cada dragão abatido (o primeiro e os da linhagem pagam o mesmo, sem escalar com a rodada). */
-export const DRAGON_GOLD = 120;
+/** Ouro do primeiro dragão abatido (era 120: com a renda e o dano contando os mesmos dragões, 110 fecha o teto de 1,40 sem passar os miúdos de 10% da renda). */
+export const DRAGON_GOLD = 110;
+/**
+ * Ouro do dragão da rodada `round`: só o primeiro paga (`DRAGON_GOLD`); do segundo em diante o prêmio é escama e XP,
+ * sem ouro. Era 120 por dragão; com a renda contando os mesmos dragões que o dano do duelo (economia honesta), a
+ * linhagem inteira dava ouro sem destino e a economia estourava o teto de renda.
+ */
+export const dragonGold = (round: number): number => (round <= 1 ? DRAGON_GOLD : 0);
 /** Dano recebido com a Manopla do Guardião: −15%. */
 export const MANOPLA_MULT = 0.85;
 export const hasManopla = (s: Pick<Story, "flags">): boolean => s.flags.manopla === true;

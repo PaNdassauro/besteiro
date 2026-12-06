@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
-import { SPINE_N, type Dragon, type DragonMode } from "../lib/dragon";
+import { isHolding, SPINE_N, type Dragon, type DragonMode } from "../lib/dragon";
 import { kindFor } from "../lib/kinds";
 import type { V3 } from "../lib/vec";
 import { NO_OUTLINE_LAYER } from "./ascii";
@@ -10,6 +10,16 @@ import { GLOW_COLOR } from "./world/siteMeshes";
 
 /** Modos em que o golpe está armado (aviso ou golpe): só neles o aro do dragão é acento. */
 const ARMED: ReadonlySet<DragonMode> = new Set<DragonMode>(["breathTell", "breath", "swoopTell", "swoop", "slamDive"]);
+/**
+ * A segunda deixa, em 1 bit: enquanto ele segura a pose depois do aviso, a brasa da garganta pulsa depressa (`hold`,
+ * rad/s, com esta amplitude); no instante em que solta o golpe, olhos e brasa estouram `gain` vezes por `seconds`.
+ * Sem isto a espera variável seria só um evento: quem reage e quem esquiva por contagem veriam a mesma coisa.
+ */
+export const SNAP_FLASH = { seconds: 0.18, gain: 1.9, hold: 18, holdAmp: 0.3 } as const;
+/** Fator de tamanho do acento `left` segundos depois da soltura (1 fora do estouro). */
+export function snapGain(left: number): number {
+  return 1 + (SNAP_FLASH.gain - 1) * Math.min(1, Math.max(0, left / SNAP_FLASH.seconds));
+}
 const RINGS = 40; // anéis do corpo, amostrados sobre a curva da espinha
 const RING_FROM = 0.7; // o corpo começa logo atrás do crânio
 const WING_T = 4.8; // onde as asas prendem, em unidades de vértebra (no peito)
@@ -296,6 +306,9 @@ export class DragonModel {
   /** Malhas com marca de figura no passe de geometria, e se o aro delas está em acento agora. */
   private figure: THREE.Mesh[] = [];
   private armed = false;
+  private lastMode: DragonMode | null = null;
+  /** segundos que restam do estouro da segunda deixa */
+  private snapLeft = 0;
   private plateMesh: THREE.InstancedMesh;
   private spikeMesh: THREE.InstancedMesh;
   private bodySlots: Slot[] = [];
@@ -585,10 +598,15 @@ export class DragonModel {
     // acento: olhos e garganta, sempre visíveis; crescem com a distância pra cobrir ~1 célula
     const dist = this.hasCam ? this.va.set(h.x, h.y, h.z).applyMatrix4(this.group.matrixWorld).distanceTo(this.cam) : DEFAULT_DIST;
     const rage = d.enraged ? 1.25 : 1;
-    const eyeS = (accentRadius(dist, EYE_BASE, EYE_K, EYE_MAX) * rage) / HEAD_S;
+    // segunda deixa: soltou o sopro ou o rasante neste quadro (ver SNAP_FLASH)
+    if ((this.lastMode === "breathTell" && d.mode === "breath") || (this.lastMode === "swoopTell" && d.mode === "swoop")) this.snapLeft = SNAP_FLASH.seconds;
+    else this.snapLeft = Math.max(0, this.snapLeft - dt);
+    this.lastMode = d.mode;
+    const snap = dead ? 1 : snapGain(this.snapLeft);
+    const eyeS = (accentRadius(dist, EYE_BASE, EYE_K, EYE_MAX) * rage * snap) / HEAD_S;
     for (let i = 0; i < this.eyes.length; i++) this.eyes[i].scale.setScalar(eyeS);
-    const throb = 1 + 0.12 * Math.sin(clock * 2.2);
-    const emberS = (accentRadius(dist, EMBER_BASE, EMBER_K, EMBER_MAX) * throb) / HEAD_S;
+    const throb = isHolding(d) ? 1 + SNAP_FLASH.holdAmp * Math.sin(clock * SNAP_FLASH.hold) : 1 + 0.12 * Math.sin(clock * 2.2);
+    const emberS = (accentRadius(dist, EMBER_BASE, EMBER_K, EMBER_MAX) * throb * snap) / HEAD_S;
     this.ember.scale.set(emberS, emberS * 0.85, emberS);
     this.ember.visible = !dead;
 

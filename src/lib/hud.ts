@@ -128,15 +128,20 @@ export function targetName(t: { x: number; z: number }, spots: readonly NamedSpo
 /** A partir de quantos radianos do centro o objetivo conta como "atrás" (seta dupla): 120°. */
 export const CAPTION_BEHIND = (120 * Math.PI) / 180;
 
-/**
- * A legenda fixa sob a bússola, numa linha de `width` colunas, centrada.
- * 1. Há sinal dentro de `win` rad do centro: o mais perto do centro (empate: o mais perto em metros),
- *    como `! Túmulo de Ossofundo · 120 m`.
- * 2. Senão, o objetivo (o marcador com `pin`) com a seta do lado pra onde virar: `< ! Odila · 90 m`
- *    ou `! Odila · 90 m >`; mais de `CAPTION_BEHIND` do centro, seta dupla (`<<` / `>>`).
- * 3. Sem nada disso, só espaços (o tamanho fixo mantém a caixa do HUD parada).
- */
-export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW): string {
+/** Meia-largura (rad) em que um sinal que não é o objetivo pode acompanhar a missão na legenda: ±7° (cerca de 3 colunas). */
+export const CAPTION_SIDE_WINDOW = (7 * Math.PI) / 180;
+
+/** O que separa a missão do outro sinal na legenda de duas partes. */
+const CAPTION_SEP = "   ·   ";
+
+/** `! Odila · 90 m`: sinal, nome (ou o rótulo do tipo) e distância. */
+function captionBody(m: Marker): string {
+  const name = m.name ?? MARKER_LABEL[m.glyph];
+  return [m.glyph, name, m.dist === undefined ? "" : `· ${Math.round(m.dist)} m`].filter((t) => t).join(" ");
+}
+
+/** O marcador mais perto do centro (dentro de `win` rad); empate no rumo: o mais perto em metros. */
+function nearestToCenter(yaw: number, markers: readonly Marker[], win: number): Marker | null {
   let best: Marker | null = null;
   let bestOff = Infinity;
   for (const m of markers) {
@@ -148,25 +153,56 @@ export function compassCaption(yaw: number, width: number, markers: readonly Mar
       bestOff = off;
     }
   }
-  const body = (m: Marker): string => {
-    const name = m.name ?? MARKER_LABEL[m.glyph];
-    return [m.glyph, name, m.dist === undefined ? "" : `· ${Math.round(m.dist)} m`].filter((t) => t).join(" ");
-  };
+  return best;
+}
+
+/**
+ * A legenda fixa sob a bússola, numa linha de `width` colunas, centrada: ela diz sempre o que a missão
+ * pede (o marcador com `pin`).
+ * 1. Com objetivo: `! Odila · 90 m` quando ele está dentro de `win` rad do centro; fora, com a seta pro
+ *    lado da virada (`< ! Odila · 90 m`, `! Odila · 90 m >`) e seta dupla (`<<` / `>>`) além de
+ *    `CAPTION_BEHIND`. Se um outro sinal está bem no centro (`CAPTION_SIDE_WINDOW`) e as duas partes
+ *    cabem inteiras na largura, ele vai junto: `! Odila · 90 m >   ·   ? lugar novo · 126 m`.
+ * 2. Sem objetivo: o sinal mais perto do centro, dentro de `win` (empate: o mais perto em metros).
+ * 3. Sem nada disso, só espaços (o tamanho fixo mantém a caixa do HUD parada).
+ */
+export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW): string {
+  const goal = markers.filter((m) => m.pin).sort((a, b) => (a.dist ?? Infinity) - (b.dist ?? Infinity))[0];
   let text = "";
-  if (best) text = body(best);
-  else {
-    // fora da janela: o objetivo mais perto em distância, com a seta pro lado da virada
-    const goal = markers.filter((m) => m.pin).sort((a, b) => (a.dist ?? Infinity) - (b.dist ?? Infinity))[0];
-    if (goal) {
-      const d = wrapAngle(goal.yaw - yaw);
+  if (goal) {
+    const d = wrapAngle(goal.yaw - yaw);
+    text = captionBody(goal);
+    if (Math.abs(d) > win) {
       const dir = Math.abs(d) > CAPTION_BEHIND ? 2 : 1;
       // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
-      text = d > 0 ? `${"<".repeat(dir)} ${body(goal)}` : `${body(goal)} ${">".repeat(dir)}`;
+      text = d > 0 ? `${"<".repeat(dir)} ${text}` : `${text} ${">".repeat(dir)}`;
     }
+    const other = nearestToCenter(yaw, markers.filter((m) => !m.pin), CAPTION_SIDE_WINDOW);
+    if (other) {
+      const both = text + CAPTION_SEP + captionBody(other);
+      if (both.length <= width) text = both;
+    }
+  } else {
+    const near = nearestToCenter(yaw, markers, win);
+    if (near) text = captionBody(near);
   }
   text = text.slice(0, width);
   const left = Math.floor((width - text.length) / 2);
   return " ".repeat(left) + text + " ".repeat(width - left - text.length);
+}
+
+/** Total pequeno não é muro: até aqui o "N de TOTAL" aparece desde o primeiro achado. */
+export const TALLY_SMALL_TOTAL = 30;
+/** Com total grande (centenas de miúdos), o total só aparece depois de tantos achados: vira meta, não muro. */
+export const TALLY_SHOW_TOTAL_AT = 100;
+
+/**
+ * A contagem de um colecionável no diário. Zero: nenhum número, só o convite `invite`. De 1 em diante:
+ * só quantos achou (`3`); o total entra (`103 de 144`) quando é pequeno ou depois de `TALLY_SHOW_TOTAL_AT`.
+ */
+export function tally(found: number, total: number, invite: string): string {
+  if (found <= 0) return invite;
+  return total <= TALLY_SMALL_TOTAL || found >= TALLY_SHOW_TOTAL_AT ? `${found} de ${total}` : `${found}`;
 }
 
 /** Número com vírgula decimal, sem zeros sobrando: `num(0.75) = "0,75"`, `num(2.5) = "2,5"`, `num(3) = "3"`. */

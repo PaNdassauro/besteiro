@@ -128,6 +128,9 @@ function addVisible(n: number): void {
   for (const c of chosen) console.log(`  ["${c.kind}", ${c.x}, ${c.z}],`);
 }
 
+/** Peso do ponto cego SEM trilha (1 por ponto de mata): `--peso-b X` sobe quando o alvo é o chão sem a trilha. */
+const WB = Number(process.argv[process.argv.indexOf("--peso-b") + 1] ?? 0.9) || 0.9;
+
 /** Acrescenta `n` miúdos onde mais faltam sinais, com trilha (A) e sem trilha (B); o aberto pesa 2,5 e a mata 1. */
 function addBlind(n: number): void {
   const withTrail = signs();
@@ -152,7 +155,7 @@ function addBlind(n: number): void {
   const cand: P[] = [];
   const first = blind();
   for (let x = -HALF + 8; x <= HALF - 8; x += 4) {
-    for (let z = -HALF + 8; z <= HALF - 8; z += 4) if (first.some((p) => Math.hypot(p.x - x, p.z - z) <= 11) && fits(x, z)) cand.push({ x, z });
+    for (let z = -HALF + 8; z <= HALF - 8; z += 4) if (first.some((p) => Math.hypot(p.x - x, p.z - z) <= 11) && sample(field().place, x, z) > 2 && fits(x, z)) cand.push({ x, z });
   }
   const sg = MINOR_SIGN.pedra;
   for (let k = 0; k < n; k++) {
@@ -165,7 +168,7 @@ function addBlind(n: number): void {
       for (const p of cur) {
         if (Math.hypot(p.x - c.x, p.z - c.z) > sg.range || seen(p.x, p.z, s0) === null) continue;
         if (!Number.isFinite(p.a)) g += p.dense ? 1 : 2.5;
-        if (!Number.isFinite(p.b)) g += p.dense ? 0.9 : 1;
+        if (!Number.isFinite(p.b)) g += p.dense ? WB : WB * 1.1;
       }
       if (!best || g > best.g) best = { c, g };
     }

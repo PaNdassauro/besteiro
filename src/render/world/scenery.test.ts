@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { groundAt } from "../../lib/world/field";
 import { SCENERY, SCENERY_KIND, sceneryRange } from "../../lib/world/scenery";
-import { SceneryMeshes } from "./scenery";
+import { GALLOWS, SceneryMeshes } from "./scenery";
 
 describe("cenário alto: a malha cumpre o que os dados declaram", () => {
   const m = new SceneryMeshes();
@@ -74,19 +74,38 @@ describe("cenário alto: a malha cumpre o que os dados declaram", () => {
     }
   });
 
-  it("forca de gibão: um poste de 7 m, braço de 3 m e uma gaiola de ferro (1 × 1,8 m) pendurada longe do poste", () => {
+  it("forca de gibão: um Γ limpo (poste ≥ 0,7 m, braço ≥ 0,6 m com 3,5 m ou mais, uma mão-francesa) e UM bloco cheio na corda, 1,2 m ou mais longe do poste", () => {
+    expect(GALLOWS.post).toBeGreaterThanOrEqual(0.7);
+    expect(GALLOWS.arm).toBeGreaterThanOrEqual(0.6);
+    expect(GALLOWS.reach - GALLOWS.post / 2).toBeGreaterThanOrEqual(3.5);
+    expect(GALLOWS.height).toBeLessThanOrEqual(8.05);
+    expect(GALLOWS.cageW * GALLOWS.cageH).toBeGreaterThanOrEqual(1.5); // bloco de ~1,0 × 1,6 m
     for (const s of SCENERY.filter((q) => q.kind === "forca")) {
       const g = groundAt(s.x, s.z);
-      const post = { x: s.x - 1.2 * Math.cos(s.yaw), z: s.z + 1.2 * Math.sin(s.yaw) };
-      const v = verts(s.x, s.z);
-      const farFromPost = v.filter((p) => Math.hypot(p.x - post.x, p.z - post.z) > 1.7);
-      const cage = farFromPost.filter((p) => p.y > g + 3.7 && p.y < g + 6.6);
-      expect(cage.length, `${s.name}: gaiola`).toBeGreaterThan(20);
-      const ys = cage.map((p) => p.y);
-      expect(Math.max(...ys) - Math.min(...ys), `${s.name}: altura da gaiola`).toBeGreaterThanOrEqual(1.6);
-      expect(widestOf(v.filter((p) => p.y > g + 6.2)), `${s.name}: braço`).toBeGreaterThanOrEqual(3);
-      // só há um poste alto: nada passa de 5 m longe do braço, além do braço em si
-      expect(Math.max(...v.map((p) => p.y)) - g, s.name).toBeGreaterThanOrEqual(7);
+      // coordenadas locais da peça: u ao longo do braço (x local), w pra frente (z local)
+      const loc = verts(s.x, s.z).map((p) => ({
+        u: (p.x - s.x) * Math.cos(s.yaw) - (p.z - s.z) * Math.sin(s.yaw),
+        w: (p.x - s.x) * Math.sin(s.yaw) + (p.z - s.z) * Math.cos(s.yaw),
+        h: p.y - g,
+      }));
+      const at = s.name;
+      // o poste: grosso, de ponta a ponta do chão ao topo (8 m), e é o ponto mais alto
+      expect(Math.max(...loc.map((p) => p.h)), at).toBeGreaterThanOrEqual(7.95);
+      const cap = loc.filter((p) => p.h > 7.9 && p.u < 0.5);
+      expect(Math.max(...cap.map((p) => p.w)) - Math.min(...cap.map((p) => p.w)), `${at}: poste`).toBeGreaterThanOrEqual(0.7);
+      // o braço sai do topo pra UM lado: de ponta a ponta tem ≥ 3,5 m além do poste, e nada vai pro outro lado
+      const top = loc.filter((p) => p.h > 7.2);
+      expect(Math.max(...top.map((p) => p.u)), `${at}: braço`).toBeGreaterThanOrEqual(3.5 + GALLOWS.post / 2);
+      expect(Math.min(...loc.filter((p) => p.h > 1).map((p) => p.u)), `${at}: um lado só`).toBeGreaterThanOrEqual(-0.6);
+      // o bloco pendurado: longe do poste (3 m de céu), cheio (~1 × 1,6 m) e a corda sobe até o braço
+      const cage = loc.filter((p) => p.u > GALLOWS.cageX - 0.7 && p.h > 4.5 && p.h < 6.4);
+      expect(cage.length, `${at}: bloco`).toBeGreaterThan(8);
+      expect(Math.min(...cage.map((p) => p.u)) - GALLOWS.post / 2, `${at}: vão de céu`).toBeGreaterThanOrEqual(1.2);
+      expect(Math.max(...cage.map((p) => p.h)) - Math.min(...cage.map((p) => p.h)), `${at}: altura do bloco`).toBeGreaterThanOrEqual(1.59);
+      const rope = loc.filter((p) => Math.abs(p.u - GALLOWS.cageX) < 0.2 && p.h > 7.2 && p.h < 7.4);
+      expect(rope.length, `${at}: corda visível`).toBeGreaterThan(0);
+      // sem segunda perna nem grade: abaixo do braço e do bloco só o poste (e a base baixa)
+      for (const p of loc.filter((q) => q.h > 0.5 && q.h < 4.4)) expect(Math.hypot(p.u, p.w), `${at}: só um poste embaixo`).toBeLessThanOrEqual(0.95);
     }
   });
 

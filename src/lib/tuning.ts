@@ -45,6 +45,7 @@ export const T = {
   fireSpeed: 24,
   fireDamage: 9,
   fireR: 1.0,
+  fireLead: 0.2, // fração do passo do jogador que a mira do sopro antecipa (era 0,6): andar de lado, mesmo mirando (3,6 m/s), escapa
   fireTtl: 3,
   swoopSpeed: 36,
   swoopDamage: 25,
@@ -65,9 +66,11 @@ export const T = {
   // luta encurta conforme o besteiro se equipa (e a Pedra de Brasa soma +8 de dano no duelo).
   roundHp: 0.1,
   roundDamage: 0.23, // era 0,26 antes de o rasante passar a acertar (`tools/calibra-dragao.ts`)
-  roundHaste: 0.25, // era 0,35: com o rasante que acerta, a pressa cobra mais do mesmo bot
+  roundHaste: 0.33, // era 0,25 (0,35 antes do rasante): com o sopro evitável andando, a pressa cobra a diferença
   maxHaste: 3.8, // pressa = menos tempo entre um ataque e outro (teto folgado: a rodada 9 chega a 3,0)
   maxFireHaste: 1.8, // o sopro acelera só até aqui (a pressa maior vira intervalo menor entre ataques)
+  holdMax: 0.6, // espera máxima (s) depois da pose de aviso, sorteada a cada sopro e rasante: quem esquiva por contagem erra
+  holdRamp: 8, // a espera cresce de 0 (rodada 1) até `holdMax` nesta quantidade de rodadas
   roundTell: 0.03, // o aviso (sopro e rasante) encurta 3% por rodada (era 5%)...
   minTell: 0.75, // ...até 75% do original (do Negro, 0,9 × isso), ainda legível (a rodada 9 fica em 76%)
 } as const;

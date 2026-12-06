@@ -10,7 +10,9 @@
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "orcamento": "node tools/orcamento.mjs"
+    "orcamento": "node tools/orcamento.mjs",
+    "sonda": "node tools/sonda.mjs",
+    "navegador": "node tools/sonda.mjs && node tools/orcamento.mjs"
   },
   "dependencies": {
     "three": "^0.187.0",

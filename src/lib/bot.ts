@@ -1,5 +1,5 @@
 import type { State } from "./game";
-import { shortestTell } from "./dragon";
+import { shortestTell, swoopTellSeconds } from "./dragon";
 import { bodyCenter, eyePos, type Input } from "./player";
 import { T } from "./tuning";
 import { add, dist, rand, scale, sub } from "./vec";
@@ -17,7 +17,7 @@ export function botInput(s: State): Input {
  * A decisão do perfeito. `leadMul` escala o adiantamento da mira (1 = exato) e `side` é o lado do passo; o
  * perfeito usa 1 e o metrônomo de 1,5 s, o mediano erra os dois (`makeBot`).
  */
-function decide(s: State, leadMul: number, side: 1 | -1): Input {
+function decide(s: State, leadMul: number, side: 1 | -1, byCount = false): Input {
   const d = s.dragon;
   const p = s.player;
   const eye = eyePos(p);
@@ -36,7 +36,8 @@ function decide(s: State, leadMul: number, side: 1 | -1): Input {
 
   const pc = bodyCenter(p);
   const fireClose = s.fireballs.some((f) => dist(f.pos, pc) < 5);
-  const swoopClose = (d.mode === "swoop" || d.mode === "slamDive") && dist(d.spine[0], pc) < 16;
+  // reage à partida do rasante (`snap`, o modo `swoop`) e à cabeça perto; `byCount` (ablação) não olha a partida: `makeBot` esquiva por contagem
+  const swoopClose = (d.mode === "slamDive" || (!byCount && d.mode === "swoop")) && dist(d.spine[0], pc) < 16;
   const waveClose = s.waves.some((w) => {
     const gap = Math.hypot(p.pos.x - w.x, p.pos.z - w.z) - w.r;
     return gap > 0 && gap < 3.5;
@@ -107,10 +108,21 @@ export function dodgeMissFor(skill: BotSkill, tellSeconds: number): number {
 /** Quanto dura a esquiva ignorada (s): depois disso o bot tenta de novo se o perigo continua. */
 const MISS_WINDOW = 0.5;
 const AIM_SLICE = 0.4;
+/** Largura do toque de esquiva da ablação por contagem (s). */
+const DT_COUNT = 0.05;
+
+/**
+ * `countAfter`: ablação de teste. O bot esquiva do rasante POR CONTAGEM: um toque de esquiva `countAfter` s depois do fim
+ * do aviso (o instante em que a partida sairia sem espera), ignorando a partida de verdade (`snap`). Sem a opção, o bot
+ * esquiva pela partida e pela cabeça perto, como sempre.
+ */
+export type BotOptions = { countAfter?: number };
 
 /** Um bot com defeito: mesma decisão do perfeito, mas atrasada, às vezes sem esquiva e com a mira trêmula. Sorteio por semente. */
-export function makeBot(skill: BotSkill, seed: number): (s: State) => Input {
-  if (Object.values(skill).every((v) => v === 0)) return botInput;
+export function makeBot(skill: BotSkill, seed: number, opts: BotOptions = {}): (s: State) => Input {
+  const byCount = opts.countAfter !== undefined;
+  if (!byCount && Object.values(skill).every((v) => v === 0)) return botInput;
+  let tellEnd = -1; // s.time em que o aviso do rasante acabou (só na ablação por contagem)
   let rng = seed * 2654435761 + 97;
   const roll = (): number => {
     const [v, next] = rand(rng);
@@ -133,7 +145,15 @@ export function makeBot(skill: BotSkill, seed: number): (s: State) => Input {
       side = side === 1 ? -1 : 1;
       nextSwitch = s.time + 1.5 * (1 + (roll() * 2 - 1) * skill.sideJitter);
     }
-    const perfect = decide(s, 1 + noiseLead, side);
+    const perfect = decide(s, 1 + noiseLead, side, byCount);
+    if (byCount) {
+      // esquiva por contagem: UM toque, `countAfter` s depois do fim do aviso (a partida sem espera), sem olhar a partida de verdade
+      const d = s.dragon;
+      if (d.mode === "swoopTell" && tellEnd < 0) tellEnd = s.time - d.t + swoopTellSeconds(d);
+      if (d.mode !== "swoopTell" && d.mode !== "swoop") tellEnd = -1;
+      const at = tellEnd + (opts.countAfter ?? 0);
+      if (tellEnd >= 0 && s.time >= at && s.time < at + DT_COUNT) perfect.dash = true;
+    }
     history.push({ t: s.time, dash: perfect.dash, jump: perfect.jump });
     // o que o bot "viu" há `reaction` segundos
     let seen = history[0];

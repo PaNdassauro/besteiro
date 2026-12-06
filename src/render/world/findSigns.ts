@@ -351,6 +351,46 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
     acc.solid.bar([tip[0] - 0.8, y, tip[2]], [tip[0] + 0.8, y, tip[2]], 0.13, WOOD, ENDS);
     for (const dx of [-0.6, 0, 0.6]) acc.pale.bar([tip[0] + dx, y, tip[2]], [tip[0] + dx, y - 0.8 - 0.3 * jit(x + dx, z), tip[2]], 0.12, CANVAS_PALE, ENDS);
   },
+  // galho dobrado sobre o caminho do bicho, com a argola de corda pendurada (duas, em cruz: lê de qualquer lado)
+  laco(acc, x, z, top) {
+    const tip = post(acc.solid, x + 1.1, z + 0.2, stake(x, z, x + 1.1, z + 0.2, top - 0.35), -0.9, 0, 0.16, WOOD);
+    const end: V3 = [tip[0] - 0.8, tip[1] - 0.25, tip[2]];
+    acc.solid.bar(tip, end, 0.13, WOOD, ENDS);
+    const cy = end[1] - 0.55;
+    const R = 0.5;
+    const N = 8;
+    for (const [ax, az] of [[1, 0], [0, 1]] as const) {
+      for (let k = 0; k < N; k++) {
+        const a0 = (k / N) * 2 * Math.PI;
+        const a1 = ((k + 1) / N) * 2 * Math.PI;
+        acc.pale.bar(
+          [end[0] + ax * Math.cos(a0) * R, cy + Math.sin(a0) * R, end[2] + az * Math.cos(a0) * R],
+          [end[0] + ax * Math.cos(a1) * R, cy + Math.sin(a1) * R, end[2] + az * Math.cos(a1) * R],
+          0.1,
+          CANVAS_PALE,
+          ENDS,
+        );
+      }
+    }
+    acc.pale.bar(end, [end[0], cy + R, end[2]], 0.08, CANVAS_PALE, ENDS);
+  },
+  // tripé de varas amarradas no alto, com três tiras de pano: o batedor marca assim onde já passou
+  marca(acc, x, z, top) {
+    const [, y] = ground(x, z);
+    const apex: V3 = [x, y + top, z];
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * 2 * Math.PI + jit(x, z);
+      const fx = x + Math.cos(a) * 0.8;
+      const fz = z + Math.sin(a) * 0.8;
+      acc.solid.bar([fx, groundAt(fx, fz) - 0.2, fz], apex, 0.15, WOOD, ENDS);
+    }
+    for (let k = 0; k < 3; k++) {
+      const a = (k / 3) * 2 * Math.PI + 0.9;
+      const bx = apex[0] + Math.cos(a) * 0.12;
+      const bz = apex[2] + Math.sin(a) * 0.12;
+      acc.pale.bar([bx, apex[1] - 0.15, bz], [bx, apex[1] - 0.9 - 0.3 * jit(x + k, z), bz], 0.16, k === 1 ? RIBBON_DARK : CANVAS_PALE, ENDS);
+    }
+  },
 };
 
 type SignBuilder = (c: Ctx) => void;

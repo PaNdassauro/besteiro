@@ -60,6 +60,7 @@ export type Dragon = {
   vel: V3; // da cabeça
   face: V3; // pra onde a cabeça olha
   anchor: V3; // alvo travado do ataque atual
+  hold: number; // espera sorteada (s) depois da pose de aviso, até a segunda deixa (`snap`); 0 fora do sopro e do rasante
   flight: number; // duração estimada do rasante em curso (s)
   dive: number; // inclinação da descida do rasante (m de altura por m de avanço)
   orbit: number;
@@ -104,6 +105,16 @@ export const breathTellSeconds = (d: Dragon): number => 0.9 * tellScale(d);
 
 /** Segundos de aviso antes do rasante (empina e ruge): menor enfurecido e no Negro. */
 export const swoopTellSeconds = (d: Dragon): number => (d.enraged ? 0.6 : 0.8) * d.species.tellMult * tellScale(d);
+
+/** Espera máxima (s) depois do aviso nesta rodada: 0 no primeiro dragão (honesto com quem nunca jogou), cresce até `T.holdMax`. */
+export const holdMaxFor = (level: number): number => T.holdMax * Math.min(1, Math.max(0, level - 1) / T.holdRamp);
+
+/** O dragão está segurando a pose (o aviso já acabou, a segunda deixa ainda não veio)? O render pode ler. */
+export function isHolding(d: Dragon): boolean {
+  if (d.mode === "breathTell") return d.t > breathTellSeconds(d);
+  if (d.mode === "swoopTell") return d.t > swoopTellSeconds(d);
+  return false;
+}
 
 /** O aviso mais curto que o dragão dá agora: é com ele que o jogador conta pra esquivar. */
 export const shortestTell = (d: Dragon): number => Math.min(breathTellSeconds(d), swoopTellSeconds(d));
@@ -156,6 +167,7 @@ export function createDragon(level = 1, hpScale = 1): Dragon {
     vel: v3(0, 0, 10),
     face: v3(0, 0, 1),
     anchor: v3(),
+    hold: 0,
     flight: 0,
     dive: 0,
     orbit: 0,
@@ -221,6 +233,9 @@ function startAttack(s: State): void {
   d.lastAttack = pick;
   d.struck = false;
   d.waved = false;
+  // a espera depois do aviso (só sopro e rasante), da rolagem semeada do estado: sem sorteio na rodada 1 (espera 0)
+  const holdMax = holdMaxFor(d.level);
+  d.hold = pick !== "slam" && holdMax > 0 ? roll(s) * holdMax : 0;
   if (pick === "breath") setMode(d, "breathTell");
   else if (pick === "swoop") {
     d.anchor = add(d.spine[0], v3(0, 4, 0));
@@ -243,8 +258,8 @@ function spitFire(s: State): void {
   const mouth = add(d.spine[0], scale(d.face, 1.8));
   const pc = bodyCenter(p);
   const eta = dist(mouth, pc) / T.fireSpeed;
-  // antecipa só parte do movimento: correr reto ainda apanha, mudar de direção escapa
-  const aim = add(pc, scale(v3(p.vel.x, 0, p.vel.z), eta * 0.6));
+  // antecipa só parte do movimento (`T.fireLead`): quem anda de lado escapa, quem para ou vem reto apanha
+  const aim = add(pc, scale(v3(p.vel.x, 0, p.vel.z), eta * T.fireLead));
   aim.x += (roll(s) - 0.5) * 1.6;
   aim.z += (roll(s) - 0.5) * 1.6;
   const dir = norm(sub(aim, mouth));
@@ -327,8 +342,9 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, hoverPoint(d, p.pos), 12, 25, dt);
       turnFace(d, toPlayer, 8, dt);
       mouthGoal = 1;
-      if (d.t > breathTellSeconds(d)) {
+      if (d.t > breathTellSeconds(d) + d.hold) {
         d.fireCd = 0;
+        s.events.push({ type: "snap" });
         setMode(d, "breath");
       }
       break;
@@ -349,7 +365,8 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, d.anchor, 6, 20, dt);
       turnFace(d, toPlayer, 8, dt);
       mouthGoal = 0.6;
-      if (d.t > swoopTellSeconds(d)) {
+      if (d.t > swoopTellSeconds(d) + d.hold) {
+        s.events.push({ type: "snap" });
         // trava a linha do rasante, antecipando um pouco o jogador
         const lead = swoopEta(Math.hypot(p.pos.x - d.spine[0].x, p.pos.z - d.spine[0].z));
         const aim = v3(p.pos.x + p.vel.x * lead, 1.5, p.pos.z + p.vel.z * lead);

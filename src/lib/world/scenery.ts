@@ -14,12 +14,12 @@ export type SceneryKind = "moinho" | "forca" | "cruzeiro";
  * Por tipo: `top` é a altura (m acima do chão) e `width` o ponto mais largo da silhueta (m). A malha respeita os dois
  * (`scenery.test.ts` mede). `mass` é a largura do CORPO CHEIO, a que entra na conta do alcance: pá de moinho e braço
  * de forca são finos e não seguram 4 colunas (em print, o moinho a 97 m sumia entre pinheiros e a forca a 37 m era um
- * emaranhado: o moinho conta a torre de 4 m, a forca o poste com a gaiola, o cruzeiro os braços de 3 × 0,6 m). `foot` é o tipo de miúdo que mora ao pé: a pedra riscada no cruzeiro e na forca (nomes
+ * emaranhado: o moinho conta a torre de 4 m, o cruzeiro os braços, e a forca, redesenhada em Γ de peças grossas, 2,6 m: a largura real é 4,8 m, mas o print só a provou a 45 m, então o alcance fica em 40), o cruzeiro os braços de 3 × 0,6 m). `foot` é o tipo de miúdo que mora ao pé: a pedra riscada no cruzeiro e na forca (nomes
  * raspados no poste), a toca nos escombros do moinho.
  */
 export const SCENERY_KIND: Readonly<Record<SceneryKind, { top: number; width: number; mass: number; label: string; foot: "pedra" | "toca" }>> = {
   moinho: { top: 12.8, width: 8, mass: 4, label: "moinho quebrado", foot: "toca" }, // torre esguia (base de 4 m) com telhado em cone e quatro pás em X de painel cheio (1,8 × 7,3 m): de frente o X tem ~11,6 m, a ~45° ~8 m
-  forca: { top: 7.1, width: 3, mass: 2, label: "forca de gibão", foot: "pedra" }, // um poste de 7 m, braço de 3 m com escora e a gaiola de ferro pendurada
+  forca: { top: 8, width: 4.8, mass: 2.6, label: "forca de gibão", foot: "pedra" }, // Γ: um poste grosso de 8 m, braço de 4 m pra um lado só, mão-francesa curta e a gaiola maciça (1 × 1,6 m) numa corda
   cruzeiro: { top: 6.5, width: 3, mass: 3, label: "cruzeiro de pedra", foot: "pedra" }, // cruz latina: fuste de 0,7 m, braços de 3 m × 0,6 m a 2/3 da altura, três degraus de 3,5 m
 };
 
@@ -51,8 +51,9 @@ export type Scenery = {
 export const SCENERY: readonly Scenery[] = [
   { kind: "cruzeiro", name: "Cruzeiro da Viúva", x: 46, z: 76, yaw: 0.4, minor: 24 },
   { kind: "cruzeiro", name: "Cruzeiro dos Três Dias", x: -44, z: -116, yaw: 2.1, minor: 73 },
-  { kind: "forca", name: "Forca Sem Corda", x: -236, z: 10, yaw: 1.2, minor: 18 },
-  { kind: "forca", name: "Forca do Juiz Cego", x: 124, z: 82, yaw: -0.7, minor: 13 },
+  // forca: o braço corre no eixo x local; `yaw` põe o braço de perfil pro eixo de onde mais se chega (a estrada, ver `scenery.test.ts`)
+  { kind: "forca", name: "Forca Sem Corda", x: -236, z: 10, yaw: 0.4, minor: 18 },
+  { kind: "forca", name: "Forca do Juiz Cego", x: 124, z: 82, yaw: -1.54, minor: 13 },
   { kind: "moinho", name: "Moinho do Moleiro Surdo", x: -248, z: -80, yaw: 0.3, minor: 86 },
   { kind: "moinho", name: "Moinho da Estiagem", x: -8, z: 184, yaw: 2.6, minor: 37 },
 ];

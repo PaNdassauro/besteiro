@@ -71,7 +71,7 @@ describe("marcos: ler a inscrição (E)", () => {
 
 describe("miúdos: pegar (E)", () => {
   it("de pé junto a cada um, o aviso é o do tipo dele; pegar rende e some o aviso", () => {
-    for (const kind of ["aljava", "erva", "alforje", "pedra", "toca"] as const) {
+    for (const kind of ["aljava", "erva", "alforje", "pedra", "toca", "laco", "marca"] as const) {
       const s = createOverworld();
       const m = minors().find((q) => q.kind === kind);
       if (!m) throw new Error(`sem ${kind}`);

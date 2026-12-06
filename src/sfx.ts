@@ -79,6 +79,11 @@ export class Sfx {
       case "fire":
         this.noise(0.12, 0.08, 500);
         break;
+      case "snap":
+        // a segunda deixa: estalo seco e agudo, que não se confunde com o rugido do aviso
+        this.noise(0.05, 0.4, 2600);
+        this.tone(1500, 500, 0.07, "square", 0.16);
+        break;
       case "roar":
         this.tone(140, 55, 0.8, "sawtooth", 0.3);
         this.noise(0.8, 0.25, 400);

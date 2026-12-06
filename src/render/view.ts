@@ -346,6 +346,7 @@ export class View {
         this.shake = Math.max(this.shake, 1);
         this.burst(e.pos, 30, 0xffb060, 14);
       } else if (e.type === "roar" || e.type === "enrage") this.shake = Math.max(this.shake, 0.35);
+      else if (e.type === "snap") this.shake = Math.max(this.shake, 0.18);
     }
   }
 

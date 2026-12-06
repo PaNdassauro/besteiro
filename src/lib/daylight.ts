@@ -16,11 +16,12 @@ export function sunDir(hours: number): V3 {
 
 /**
  * Altura mínima da LUZ (sombreamento e mapa de sombra). O disco do sol no céu segue o caminho de verdade, mas a
- * luz para de descer aqui (~27°, o sol das 16 h): a sombra de um pinheiro de 12 m fica em ~24 m. Com a luz a 13°
- * (17 h) a sombra passava de 50 m, cobria a encruzilhada inteira de tinta e a estrada sumia; faixa de sombra comprida
- * no chão lia como rio.
+ * luz para de descer aqui (~53°, o sol das 10 h e das 14 h): a sombra de um pinheiro de 12 m fica em ~9 m. Sombra
+ * comprida em 1 bit é faixa de tinta: com a luz a 40° (15 h) a mata inteira virava tinta (a copa de uma árvore
+ * cobre o chão até a seguinte) e, em campo aberto, a faixa no chão lia como rio ou vala. A hora do dia se lê no
+ * disco do sol, no rumo da sombra (que segue girando) e no céu; não no comprimento dela.
  */
-export const LIGHT_MIN_Y = 0.45;
+export const LIGHT_MIN_Y = 0.8;
 /** Direção da luz do sol numa hora: `sunDir`, com a altura presa em `LIGHT_MIN_Y` (o rumo no chão não muda). */
 export function lightDir(hours: number): V3 {
   const s = sunDir(hours);

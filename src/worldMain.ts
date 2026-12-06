@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
+import { bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -595,10 +595,10 @@ function drawPanels(): void {
     const hints = hintedFinds(game).length + hintedMarks(game).length + hintedMinors(game).length;
     const body =
       `${lines}\n\n` +
-      `  lugares descobertos   ${game.discovered.length} de ${places.length}\n` +
-      `  achados fora da estrada   ${game.found.length} de ${finds().length}${hints > 0 ? `   (${hints} ${hints === 1 ? "pista marcada" : "pistas marcadas"} no mapa)` : ""}\n` +
-      `  marcos de beira de vale lidos   ${game.marksRead.length} de ${WAYMARKS.length}\n` +
-      `  miúdos pegos pelo caminho   ${game.minorsTaken.length} de ${minors().length}\n` +
+      `  lugares descobertos   ${tally(game.discovered.length, places.length, "nenhum ainda. a estrada leva ao primeiro")}\n` +
+      `  achados fora da estrada   ${tally(game.found.length, finds().length, "nenhum ainda. fora da estrada tem coisa escondida")}${hints > 0 ? `   (${hints} ${hints === 1 ? "pista marcada" : "pistas marcadas"} no mapa)` : ""}\n` +
+      `  marcos de beira de vale lidos   ${tally(game.marksRead.length, WAYMARKS.length, "nenhum ainda. há inscrições nas beiras do vale")}\n` +
+      `  miúdos pegos pelo caminho   ${tally(game.minorsTaken.length, minors().length, "nenhum ainda. olhe o chão pelo caminho")}\n` +
       `  dragões abatidos   ${game.dragons}`;
     drawPanel("diario", "DIÁRIO", body, [], notes.length ? `N anotações (${notes.length}) · J fechar` : "J fechar");
     return;

@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { CAPTION_BEHIND, CAPTION_WINDOW, TARGET_NAME_RADIUS, MARKER_LABEL, bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, targetName, wrapList, yawTo, type Marker } from "./hud";
+import { CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -444,9 +444,41 @@ describe("legenda da bússola", () => {
       expect(compassCaption(0, W, [goal(-119, "Odila", 90)]).trim()).toBe("< ! Odila · 90 m");
     });
 
-    it("sinal na janela vale mais que a seta do objetivo", () => {
-      const lago: Marker = { yaw: (-5 * Math.PI) / 180, glyph: "o", name: "Lago Espelho", dist: 130 };
-      expect(compassCaption(0, W, [goal(-90, "Odila", 90), lago]).trim()).toBe("o Lago Espelho · 130 m");
+    it("a missão manda na legenda: outro sinal no centro não a troca", () => {
+      const vau: Marker = { yaw: (-5 * Math.PI) / 180, glyph: "o", name: "Vau do Corvo", dist: 20 };
+      // o `o` está a 5° (dentro da janela): a legenda segue dizendo o objetivo, com a seta
+      expect(compassCaption(0, 40, [goal(-90, "Odila", 90), vau]).trim()).toBe("< ! Odila · 90 m");
+      expect(compassCaption(0, 40, [vau, goal(90, "Odila", 90)]).trim()).toBe("! Odila · 90 m >");
+    });
+
+    it("objetivo no centro com outro sinal fora da janela: só a missão", () => {
+      const longe: Marker = { yaw: (-40 * Math.PI) / 180, glyph: "?", dist: 50 };
+      expect(compassCaption(0, W, [goal(2, "Odila", 90), longe]).trim()).toBe("! Odila · 90 m");
+    });
+
+    it("objetivo fora e um sinal bem no centro: as duas partes, se couberem", () => {
+      expect(CAPTION_SIDE_WINDOW).toBeCloseTo((7 * Math.PI) / 180, 12);
+      const novo: Marker = { yaw: (-3 * Math.PI) / 180, glyph: "?", dist: 126 };
+      const s = compassCaption(0, W, [goal(-60, "Túmulo de Ossofundo", 214), novo]);
+      expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 214 m   ·   ? lugar novo · 126 m");
+      expect(s).toHaveLength(W);
+    });
+
+    it("se as duas partes não cabem inteiras, só a missão", () => {
+      const acamp: Marker = { yaw: 0, glyph: "o", name: "Acampamento dos Caçadores", dist: 120 };
+      const s = compassCaption(0, 50, [goal(-60, "Túmulo de Ossofundo", 214), acamp]);
+      expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 214 m");
+      expect(s).toHaveLength(50);
+    });
+
+    it("o outro sinal só entra dentro de ±7° (cerca de 3 colunas)", () => {
+      const fora: Marker = { yaw: (-9 * Math.PI) / 180, glyph: "?", dist: 126 };
+      expect(compassCaption(0, W, [goal(60, "Odila", 9), fora]).trim()).toBe("! Odila · 9 m >");
+    });
+
+    it("sem objetivo ativo: o sinal do centro aparece como antes", () => {
+      const vau: Marker = { yaw: (-5 * Math.PI) / 180, glyph: "o", name: "Vau do Corvo", dist: 20 };
+      expect(compassCaption(0, W, [vau]).trim()).toBe("o Vau do Corvo · 20 m");
     });
 
     it("objetivo na janela: sem seta", () => {
@@ -462,6 +494,32 @@ describe("legenda da bússola", () => {
       expect(s).toHaveLength(W);
       expect(s.length - s.trimStart().length).toBe(Math.floor((W - s.trim().length) / 2));
     });
+  });
+});
+
+describe("contagem de colecionáveis no diário", () => {
+  const convite = "nenhum ainda. olhe o chão pelo caminho";
+
+  it("zero: só o convite, sem número", () => {
+    const t = tally(0, 144, convite);
+    expect(t).toBe(convite);
+    expect(t).not.toMatch(/\d/);
+  });
+
+  it("de 1 em diante com total grande: só quantos achou, sem o total", () => {
+    expect(tally(1, 144, convite)).toBe("1");
+    expect(tally(3, 144, convite)).toBe("3");
+    expect(tally(TALLY_SHOW_TOTAL_AT - 1, 144, convite)).toBe("99");
+  });
+
+  it("depois de 100 achados o total vira meta", () => {
+    expect(tally(100, 144, convite)).toBe("100 de 144");
+    expect(tally(103, 144, convite)).toBe("103 de 144");
+  });
+
+  it("total pequeno nunca é muro: aparece desde o primeiro", () => {
+    expect(tally(2, 21, convite)).toBe("2 de 21");
+    expect(tally(0, 21, convite)).toBe(convite);
   });
 });
 

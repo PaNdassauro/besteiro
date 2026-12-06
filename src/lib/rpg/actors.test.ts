@@ -27,7 +27,8 @@ import {
   wolfDrawScale,
   WOLF_HIT_MAX,
   wolfHitScale,
-  wolfSpheres,
+  wolfCapsule,
+  segAxisCapsule,
   WOLF_NEAR_MISS,
   WOLF_PACK_R,
   WOLF_RUSH_FAR,
@@ -135,7 +136,7 @@ function put(r: Rig, kind: ActorKind, x: number, z: number, yaw = 0): Actor {
   return a;
 }
 
-describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escaladas pela distância ao besteiro)", () => {
+describe("acerto do lobo acompanha o desenho (uma cápsula do ombro à anca, escalada pela distância ao besteiro)", () => {
   /** Lobo de lado (yaw π/2: o corpo corre ao longo de x, focinho pro -x) a `dist` m do besteiro; um virote por ele a `x` m do centro, na altura `y`. */
   const hitsSide = (dist: number, x: number, y: number): boolean => {
     const r = makeRig();
@@ -151,7 +152,7 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
     expect(wolfDrawScale(24)).toBeCloseTo(2, 5);
     expect(k24).toBe(WOLF_HIT_MAX); // a 24 m o desenho é ×2 e a esfera ×1,2: a esfera é 60% do desenho
     expect(k24 / wolfDrawScale(24)).toBeCloseTo(0.6, 5);
-    for (const d of [0, 3, 10, 24, 40]) expect(wolfSpheres(v3(0, 0, 0), 0, d)[0].r).toBeLessThanOrEqual(WOLF_BODY.r * WOLF_HIT_MAX + 1e-9); // o raio nunca passa de 1,2×
+    for (const d of [0, 3, 10, 24, 40]) expect(wolfCapsule(v3(0, 0, 0), 0, d).r).toBeLessThanOrEqual(WOLF_BODY.r * WOLF_HIT_MAX + 1e-9); // o raio nunca passa de 1,2×
     // os centros seguem o desenho (×2 a 24 m); o raio fica em WOLF_HIT_MAX
     const y = WOLF_BODY.y * wolfDrawScale(24);
     const span = WOLF_BODY.span * wolfDrawScale(24);
@@ -174,7 +175,33 @@ describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escala
       // dorso desenhado = centro + raio do desenho; um raio (o da esfera) acima dele passa por cima
       expect(hitsSide(d, 0, y + WOLF_BODY.r * k + WOLF_BODY.r * wolfHitScale(d)), `acima do dorso a ${d} m`).toBe(false);
     }
-    expect(wolfSpheres(v3(0, 0, 0), Math.PI / 2, 24)).toHaveLength(3);
+    const cap = wolfCapsule(v3(0, 0, 0), Math.PI / 2, 24); // uma cápsula só, do ombro à anca
+    expect(Math.hypot(cap.b.x - cap.a.x, cap.b.z - cap.a.z)).toBeCloseTo(2 * WOLF_BODY.span * wolfDrawScale(24), 9);
+  });
+
+  it("a cápsula não tem cintura: a 24 m, varrendo o eixo do ombro à anca, a beira de cima e a de baixo acertam até ±0,6 m do centro e erram além do raio (0,72)", () => {
+    const k = wolfDrawScale(24);
+    const y = WOLF_BODY.y * k;
+    const span = WOLF_BODY.span * k;
+    const r = WOLF_BODY.r * wolfHitScale(24);
+    expect(r).toBeCloseTo(0.72, 9);
+    // as três esferas antigas (ombro, meio e anca) deixavam um vão entre elas, perto da beira: ali é onde se varre
+    for (let x = -span; x <= span + 1e-9; x += 0.05) {
+      for (const dy of [-0.6, -0.3, 0, 0.3, 0.6]) expect(hitsSide(24, x, y + dy), `x ${x.toFixed(2)} dy ${dy}`).toBe(true);
+      expect(hitsSide(24, x, y + r + 0.05), `acima da beira, x ${x.toFixed(2)}`).toBe(false);
+      expect(hitsSide(24, x, y - r - 0.05), `abaixo da beira, x ${x.toFixed(2)}`).toBe(false);
+    }
+  });
+
+  it("segAxisCapsule: acerta de lado, erra por cima, conta começar dentro como t = 0 e acha o primeiro t", () => {
+    const p = v3(-1, 1, 0);
+    const q = v3(1, 1, 0);
+    expect(segAxisCapsule(v3(0, 1, 5), v3(0, 1, -5), p, q, 0.5)).toBeCloseTo(0.45, 5);
+    expect(segAxisCapsule(v3(0, 1.6, 5), v3(0, 1.6, -5), p, q, 0.5)).toBeNull();
+    expect(segAxisCapsule(v3(0, 1, 0.2), v3(0, 1, -5), p, q, 0.5)).toBe(0);
+    expect(segAxisCapsule(v3(1.4, 1, 5), v3(1.4, 1, -5), p, q, 0.5)).not.toBeNull(); // calota da ponta
+    expect(segAxisCapsule(v3(1.6, 1, 5), v3(1.6, 1, -5), p, q, 0.5)).toBeNull();
+    expect(segAxisCapsule(v3(0, 1, 5), v3(0, 1, 3), p, q, 0.5)).toBeNull(); // curto demais
   });
 
   it("a 24 m um virote mirado no centro da cabeça desenhada acerta ", () => {

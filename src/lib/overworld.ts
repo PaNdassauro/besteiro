@@ -15,7 +15,7 @@ import {
   type Combat,
   type CombatEvent,
 } from "./rpg/actors";
-import { minorReward, marcoReward, squeezeHerbs, tocaOutcome } from "./rpg/minorRewards";
+import { MARCOS_RULE, migrateMarcos, minorReward, marcoReward, squeezeHerbs, tocaOutcome } from "./rpg/minorRewards";
 import { concludeChains } from "./rpg/chains";
 import { findReward } from "./rpg/rewards";
 import {
@@ -24,7 +24,7 @@ import {
   chooseTalk,
   createStory,
   damageTakenMult,
-  DRAGON_GOLD,
+  dragonGold,
   duelBoltDamage,
   scalesHeld,
   scalesOwed,
@@ -808,7 +808,7 @@ function stepDuelZone(s: Overworld, input: Input, dt: number): void {
       s.dragons += 1;
       s.story.flags.dragaoMorto = true;
       pushStory(s, notify(s.story, { type: "duelWon", round: s.dragons })); // dragons já subiu: é a rodada do abatido
-      giveGold(s, DRAGON_GOLD); // fixo: a linhagem não vira fazenda de ouro; o que fica é a escama
+      giveGold(s, dragonGold(s.dragons)); // só o primeiro paga ouro; a linhagem não vira fazenda: o que fica é a escama e o XP
       s.story.scales += 1;
       s.events.push({
         type: "prize",
@@ -988,6 +988,8 @@ export function nearThreat(s: Overworld): boolean {
 
 const SaveSchema = z.object({
   v: z.literal(2),
+  // versão da regra do frasco dos marcos (`MARCOS_RULE`); save de antes dela não tem o campo e vale 0 (`migrateMarcos`)
+  marcos: z.number().int().min(0).default(0),
   story: z.string(),
   pos: z.object({ x: z.number().finite(), z: z.number().finite() }),
   yaw: z.number().finite(),
@@ -1053,6 +1055,7 @@ export function saveGame(s: Overworld): string {
   const story = d ? { ...s.story, gold: s.story.gold - d.lost, scalesLost: s.story.scalesLost + d.scaleLost } : s.story;
   return JSON.stringify({
     v: 2,
+    marcos: MARCOS_RULE,
     story: saveStory(story),
     pos,
     yaw: s.player.yaw,
@@ -1100,6 +1103,7 @@ export function loadGame(json: string): Overworld | null {
   s.opened = r.data.opened;
   s.found = r.data.found;
   s.marksRead = r.data.marksRead;
+  pushStory(s, migrateMarcos(story, s.stats, s.marksRead, r.data.marcos)); // o frasco dos marcos de um save sem versão, uma vez
   s.minorsTaken = r.data.minorsTaken;
   s.sack = r.data.sack;
   s.day = r.data.day;

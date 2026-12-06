@@ -20,8 +20,10 @@ function walk(pts: readonly TrailPt[], step: number): TrailPt[] {
   return out;
 }
 
-/** Teto de metros de trilha (soma das polilinhas, com a rede do farol e as vias): ~2.293 m hoje; mais que 2.300 m tem de ser decisão, não deriva. */
-const MAX_METERS = 2300;
+/** Teto de metros de trilha (soma das polilinhas, com a rede do farol e as vias): ~2.486 m hoje; mais que 2.500 m tem de ser decisão, não deriva.
+ * Eram 2.293 m (teto de 2.300) até os 16 miúdos de mata da rodada 12: a regra dá uma trilha de borda a cada miúdo em mata densa
+ * (+193 m), sem mexer nas vias nem no alcance de ninguém. */
+const MAX_METERS = 2500;
 
 describe("trilhas pisadas na mata", () => {
   const list = trails();
