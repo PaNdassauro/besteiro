@@ -296,6 +296,7 @@ uniform float simpleFar; // além disto o contorno só usa traço simples
 uniform float groundFloor; // de dia, tom dos pontos do chão em sombra de perto (ver GROUND_SHADE); 0 desliga
 uniform float groundFill;
 uniform float groundFlat; // 0 chão com meio-tom .. 1 chão em dois tons (dia)
+uniform float groundLift; // ganho de exposição só do chão (sol baixo): ver groundLift em lib/daylight.ts
 uniform float groundNear;
 uniform float groundFar;
 uniform float nearFloor; // de perto, o escuro não cai abaixo disto: parede na sombra mostra grão, não breu
@@ -422,6 +423,9 @@ void main() {
   // acento: o que brilha saturado (fogo, brasa, magia)
   float accent = step(0.6, mx - mn) * step(0.6, mx);
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
+  bool gnd = groundAt(q);
+  // sol baixo: o chão ao sol segue papel (o olho se acostuma); árvore, casa e gente ficam como estão
+  if (gnd) lum *= groundLift;
   // curva em S: luz vira luz, sombra vira sombra, o meio fica pro pontilhado
   float dist = 1.0 / max(invDepth(q), 1e-6);
   bool sky = dist > clip.y * 0.98;
@@ -431,7 +435,6 @@ void main() {
   // preto é preto e branco é branco: o pontilhado só vive no meio, e some com a distância
   float mid = step(black, v) * step(v, 1.0 - black);
   float calm = 1.0 - smoothstep(calmNear, calmFar, dist);
-  bool gnd = groundAt(q);
   // no chão em dois tons o pontilhado ordenado não entra: senão o meio-tom vira tabuleiro de 0 e 1 por amostra, e
   // cada 0 ganha ponto de sombra e hachura (as manchinhas de tinta soltas na campina)
   v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm * (1.0 - groundFlat * float(gnd)), 0.0, 1.0);
@@ -758,6 +761,8 @@ export type Frame = {
   figures?: boolean;
   /** De que lado veio o golpe, em radianos na tela (0 = direita, π/2 = cima); omitido = moldura por igual. */
   hurtDir?: number;
+  /** Ganho de exposição do chão com o sol baixo (`groundLift` em `lib/daylight.ts`); omitido = 1. */
+  groundLift?: number;
 };
 
 type TuneKey =
@@ -779,6 +784,7 @@ type TuneKey =
   | "groundFloor"
   | "groundFill"
   | "groundFlat"
+  | "groundLift"
   | "groundNear"
   | "groundFar"
   | "loDay"
@@ -893,6 +899,7 @@ export class ObraPass {
         groundFloor: { value: 0 },
         groundFill: { value: GROUND_SHADE.fill },
         groundFlat: { value: 0 },
+        groundLift: { value: 1 },
         groundNear: { value: GROUND_SHADE.near },
         groundFar: { value: GROUND_SHADE.far },
         halo: { value: 0 },
@@ -1089,6 +1096,7 @@ export class ObraPass {
     pu.puppet.value = this.puppetDay * dayK;
     pu.groundFloor.value = this.groundFloorDay * dayK;
     pu.groundFlat.value = this.groundFlatDay * dayK;
+    pu.groundLift.value = frame.groundLift ?? 1;
     (pu.camRot.value as THREE.Matrix3).setFromMatrix4(this.rot4.extractRotation(camera.matrixWorld));
     (pu.camPos.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
     const tanY = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;

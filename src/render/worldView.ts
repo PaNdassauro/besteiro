@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { dayK } from "../lib/daylight";
+import { dayK, groundLift } from "../lib/daylight";
 import type { GameEvent } from "../lib/game";
 import { yawTo } from "../lib/hud";
 import { isNight, summit, type Overworld } from "../lib/overworld";
@@ -721,6 +721,7 @@ export class WorldView {
       focus: Math.min(1, p.focus),
       time: this.clock,
       day: under ? 0 : dayK(s.hours),
+      groundLift: under ? 1 : groundLift(s.hours),
       fade,
       shadow: this.shadowGate.due(si, this.clock),
     });

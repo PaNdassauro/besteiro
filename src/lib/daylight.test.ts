@@ -1,0 +1,56 @@
+import { describe, expect, it } from "vitest";
+import { AMBIENT_LIGHT, dayK, flatLight, GROUND_LIFT, groundLift, sunDir } from "./daylight";
+
+describe("luz do dia", () => {
+  it("o sol nasce às 6, está alto ao meio-dia e se põe às 18", () => {
+    expect(sunDir(6).y).toBeCloseTo(0, 5);
+    expect(sunDir(12).y).toBeGreaterThan(0.85);
+    expect(sunDir(18).y).toBeCloseTo(0, 5);
+    expect(dayK(12)).toBe(1);
+    expect(dayK(0)).toBe(0);
+  });
+
+  it("a luz no chão plano cai com o sol: 11 h > 15 h > 16h30 > 17h30 > noite", () => {
+    const at = [11, 15, 16.5, 17.5, 23].map(flatLight);
+    for (let i = 1; i < at.length; i++) expect(at[i]).toBeLessThan(at[i - 1]);
+    expect(flatLight(23)).toBeCloseTo(AMBIENT_LIGHT.night, 5);
+  });
+});
+
+describe("compensação do chão com o sol baixo (groundLift)", () => {
+  it("com o sol alto não mexe em nada (das 9 às 15 h)", () => {
+    for (let h = 9; h <= 15; h += 0.5) expect(groundLift(h), `${h} h`).toBe(1);
+  });
+
+  it("à tarde sobe sem pular e nunca passa do teto; de manhã é o espelho", () => {
+    let last = 1;
+    for (let h = 15; h <= 17; h += 0.25) {
+      const k = groundLift(h);
+      expect(k, `${h} h`).toBeGreaterThanOrEqual(last);
+      expect(k).toBeLessThanOrEqual(GROUND_LIFT.cap);
+      expect(k - last).toBeLessThan(0.2);
+      last = k;
+    }
+    expect(groundLift(16.5)).toBeGreaterThan(1.25);
+    expect(groundLift(7.5)).toBeCloseTo(groundLift(16.5), 5);
+  });
+
+  it("leva a luz das 16h30 de volta à das 15 h: o chão ao sol segue papel", () => {
+    expect(flatLight(16.5) * groundLift(16.5)).toBeCloseTo(flatLight(GROUND_LIFT.ref), 5);
+  });
+
+  it("a sombra segue tinta: ambiente × teto fica abaixo da luz das 16h30, que sem compensação já era tinta", () => {
+    expect((AMBIENT_LIGHT.night + AMBIENT_LIGHT.day) * GROUND_LIFT.cap).toBeLessThan(flatLight(16.5));
+  });
+
+  it("de noite não há compensação, e ela some junto com o dia (sem degrau no pôr do sol)", () => {
+    for (const h of [0, 3, 19, 22]) expect(groundLift(h)).toBe(1);
+    let last = groundLift(17.4);
+    for (let h = 17.5; h <= 19; h += 0.1) {
+      const k = groundLift(h);
+      expect(Math.abs(k - last), `${h.toFixed(1)} h`).toBeLessThan(0.25);
+      last = k;
+    }
+    expect(last).toBe(1);
+  });
+});

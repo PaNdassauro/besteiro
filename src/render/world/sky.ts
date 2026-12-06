@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { dayK, sunDir } from "../../lib/daylight";
+import { AMBIENT_LIGHT, dayK, SUN_LIGHT, sunDir } from "../../lib/daylight";
 import { lightHours } from "../shadowGate";
 import { NO_OUTLINE_LAYER } from "../obra";
 
@@ -206,7 +206,7 @@ export class Sky {
     this.moon.visible = this.moon.position.y > -20;
 
     // luzes: o sol acompanha o jogador pra sombra cobrir o que está perto
-    this.sun.intensity = 2.4 * day;
+    this.sun.intensity = SUN_LIGHT * day;
     this.sun.color.copy(this.sunDay).lerp(this.sunDusk, dusk * 0.7);
     // a luz anda em degraus de ~1° (o disco no céu segue contínuo): senão o mapa de sombra se refaz sem parar
     const ls = sunDir(lightHours(hours));
@@ -221,6 +221,6 @@ export class Sky {
     this.moonLight.position.set(focus.x - s.x * 200, focus.y + 150, focus.z - s.z * 200);
     this.moonLight.target.position.copy(focus);
     // sombra não é breu: fica em tinta com pontos (o breu de verdade é a noite fechada e o que é escuro)
-    this.ambient.intensity = 0.45 + 0.6 * day;
+    this.ambient.intensity = AMBIENT_LIGHT.night + AMBIENT_LIGHT.day * day;
   }
 }

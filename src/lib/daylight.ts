@@ -21,6 +21,32 @@ export function dayK(hours: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Luz do sol a pino e luz ambiente (noite + o que o dia soma): os números que `render/world/sky.ts` usa. */
+export const SUN_LIGHT = 2.4;
+export const AMBIENT_LIGHT = { night: 0.45, day: 0.6 } as const;
+
+/** Luz que o chão plano recebe a uma hora (ambiente + sol × altura do sol), nas unidades das luzes da cena. */
+export function flatLight(hours: number): number {
+  const day = dayK(hours);
+  return AMBIENT_LIGHT.night + AMBIENT_LIGHT.day * day + SUN_LIGHT * day * Math.max(0, sunDir(hours).y);
+}
+
+/**
+ * Compensação de exposição do CHÃO com o sol baixo. A curva de tom do dia é dura: quando a luz no chão plano caía
+ * abaixo do corte (das ~15h45 em diante, e antes das ~8h15) o vale inteiro virava tinta com o céu ainda claro, e o
+ * "dia" durava 7 h e meia das 12. O olho se acostuma: o chão ao sol segue papel até perto do pôr do sol. `ref` é a
+ * hora de referência (a luz das 15 h, que ainda é papel com folga); `cap` limita o ganho pra sombra seguir tinta
+ * (chão na sombra só tem o ambiente, e ambiente × cap fica abaixo da luz das 16h30, que já era tinta).
+ */
+export const GROUND_LIFT = { ref: 15, cap: 1.7 } as const;
+export function groundLift(hours: number): number {
+  const day = dayK(hours);
+  if (day <= 0) return 1;
+  const k = Math.min(GROUND_LIFT.cap, Math.max(1, flatLight(GROUND_LIFT.ref) / flatLight(hours)));
+  // some junto com o dia: de noite a curva é outra e não há o que compensar
+  return 1 + (k - 1) * day;
+}
+
 /** "07:30" */
 export function clockText(hours: number): string {
   const h = Math.floor(((hours % 24) + 24) % 24);

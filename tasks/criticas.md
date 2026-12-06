@@ -664,9 +664,10 @@ Galeria de 41 prints do commit `b983335` (cópia congelada), os mesmos cinco cr�
 | Dário | Aviso decorativo | **ablação feita**: esquiva perfeita vence 11/16 na rodada 9, com 60% de erro vence 4/16. **Lacuna que fica**: com 64 sementes fixas, mediano e lento quase empatam (136 × 132 de 192); o teste está como `it.fails`, pra ficar vermelho no dia em que o aviso pesar. O bot esquiva por proximidade, não pelo aviso. |
 | Marina, Lúcia | Print 05 sem inimigo | **feito**: mudar as matilhas de lugar deslocou o sorteio e os bandidos; nova vista do forte com três inimigos na frente do portão. |
 | Conteúdo | Virotes | os 6 miúdos novos não são aljava e 4 aljavas viraram pedra e toca: a conta volta a 21 aljavas, 42 virotes (≤ 1,1 × uma aljava cheia). Os 6 marcos novos dão nota e XP; o frasco continua nos 12 primeiros. |
+| (meu) | Às 16h30 o chão do vale já era tinta | **feito**: a luz no chão plano caía abaixo do corte da curva dura das ~15h45 em diante (e antes das ~8h15): o "dia claro" durava 7 h e meia das 12. Agora o CHÃO (só ele: classe de relevo) ganha uma compensação de exposição com o sol baixo (`groundLift` em `lib/daylight.ts`, teto 1,7 pra sombra seguir tinta). Em campo aberto o chão segue papel com sombras longas até perto do pôr do sol; clareira cercada de árvore e encosta de costas pro sol seguem em sombra, como devem. |
 | Lúcia | Cume malhado (15), esquerda do 31; aro pra figura sobre tinta além de 20 m | **não feito**. |
 | (custo) | Separar árvore com e sem sombra | grupos de árvore no mundo: ~727 → 1.071 (cor e geometria), e o passe de sombra perde 532 deles e 73% das árvores. Sem medida em GPU: é contagem, não quadros por segundo. |
 | Kenji | Céu atrás da besta; MRT; medida em GPU | **não feito / adiado** (sem GPU nesta máquina). |
 | Marina | Bússola amontoada; faixa do céu no crepúsculo | **não feito**. |
 
-Depois da leva: 1056 testes em 31 arquivos (um deles `it.fails`, a lacuna do aviso), `tsc` e build limpos.
+Depois da leva: 1063 testes em 32 arquivos (um deles `it.fails`, a lacuna do aviso), `tsc` e build limpos.
