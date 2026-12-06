@@ -68,13 +68,14 @@ describe("matas(): as coisas de mata que só se veem", () => {
       // o casco corre no x local, (cos yaw, -sen yaw): perpendicular ao olhar
       expect(Math.abs(Math.cos(m.yaw) * ux - Math.sin(m.yaw) * uz), `${at}: de lado`).toBeLessThan(1e-6);
       expect(m.yaw).toBeCloseTo(broadsideYaw(m.look ?? 0), 9);
-      for (const p of w.props) {
-        if (!tall.has(p.kind)) continue;
+      // varre os ~54 mil adereços sem um `expect` por par (eram milhões de chamadas): só o que viola vai pra afirmação, e ela segue a mesma
+      const blocking = w.props.filter((p) => {
+        if (!tall.has(p.kind)) return false;
         const t = (p.x - m.x) * ux + (p.z - m.z) * uz;
-        if (t < 3 || t > 25) continue;
-        const off = Math.abs(-(p.x - m.x) * uz + (p.z - m.z) * ux);
-        expect(off, `${at} e ${p.kind} ${p.x.toFixed(1)},${p.z.toFixed(1)}`).toBeGreaterThanOrEqual(2.5);
-      }
+        if (t < 3 || t > 25) return false;
+        return Math.abs(-(p.x - m.x) * uz + (p.z - m.z) * ux) < 2.5;
+      });
+      expect(blocking.map((p) => `${p.kind} ${p.x.toFixed(1)},${p.z.toFixed(1)}`), `${at}: nada alto no eixo do olhar, de 3 a 25 m atrás`).toEqual([]);
       for (let d = 4; d <= 25; d += 3) expect(waterLevel(m.x + ux * d, m.z + uz * d), `${at}: sem água a ${d} m atrás`).toBeNull();
       // quem chega olhando pra ela, 8 m antes, pisa em chão alcançável e sem árvore na frente
       const vx = m.x - ux * 8;
@@ -89,10 +90,8 @@ describe("matas(): as coisas de mata que só se veem", () => {
     for (const m of list) {
       const at = `${m.kind}#${m.id}`;
       expect(mataShapes(m).length, at).toBeGreaterThan(0);
-      for (const p of w.props) {
-        if (!tall.has(p.kind)) continue;
-        expect(Math.hypot(p.x - m.x, p.z - m.z), `${at} e ${p.kind} ${p.x.toFixed(1)},${p.z.toFixed(1)}`).toBeGreaterThanOrEqual(2.6);
-      }
+      const tooClose = w.props.filter((p) => tall.has(p.kind) && Math.hypot(p.x - m.x, p.z - m.z) < 2.6);
+      expect(tooClose.map((p) => `${p.kind} ${p.x.toFixed(1)},${p.z.toFixed(1)}`), `${at}: nada alto a menos de 2,6 m`).toEqual([]);
     }
     // a roda tem os oito pés, cada um um círculo pequeno
     expect(mataShapes(list.find((m) => m.kind === "roda")!)).toHaveLength(RODA_N);

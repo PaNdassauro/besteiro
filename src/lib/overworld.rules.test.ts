@@ -26,7 +26,7 @@ import {
 import { NO_INPUT, type Input } from "./player";
 import { DRAGON_GOLD, dragonGold, dragonXp, MANOPLA_MULT, SCALE_ARMOR_MULT, scalesHeld, scalesOwed, SCALE_ARMOR_TIERS, SCALE_DEBT_MAX, startTalk, npcs, trophies } from "./rpg/story";
 import { MARCOS_FLAG, MARCOS_FLASKS, MARCOS_RULE } from "./rpg/minorRewards";
-import { baseStats, HEAVY_BONUS, UPGRADES } from "./upgrades";
+import { baseStats, HEAVY_BONUS, PERK, UPGRADES } from "./upgrades";
 import { barrowDoor, crypt, CRYPT_Y } from "./world/crypt";
 import { groundAt } from "./world/field";
 import { finds, type FindKind } from "./world/finds";
@@ -626,19 +626,24 @@ describe("cume: o duelo não começa sozinho", () => {
 
 
 describe("subir de nível não cura tudo", () => {
-  it("a vantagem só cura o que soma de vida máxima: o couro reforçado cura os 30 que acrescenta, as outras não curam nada", () => {
+  // (rodada 17: toda vantagem soma `PERK.levelHp` de vida máxima e o couro soma `PERK.hideHp` por cima; a regra é a
+  // mesma de antes, com os números novos: a cura é exatamente o que a vida máxima cresceu, nunca a vida cheia)
+  it("a vantagem só cura o que soma de vida máxima: a vida de nível em todas, e no couro reforçado também o que ele acrescenta", () => {
     const s = createOverworld();
     s.player.hp = 40;
     s.story.pendingPerks = 1;
     s.perkOffers = ["heavy"];
+    const max0 = s.player.maxHp;
     expect(choosePerk(s, 0)).toBe(true);
-    expect(s.player.hp).toBe(40);
+    expect(s.player.maxHp).toBe(max0 + PERK.levelHp);
+    expect(s.player.hp).toBe(40 + PERK.levelHp);
     s.story.pendingPerks = 1;
     s.perkOffers = ["hide"];
     const maxBefore = s.player.maxHp;
     expect(choosePerk(s, 0)).toBe(true);
-    expect(s.player.maxHp).toBe(maxBefore + 30);
-    expect(s.player.hp).toBe(70);
+    expect(s.player.maxHp).toBe(maxBefore + PERK.hideHp + PERK.levelHp);
+    expect(s.player.hp).toBe(40 + 2 * PERK.levelHp + PERK.hideHp);
+    expect(s.player.hp).toBeLessThan(s.player.maxHp); // longe da vida cheia
     // vida cheia + couro reforçado: fica cheia (a cura nunca passa do novo máximo)
     s.player.hp = s.player.maxHp;
     s.story.pendingPerks = 1;

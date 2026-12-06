@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeCells, type MergeCell } from "../lib/farMerge";
 import { BAYER4, SUB_X, SUB_Y } from "../lib/glyphShape";
-import { COUNTER, ACCENT_TINT, accentCell, accentPeak, ACCENT_SOLID, accentCompact, BAR_GLYPH, FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PREP_A, type Frame } from "./obra";
+import { COUNTER, ACCENT_TINT, accentCell, accentPeak, ACCENT_SOLID, accentCompact, BAR_GLYPH, FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PAPER_SNAP, PREP_A, type Frame } from "./obra";
 
 export type ProbeMiss = { rows: string[]; x: number; y: number; glsl: boolean; ts: boolean };
 /** `blocks`: em quantas células o shader respondeu "bloco" (se der 0 ou todas, a sonda não provou nada). */
@@ -503,6 +503,41 @@ export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAre
   const flips = tones.filter((v, i) => i > 0 && v !== tones[i - 1]).length;
   const cut = tones.findIndex((v) => v > 127);
   const twoTone = tones.every((v) => v === 0 || v === 255);
+  // face clara com luz (ver PAPER_SNAP): parede lisa a 8 m, SEM a classe de chão, numa escada de 256 cinzas. Nenhum
+  // cinza pode dar um campo INTEIRO entre o corte e o papel sem ser papel (era o xadrez de Bayer que virava um "." por
+  // célula; amostra clara solta num campo de meio-tom é pontilhado legítimo e não conta). Controle: com a regra
+  // desligada a mesma escada passa por ali (a sonda mede a regra, e não uma parede que nunca tem esse tom)
+  const lightSamples = (): number => {
+    let n = 0;
+    const lo = Math.ceil(255 * (1 - PAPER_SNAP)) + 1;
+    for (let g = 0; g < 256; g += 1) {
+      const mat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(g / 255, g / 255, g / 255, THREE.LinearSRGBColorSpace) });
+      const geo = new THREE.PlaneGeometry(60, 30);
+      const wall = new THREE.Mesh(geo, mat);
+      wall.position.set(0, 1.7, -8);
+      const scene = new THREE.Scene();
+      scene.add(wall);
+      const camera = new THREE.PerspectiveCamera(72, 320 / 240, 0.1, 1400);
+      camera.position.set(0, 1.7, 0);
+      camera.lookAt(0, 1.7, -8);
+      camera.updateMatrixWorld(true);
+      const { data, width, height } = obra.probePrep(renderer, scene, camera, DAY);
+      geo.dispose();
+      mat.dispose();
+      // janela de 8 × 8 amostras no meio da tela (cobre o xadrez de 4 × 4 inteiro)
+      let min = 255;
+      for (let y = 0; y < 8; y++) {
+        for (let x = 0; x < 8; x++) min = Math.min(min, data[((Math.floor(height / 2) + y) * width + Math.floor(width / 2) + x) * 4]);
+      }
+      if (min >= lo && min < 255) n++;
+    }
+    return n;
+  };
+  const snapOn = lightSamples();
+  obra.tune({ paperSnap: 0 });
+  const snapOff = lightSamples();
+  obra.tune({ paperSnap: PAPER_SNAP });
+  checks.push({ name: "PREP · face clara com luz é papel liso: nenhuma amostra entre o corte e o papel", ok: snapOn === 0 && snapOff >= 2, detail: `${snapOn} cinzas com o campo inteiro quase papel com a regra, ${snapOff} sem ela (controle), em 256 cinzas` });
   checks.push({ name: "PREP · chão de dia em dois tons com um corte só", ok: twoTone && flips === 1 && cut > 0, detail: `corte no cinza ${cut} de 255 (${cut - 1} é tinta, ${cut} é papel); ${flips} troca(s); ${twoTone ? "sem" : "COM"} meio-tom` });
   return checks;
 }
@@ -511,16 +546,22 @@ export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAre
  * Cena mínima da figura ao longe: chão de papel, um paredão de tinta a `dist + gap` m e uma figura escura (caixa de
  * `w` × `h` m, com a marca de figura no passe de geometria) a `dist` m, de frente pra câmera.
  */
-function figureScene(dist: number, gap: number, w: number, h: number, wallPaper = false): { scene: THREE.Scene; camera: THREE.PerspectiveCamera; dispose: () => void } {
+function figureScene(dist: number, gap: number, w: number, h: number, wallTone: "ink" | "paper" | "half" = "ink"): { scene: THREE.Scene; camera: THREE.PerspectiveCamera; body: THREE.Mesh; dispose: () => void } {
   const scene = new THREE.Scene();
   const paper = markGroundColor(new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace) }));
   const ink = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.02, 0.02, 0.02, THREE.LinearSRGBColorSpace) });
   const groundGeo = new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2);
   const ground = new THREE.Mesh(groundGeo, paper);
   ground.userData.geoMaterial = GROUND_GEO_MATERIAL;
-  const wallGeo = new THREE.PlaneGeometry(60, 14);
-  const wall = new THREE.Mesh(wallGeo, wallPaper ? paper : ink);
-  wall.position.set(0, 7, -(dist + gap));
+  // "half": a divisa (orla e campo): metade esquerda do paredão em tinta, metade direita em papel
+  const half = wallTone === "half";
+  const wallGeo = new THREE.PlaneGeometry(half ? 30 : 60, 14);
+  const wall = new THREE.Group();
+  for (const side of half ? [-1, 1] : [0]) {
+    const m = new THREE.Mesh(wallGeo, wallTone === "paper" || side === 1 ? paper : ink);
+    m.position.set(side * 15, 7, -(dist + gap));
+    wall.add(m);
+  }
   const bodyGeo = new THREE.BoxGeometry(w, h, 0.6);
   const body = new THREE.Mesh(bodyGeo, ink);
   body.position.set(0, h / 2 + 0.3, -dist);
@@ -530,7 +571,7 @@ function figureScene(dist: number, gap: number, w: number, h: number, wallPaper 
   camera.position.set(0, 1.7, 0);
   camera.lookAt(0, 1.2, -dist);
   camera.updateMatrixWorld(true);
-  return { scene, camera, dispose: () => (groundGeo.dispose(), wallGeo.dispose(), bodyGeo.dispose(), paper.dispose(), ink.dispose()) };
+  return { scene, camera, body, dispose: () => (groundGeo.dispose(), wallGeo.dispose(), bodyGeo.dispose(), paper.dispose(), ink.dispose()) };
 }
 
 /**
@@ -544,7 +585,7 @@ export function probeFigure(renderer: THREE.WebGLRenderer, obra: ObraPass): FarA
   try {
     // [distância, aro ligado, paredão em papel]
     for (const [dist, figures, wallPaper] of [[12, true, false], [12, false, false], [30, true, false], [30, false, false], [30, false, true]] as const) {
-      const t = figureScene(dist, 4, 1.5, 1.5, wallPaper);
+      const t = figureScene(dist, 4, 1.5, 1.5, wallPaper ? "paper" : "ink");
       const { data, cols, rows } = obra.probeCells(renderer, t.scene, t.camera, { ...DAY, figures });
       t.dispose();
       // a caixa cai no meio da tela: conta o papel numa janela em volta, da linha dos pés pra cima (abaixo é chão)
@@ -578,26 +619,41 @@ export function probeFigure(renderer: THREE.WebGLRenderer, obra: ObraPass): FarA
             : `sem o aro, a figura a ${dist} m some no paredão`;
       checks.push({ name, ok, detail: `${paperCells} células de papel e ${inkCells} de tinta na janela${ok ? "" : `\n${lines.join("\n")}`}` });
     }
-    // figura GRANDE (20 × 9 células) contra o paredão de tinta, sem o aro: a contratroca não pode pegar só a beira.
-    // Com a decisão por amostra e 3 rumos bastando, a beira virava papel e o miolo ficava tinta: um anel
-    {
-      const t = figureScene(30, 4, 8, 6);
-      const { data, cols, rows } = obra.probeCells(renderer, t.scene, t.camera, { ...DAY, figures: false });
-      t.dispose();
-      const cx = Math.floor(cols / 2);
-      const cy = Math.floor(rows / 2);
-      let paperCells = 0;
-      const lines: string[] = [];
-      for (let y = cy + 7; y >= cy; y--) {
-        let line = "";
-        for (let x = cx - 12; x <= cx + 12; x++) {
-          const isPaper = data[(y * cols + x) * 4 + 3] > 127;
-          if (isPaper) paperCells++;
-          line += isPaper ? "." : "#";
+    // contratroca por FIGURA INTEIRA (ver COUNTER): caixas de 2 × 5, 5 × 5 e 20 × 9 células a 30 m, sem o aro.
+    // Contra tinta saem 100% em papel; contra papel, 100% em tinta; na divisa (meio paredão em tinta, meio em papel) a
+    // figura inteira fica numa polaridade só. Por amostra (rodada 16) a de 20 × 9 nunca trocava e sumia na tinta
+    const pxPerM = 360 / Math.tan((36 * Math.PI) / 180) / 30;
+    for (const [cw, ch] of [[2, 5], [5, 5], [20, 9]] as const) {
+      for (const wallTone of ["ink", "paper", "half"] as const) {
+        // meia célula a mais de cada lado: a conta é só das células INTEIRAS dentro da caixa
+        const t = figureScene(30, 4, ((cw + 1) * 1280) / 194 / pxPerM, ((ch + 1) * 11) / pxPerM, wallTone);
+        const { data, cols, rows } = obra.probeCells(renderer, t.scene, t.camera, { ...DAY, figures: false });
+        const box = new THREE.Box3().setFromObject(t.body);
+        const a = new THREE.Vector3(box.min.x, box.min.y, box.max.z).project(t.camera);
+        const b = new THREE.Vector3(box.max.x, box.max.y, box.max.z).project(t.camera);
+        t.dispose();
+        const x0 = Math.ceil((a.x * 0.5 + 0.5) * cols);
+        const x1 = Math.floor((b.x * 0.5 + 0.5) * cols) - 1;
+        const y0 = Math.ceil((a.y * 0.5 + 0.5) * rows);
+        const y1 = Math.floor((b.y * 0.5 + 0.5) * rows) - 1;
+        let paperCells = 0;
+        let inkCells = 0;
+        const lines: string[] = [];
+        for (let y = y1 + 2; y >= y0 - 2; y--) {
+          let line = "";
+          for (let x = x0 - 2; x <= x1 + 2; x++) {
+            const isPaper = data[(y * cols + x) * 4 + 3] > 127;
+            if (x >= x0 && x <= x1 && y >= y0 && y <= y1) isPaper ? paperCells++ : inkCells++;
+            line += isPaper ? "." : "#";
+          }
+          lines.push(line);
         }
-        lines.push(line);
+        const whole = paperCells + inkCells >= cw * ch;
+        const ok = whole && (wallTone === "ink" ? inkCells === 0 : wallTone === "paper" ? paperCells === 0 : inkCells === 0 || paperCells === 0);
+        const want = wallTone === "ink" ? "sai inteira em papel" : wallTone === "paper" ? "segue inteira em tinta" : "fica inteira numa polaridade só";
+        const where = wallTone === "ink" ? "contra tinta" : wallTone === "paper" ? "contra papel" : "sobre a divisa tinta/papel";
+        checks.push({ name: `contratroca: figura de ${cw} × ${ch} células a 30 m ${where}, sem aro, ${want}`, ok, detail: `${paperCells} células de papel e ${inkCells} de tinta dentro da caixa (${x1 - x0 + 1} × ${y1 - y0 + 1})${ok ? "" : `\n${lines.join("\n")}`}` });
       }
-      checks.push({ name: "figura de 20 × 9 células a 30 m contra tinta, sem aro: nenhuma célula em papel (sem anel de contratroca)", ok: paperCells === 0, detail: `${paperCells} células de papel na janela${paperCells === 0 ? "" : `\n${lines.join("\n")}`}` });
     }
     // figura a 60 m com a encosta em sombra a 220 m por trás: o ar ao longe desenha essa encosta em PAPEL, então o
     // fundo da figura é papel e ela segue tinta. (Com o tom cru da cena, a contratroca a via "contra tinta" e a
@@ -669,35 +725,54 @@ export function probeSunShade(renderer: THREE.WebGLRenderer, obra: ObraPass): Fa
   const slope = new THREE.Mesh(geo, mat);
   slope.userData.geoMaterial = GROUND_GEO_MATERIAL;
   scene.add(slope);
-  const camera = new THREE.PerspectiveCamera(60, 4 / 3, 0.1, 1400);
-  camera.position.set(150, 20, 0);
-  camera.lookAt(-40, 60, 0);
-  camera.updateMatrixWorld(true);
-  const measure = (sun: Frame["sun"]): { lines: number; rows: number; tone: number } => {
+  // a encosta é vista DE BAIXO (o olho 45 m acima do pé dela, o alvo 120 m acima do olho): é onde a curva veste o
+  // relevo. Vista de cima ela não leva curva (ver FAR_AIR.down): a segunda câmera, 300 m acima, é esse controle
+  const eye = (y: number): THREE.PerspectiveCamera => {
+    const c = new THREE.PerspectiveCamera(60, 4 / 3, 0.1, 1400);
+    c.position.set(150, y, 0);
+    c.lookAt(-40, 60, 0);
+    c.updateMatrixWorld(true);
+    return c;
+  };
+  let camera = eye(-60);
+  // a CRISTA da encosta contra o céu ganha um traço (ver FAR_AIR.crest): é a fila com traço mais alta do quadro, de
+  // ponta a ponta. Ela é contada à parte: o que esta sonda mede são as curvas de nível, abaixo dela
+  const measure = (sun: Frame["sun"]): { lines: number; rows: number; tone: number; where: string; crest: number } => {
     const { data, width, height } = obra.probePrep(renderer, scene, camera, { ...DAY, sun });
     let lines = 0;
     let rows = 0;
     let tone = 0;
-    for (let y = 0; y < height; y++) {
+    const where: string[] = [];
+    let crest = 0;
+    for (let y = height - 1; y >= 0; y--) {
       let inRow = 0;
       for (let x = 0; x < width; x++) {
         if (data[(y * width + x) * 4 + 2] > 127) inRow++;
         tone += data[(y * width + x) * 4];
       }
+      if (inRow > width * 0.9 && lines === 0 && crest === 0) {
+        crest = inRow;
+        continue;
+      }
       lines += inRow;
       if (inRow > width * 0.3) rows++;
+      if (inRow > 0 && where.length < 8) where.push(`linha ${y} de ${height}: ${inRow}`);
     }
-    return { lines, rows, tone: tone / (width * height * 255) };
+    return { lines, rows, tone: tone / (width * height * 255), where: where.join("; "), crest };
   };
   const behind = measure({ x: -0.94, y: 0.34, z: 0 });
   const front = measure({ x: 0.94, y: 0.34, z: 0 });
   const high = measure({ x: -0.6, y: 0.8, z: 0 });
   const off = measure(undefined);
+  camera = eye(360);
+  const above = measure({ x: -0.94, y: 0.34, z: 0 });
   geo.dispose();
   mat.dispose();
   return [
     { name: "PREP · encosta de costas pro sol baixo: curvas de nível em tinta, tom em papel", ok: behind.rows >= 4 && Math.abs(behind.tone - front.tone) < 0.002, detail: `${behind.rows} linhas com traço em mais de 30% da largura (${behind.lines} amostras); tom do quadro ${behind.tone.toFixed(3)}, igual ao do quadro sem curva (${front.tone.toFixed(3)})` },
-    { name: "PREP · encosta de frente pro sol baixo: sem traço", ok: front.lines === 0, detail: `${front.lines} amostras com traço` },
+    { name: "PREP · a mesma encosta de costas pro sol, vista de cima: sem curva de nível (seria uma pauta)", ok: above.rows === 0, detail: `${above.rows} linhas com traço em mais de 30% da largura (${above.lines} amostras)` },
+    { name: "PREP · a crista da encosta ao longe contra o céu é um traço só, com sol ou sem", ok: [behind, front, high, off].every((m) => m.crest > 0), detail: `amostras com traço na fila da crista: ${[behind, front, high, off].map((m) => m.crest).join(" · ")}` },
+    { name: "PREP · encosta de frente pro sol baixo: sem traço", ok: front.lines === 0, detail: `${front.lines} amostras com traço${front.lines ? ` (${front.where})` : ""}` },
     { name: "PREP · sol alto: sem traço", ok: high.lines === 0, detail: `${high.lines} amostras com traço` },
     { name: "PREP · sem rumo do sol no quadro: sem traço", ok: off.lines === 0, detail: `${off.lines} amostras com traço` },
   ];

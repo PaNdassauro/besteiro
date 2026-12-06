@@ -20,6 +20,8 @@ const SIGNS = signs();
 const PAYING = payingSigns();
 const noCume = (l: readonly Sign[]): Sign[] => l.filter((s) => s.type !== "cume");
 const FULL = visibleReport(75, SIGNS);
+// o corte "só o que paga" é pedido por dois grupos de testes: uma medida só (cada `visibleReport` custa ~0,6 s de CPU)
+const PAYING_REPORT = visibleReport(75, PAYING);
 
 describe("mapa médio porém ultra denso", () => {
   const r = densityReport();
@@ -281,7 +283,7 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
  * ≤ 50 no total (eram 91).
  */
 describe("o corte do crítico: só o que paga ou tem nome (sem trilhas e sem coisas de mata)", () => {
-  const cut = visibleReport(75, PAYING);
+  const cut = PAYING_REPORT;
   const full = FULL;
 
   it("tira só as trilhas e as coisas de mata: ficam lugar, achado, santuário, marco, miúdo, farol e cenário", () => {
@@ -384,7 +386,7 @@ describe("o corte do crítico: só o que paga ou tem nome (sem trilhas e sem coi
  */
 describe("a régua honesta: pontos cegos SEM o cume (sem maquiagem)", () => {
   const semCume = visibleReport(75, noCume(SIGNS));
-  const pagaComCume = visibleReport(75, PAYING);
+  const pagaComCume = PAYING_REPORT;
   const pagaSemCume = visibleReport(75, noCume(PAYING));
 
   // antes dos 31 achados da rodada 16 (régua do portal a 36 m): sem o cume 5 · 10 · 7 · 1 · 0 · 0 · 6 = 29 e só o que paga, sem o cume, 11 · 24 · 15 · 7 · 3 · 9 · 11 = 80

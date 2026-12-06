@@ -4,7 +4,7 @@ import { createDragon, damageMult, haste, holdMaxFor, isHolding, SPACING, SPECIE
 import { chooseUpgrade, createGame, hurtDragon, hurtPlayer, step, type GameEvent, type State } from "./game";
 import { bodyCenter, lookDir, NO_INPUT, type Input } from "./player";
 import { T } from "./tuning";
-import { baseStats, offerUpgrades, upgradeById, UPGRADES } from "./upgrades";
+import { baseStats, offerUpgrades, PERK, upgradeById, UPGRADES } from "./upgrades";
 import { dist, rand, segSphere, v3 } from "./vec";
 
 const DT = 1 / 120;
@@ -500,15 +500,16 @@ describe("rodadas e melhorias", () => {
     hurtDragon(s, T.dragonHp);
     s.offers = ["hide", "winch", "twin"];
     chooseUpgrade(s, 0);
-    expect(s.player.maxHp).toBe(T.playerHp + 30);
-    expect(s.player.hp).toBe(T.playerHp + 30);
+    expect(s.player.maxHp).toBe(T.playerHp + PERK.hideHp + PERK.levelHp);
+    expect(s.player.hp).toBe(T.playerHp + PERK.hideHp + PERK.levelHp);
   });
 
-  it("tiro em leque: um virote a mais, pela metade do dano, abrindo pro lado", () => {
+  it("tiro em leque: um virote a mais, pela metade do dano, abrindo pro lado; o terceiro vale um quarto", () => {
     const s = createGame();
     s.stats.bolts = 3;
     step(s, { ...NO_INPUT, fire: true, pitch: -0.2 }, DT);
-    expect(s.bolts.map((b) => b.dmg)).toEqual([T.boltDamage, T.boltDamage / 2, T.boltDamage / 2]);
+    expect(s.bolts.map((b) => b.dmg)).toEqual([T.boltDamage, T.boltDamage * PERK.fanDamage, T.boltDamage * PERK.fanDamage * PERK.fanTaper]);
+    expect([PERK.fanDamage, PERK.fanDamage * PERK.fanTaper]).toEqual([0.5, 0.25]);
     const [mid, a, b] = s.bolts.map((x) => x.vel.x);
     expect(mid).toBeCloseTo(0, 6);
     expect(Math.sign(a)).toBe(-Math.sign(b));

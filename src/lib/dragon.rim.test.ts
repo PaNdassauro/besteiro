@@ -26,8 +26,8 @@ const MAX_LOST = 0.03;
 const MAX_RISE = 1;
 
 /** Soma dos rasantes de uma largada, rodada a rodada (cada rodada é um `it`: o teste não prende o processo por minutos de uma vez). */
-type Tally = { passes: number; plainHits: number; lost: number; created: number; maxRise: number; clashes: number };
-const emptyTally = (): Tally => ({ passes: 0, plainHits: 0, lost: 0, created: 0, maxRise: 0, clashes: 0 });
+type Tally = { passes: number; plainHits: number; lost: number; created: number; maxRise: number; clashes: number; maxInside: number };
+const emptyTally = (): Tally => ({ passes: 0, plainHits: 0, lost: 0, created: 0, maxRise: 0, clashes: 0, maxInside: 0 });
 
 /** Os rumos de uma metade (`half` 0 ou 1: um sim, um não): cada `it` leva meia rodada, e nenhum passa de uns 10 s. */
 const HALVES = [0, 1] as const;
@@ -47,6 +47,7 @@ function tallyLevel(level: number, half: number, fraction: number, into: Tally):
         if (!plain.hit && withRing.hit) into.created++;
         into.maxRise = Math.max(into.maxRise, withRing.maxRise);
         if (withRing.clash) into.clashes++;
+        into.maxInside = Math.max(into.maxInside, withRing.maxInside);
       }
     }
   }
@@ -60,7 +61,7 @@ describe.each(STARTS)("a borda da arena não é abrigo do rasante: jogador come�
   }, 240000);
 
   it("perde até 3% dos golpes e nenhuma vértebra sobe mais de 1 m num quadro (até 40 m do centro)", () => {
-    const msg = `${tally.passes} rasantes, ${tally.plainHits} golpes sem anel, ${tally.lost} perdidos (${((100 * tally.lost) / tally.plainHits).toFixed(1)}%), ${tally.created} novos, subida máx ${tally.maxRise.toFixed(2)} m/quadro`;
+    const msg = `${tally.passes} rasantes, ${tally.plainHits} golpes sem anel, ${tally.lost} perdidos (${((100 * tally.lost) / tally.plainHits).toFixed(1)}%), ${tally.created} novos, subida máx ${tally.maxRise.toFixed(2)} m/quadro, esfera do corpo até ${tally.maxInside.toFixed(3)} m dentro da pedra`;
     // a grade só diz algo se há golpe e esquiva nela (nem todos acertam, nem nenhum)
     expect(tally.passes, msg).toBe(LEVELS.length * SEEDS.length * DIRECTIONS.length * MOVES.length);
     expect(tally.plainHits, msg).toBeGreaterThan(tally.passes * 0.2);
@@ -69,5 +70,7 @@ describe.each(STARTS)("a borda da arena não é abrigo do rasante: jogador come�
     expect(tally.maxRise, msg).toBeLessThanOrEqual(MAX_RISE);
     // e o desvio continua valendo: nenhum ponto da espinha entra numa pedra
     expect(tally.clashes, msg).toBe(0);
+    // e a ESFERA do corpo (`spineRadius`) entra no máximo `T.ringInside` na caixa de uma pedra, em todos os quadros
+    expect(tally.maxInside, msg).toBeLessThanOrEqual(T.ringInside);
   });
 });

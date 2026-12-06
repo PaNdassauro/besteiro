@@ -102,7 +102,15 @@ export const SHADE_EDGE = { x: 2.5, y: 1.5 } as const;
  * trilha inteira lia como vala; com o miolo em papel na sombra, de perto era uma lâmina branca de meia tela.)
  * Rareia entre `far` e `end` metros; de noite só aparece até `night` m (o que a lanterna alcança).
  */
-export const TRAIL_BAND = { half: 0.6, far: 26, end: 40, night: 12, dash: 0.6, duty: 0.92, clearMin: 0.4, clearK: 0.035, dots: 0.5 } as const;
+export const TRAIL_BAND = { half: 0.6, far: 26, end: 40, night: 12, dash: 0.6, duty: 0.92, clearMin: 0.4, clearK: 0.035, dots: 0.2 } as const;
+/**
+ * A estrada no filtro (o canal G do campo de trilhas marca o que é estrada). Tem 4,4 m de largura e é por ela que se
+ * lê um cruzamento: as beiras vão até `far` m e rareiam até `end` (a trilha pisada acaba a 40 m), e valem também em
+ * estrada OBLÍQUA à vista: lá uma amostra de tela anda metros no chão, e a regra da trilha (passo do campo abaixo de
+ * 0,45 m por amostra) só deixava riscar a estrada que foge reto pra frente. O X do cruzamento nunca fechava. Na
+ * estrada o passo pode ir até `step` m: com mais que isso a estrada inteira cabe numa amostra e vira um traço só.
+ */
+export const ROAD_BAND = { far: 70, end: 100, step: 2.2 } as const;
 /** Acima deste `day` a besta sai do passe de cor (só contorno, o mundo por dentro); abaixo, volta a ser desenhada com luz. */
 /** Fração de amostras de acento a partir da qual a célula sai como bloco cheio de acento (abaixo, só a marca é tingida). */
 export const ACCENT_SOLID = 0.5;
@@ -191,13 +199,14 @@ export const SUN_SHADE = { from: -0.02, full: -0.3, near: 60, duty: 0.9, rows: 6
 /**
  * Grão do fim de tarde. A luz não desce de ~53° (sombra comprida em 1 bit é faixa de tinta: ver `LIGHT_MIN_Y`), então
  * o chão plano das 17 h era igual ao do meio-dia, e três rodadas de crítica cobraram "o chão tem de mudar com a
- * hora". Com o sol abaixo de `from` (altura do disco, ~16h20 e ~7h40) o chão ao sol ganha pontos de tinta presos ao
- * mundo, até `max` das casas da grade com o sol em `to` (~17h40): o papel vai sujando até o crepúsculo virar a
- * página. Cada ponto mora no centro de uma casa da grade do mundo e tem tamanho de tela (`dot`: meia largura e meia
+ * hora". Com o sol abaixo de `from` (altura do disco, ~15h30 e ~8h30) o chão ao sol ganha pontos de tinta presos ao
+ * mundo, até `max` das casas da grade com o sol em `to` (~17h30): o papel vai sujando até o crepúsculo virar a
+ * página. (Com `from` em 0,38 o grão só nascia às 16h20: quando o relógio dizia "fim de tarde", às 16h30, o chão
+ * ainda era o do meio-dia.) Cada ponto mora no centro de uma casa da grade do mundo e tem tamanho de tela (`dot`: meia largura e meia
  * altura, em amostras): uma célula de largura por meia de altura.
  * Some entre `near` e `far` metros (ao longe ponto vira ruído) e não entra na trilha pisada.
  */
-export const DUSK_GRAIN = { from: 0.38, to: 0.08, max: 0.28, dot: [1.5, 1], near: 50, far: 130 } as const;
+export const DUSK_GRAIN = { from: 0.55, to: 0.12, max: 0.32, dot: [1.5, 1], near: 50, far: 130 } as const;
 export const duskGrainAt = (sunY: number): number => {
   const t = Math.min(1, Math.max(0, (DUSK_GRAIN.from - sunY) / (DUSK_GRAIN.from - DUSK_GRAIN.to)));
   return DUSK_GRAIN.max * t * t * (3 - 2 * t);
@@ -250,13 +259,6 @@ export const HURT_BAND = 2;
  */
 export const PUPPET = { near: 2, far: 4 } as const;
 /**
- * Contratroca: de dia, a silhueta além de `from` metros cujo fundo é tinta sai em PAPEL (escuro sobre claro, claro
- * sobre escuro). Cada amostra da figura olha o primeiro ponto fora dela em 8 rumos, até `steps` passos de célula,
- * só os que estão atrás dela; com pelo menos `min` rumos vistos e `dark` deles em tinta, vira papel. Metade do
- * corpo contra a mata e metade contra o chão claro dá meio a meio, que é o desenho certo. De perto não vale: lá o
- * aro e o tamanho bastam, e o lobo a 18 m contra a orla já lia.
- */
-/**
  * Ar ao longe, por escrito. De dia, a encosta em sombra do outro lado do vale (a serra a 250 m ou mais) caía em tinta
  * lisa: uma fita preta solta acima da orla (o print 44), massas que boiam no horizonte (30). Na gravura a distância
  * clareia: além de `from` m o chão em sombra sai em PAPEL com as curvas de nível em tinta (o mesmo traço do
@@ -266,25 +268,68 @@ export const PUPPET = { near: 2, far: 4 } as const;
  * de fundo. As curvas saem em meios degraus de célula (só `_` e `-`): em tracinhos soltos liam como papel sujo. Só de dia (`groundFlat`): de noite
  * a serra segue massa. Árvore, pedra e casa não mudam (não são chão). `toneOf` (o fundo que a contratroca lê) sabe
  * deste corte: senão a figura a 160 m contra a encosta virava papel sobre papel.
+ * O passo das curvas é do MUNDO (`step` m de altura por metro de distância, em potência de 2), não da tela: encosta
+ * íngreme junta as curvas e escurece, o fundo do vale fica limpo. Com o passo tirado da tela (rodada 16) toda encosta
+ * tinha uma linha a cada 2 a 4 filas, igual no plano e no paredão: papel pautado, "chuva", sem forma de serra.
+ * Só encosta mais íngreme que `flat` (altura da normal; 0,96 = 16°) leva curva: no fundo do vale, quase plano e visto
+ * rasante, qualquer curva de nível se achata numa régua horizontal de ponta a ponta da tela.
+ * Encosta vista DE CIMA (o olho a mais de `down` de altura por metro de distância acima do ponto: do cume, a serra
+ * que cai aos pés) também fica limpa, tanto no ar ao longe quanto na encosta que dá as costas pro sol da tarde: ali toda curva de nível é uma horizontal, e a encosta inteira virava pauta.
+ * Quem desenha o que se vê de cima são as cristas, as massas de mata e a estrada. De lado ou de baixo a curva veste o
+ * relevo e fica.
+ * Cada massa de chão ao longe ganha a CRISTA em traço quando o que está atrás fica `crest` mais longe (0,4 = 1,7
+ * vez): sem ela não se apontava onde um morro acaba e o seguinte começa.
  */
-export const FAR_AIR = { from: 140, band: 0.3, grain: 48 } as const;
+export const FAR_AIR = { from: 140, band: 0.3, grain: 48, step: 0.06, crest: 0.4, flat: 0.96, down: [0, 0.03] } as const;
 /** Espelho em TS do corte do ar ao longe: `n` é o ruído de valor (0..1) naquele ponto do mundo. */
 export function farAirCut(n: number): number {
   return FAR_AIR.from * (1 - FAR_AIR.band / 2 + FAR_AIR.band * n);
 }
 /**
- * Contratroca: a silhueta ao longe (além de `from` m) cujo FUNDO é tinta sai em papel. Cada amostra da figura
- * procura o fundo em 8 rumos, até `steps` meias células; só troca se achou a SAÍDA da figura em pelo menos `min`
- * rumos e `dark` deles dão em tinta. Com `min` 6 a decisão vale pra figura pequena inteira (do miolo de um lobo
- * de 5 × 2 células seis rumos saem) e NUNCA pra beira de figura grande (de uma beira reta só três rumos saem):
- * com `min` 3 a figura grande saía em anel, beira em papel e miolo em tinta.
+ * Contratroca: de dia, a silhueta além de `from` metros cujo FUNDO é tinta sai em PAPEL (escuro sobre claro, claro
+ * sobre escuro). A decisão é por FIGURA INTEIRA, não por amostra: três passes na grade de células acham a caixa de
+ * cada figura conexa (`FIG_INIT`, `FIG_GROW`) e dão um voto só por caixa (`FIG_VOTE`); o PREP lê o voto com uma
+ * leitura. Por amostra (rodadas 15 e 16) a figura pequena trocava, a grande nunca, e a média saía em anel ou em
+ * retalho: cada amostra via um pedaço diferente do fundo.
+ * - o voto olha o anel de células em volta da caixa (até `ring` pontos, dois por célula): com peso de pelo menos
+ *   `min` visto e `dark` dele em tinta, a figura troca. O chão sob os pés pesa `feet`: pé some no chão em qualquer
+ *   polaridade, quem nomeia o bicho é o dorso e a cabeça contra o que está atrás;
+ * - quem trocou no quadro passado segue trocado até o escuro cair abaixo de `keep` (sem isso a figura que anda na
+ *   divisa pisca);
+ * - a distância é a do ponto mais perto da figura numa grade fixa de `lattice` × `lattice` dentro da caixa: é a
+ *   mesma pra todas as células dela. De perto não vale: lá o aro de papel e o tamanho bastam;
+ * - caixa maior que `maxW` × `maxH` células não é figura, é cenário (o dragão em cima do jogador): fica como está;
+ * - a caixa se espalha por corridas de até `reach` células, `passes` voltas alternando linha e coluna (número par).
+ * A figura trocada não ganha aro de papel: o aro engordava o papel e fechava o vão entre as patas.
  */
-export const COUNTER = { from: 22, steps: 6, min: 6, dark: 0.6 } as const;
+export const COUNTER = { from: 22, dark: 0.6, keep: 0.45, min: 4, feet: 0.5, ring: 32, lattice: 5, maxW: 64, maxH: 40, reach: 24, passes: 6 } as const;
 /**
  * Tom por área: de dia, uma célula sem traço cujo entorno (5 × 3 células) está a mais desta fração num tom liso
  * vai junto com ele. Abaixo de ~0,7 come peça fina de duas células; acima de ~0,8 não tira a mancha de uma.
  */
 export const AREA_SNAP = 0.62;
+/**
+ * Crepúsculo: com o sol entre o horizonte e `to` abaixo dele (altura do vetor unitário; ~19h05 e ~4h55) ainda há luz
+ * no céu. O chão já é tinta, mas o desenho de linha do dia (curvas de nível, beiras de trilha e de estrada) segue
+ * valendo, e some aos poucos até `to`.
+ */
+/**
+ * De noite fechada o chão em dois tons vira papel já acima deste tom (de dia, 0,5): o que a lanterna alcança é uma
+ * poça de papel em volta do besteiro, com beira; o luar sozinho fica abaixo e o resto do chão é tinta.
+ */
+export const NIGHT_POOL = 0.3;
+/**
+ * Ao ar livre, com luz, o tom QUASE papel (acima de 1 - `PAPER_SNAP`) é papel liso. De perto esse tom passava pelo
+ * pontilhado ordenado e a média da célula dava a marca mais leve da rampa em TODA célula: a face de cima de um tronco
+ * deitado ao sol era um trapézio de "." em fila (print 84 da rodada 16, medido no PREP: tom 0,93 em xadrez de Bayer).
+ * Ao longe a curva já aperta em dois tons; isto dá o mesmo de perto. Na cripta e de noite o meio-tom fica.
+ */
+export const PAPER_SNAP = 0.2;
+export const TWILIGHT = { from: -0.12, to: -0.25 } as const;
+export function twilightAt(sunY: number): number {
+  const t = Math.min(1, Math.max(0, (sunY - TWILIGHT.to) / (TWILIGHT.from - TWILIGHT.to)));
+  return t * t * (3 - 2 * t);
+}
 /** Um limiar da curva em S pro quanto é dia (0 noite e cripta, 1 sol alto). */
 export function toneAt(night: number, day: number, k: number): number {
   return night + (day - night) * Math.min(1, Math.max(0, k));
@@ -471,7 +516,8 @@ void main() {
   gl_Position = vec4(position.xy, 0.0, 1.0);
 }`;
 
-const PREP = /* glsl */ `
+// cabeça comum ao PREP e ao voto da contratroca: uniformes e as leituras de classe, profundidade e tom
+const PREP_HEAD = /* glsl */ `
 uniform sampler2D tScene;
 uniform sampler2D tNormal;
 uniform sampler2D tDepth;
@@ -491,7 +537,11 @@ uniform float calmFar;
 uniform float simpleFar; // além disto o contorno só usa traço simples
 uniform float groundFloor; // de dia, tom dos pontos do chão em sombra de perto (ver GROUND_SHADE); 0 desliga
 uniform float groundFill;
-uniform float groundFlat; // 0 chão com meio-tom .. 1 chão em dois tons (dia)
+uniform float groundFlat; // 0 noite e cripta .. 1 dia: o que é só do chão de dia (ar ao longe, alcance da trilha)
+uniform float openLight; // 0 noite fechada e cripta .. 1 dia e crepúsculo (ver TWILIGHT): alcance da trilha e da estrada
+uniform float groundCut; // tom acima do qual o chão em dois tons é papel (0,5 de dia; menos de noite: ver NIGHT_POOL)
+uniform float paperSnap; // 0 = sem; > 0: tom acima de 1 - paperSnap é papel liso (ver PAPER_SNAP)
+uniform float groundTwo; // 0 chão com meio-tom (cripta) .. 1 chão em dois tons (ao ar livre, a qualquer hora)
 uniform float groundLift; // ganho de exposição só do chão (sol baixo): ver groundLift em lib/daylight.ts
 uniform float groundNear;
 uniform float groundFar;
@@ -571,6 +621,10 @@ vec3 worldAt(ivec2 q, float w) {
 float trailD(vec3 P) {
   return (1.0 - textureLod(tTrail, (P.xz - trailRect.xy) * trailRect.zw, 0.0).r) * trailReach;
 }
+// a linha mais perto deste ponto é estrada? (ver ROAD_BAND)
+bool roadAt(vec3 P) {
+  return textureLod(tTrail, (P.xz - trailRect.xy) * trailRect.zw, 0.0).g > 0.5;
+}
 // o chão naquele texel está ao sol? (a mesma curva de tom do main, sem o pontilhado)
 bool sunlit(ivec2 t) {
   if (!groundAt(cl(t))) return false;
@@ -607,12 +661,28 @@ float mark(ivec2 q) {
   float a = texelFetch(tNormal, clamp(q, ivec2(0), textureSize(tNormal, 0) - 1), 0).a;
   return a > ${cut(GEO_CUTS.waterHi)} && a < ${cut(GEO_CUTS.figureHi)} ? 1.0 : 0.0;
 }
+// gente ou bicho (não o miúdo recortado): quem entra no teatro de sombras e na contratroca
+bool figureAt(ivec2 q) {
+  float a = texelFetch(tNormal, cl(q), 0).a;
+  return a > ${cut(GEO_CUTS.cutHi)} && a < ${cut(GEO_CUTS.figureHi)};
+}
+`;
+
+const PREP = /* glsl */ `${PREP_HEAD}
+uniform sampler2D tFlip; // por célula: a figura dali sai em papel (ver COUNTER)
+// a figura neste texel é silhueta trocada (papel sobre tinta)? O voto é da figura inteira; aqui só se lê
+bool flippedAt(ivec2 q) {
+  if (!figureAt(q)) return false;
+  if (puppet * smoothstep(puppetNear, puppetFar, 1.0 / max(invDepth(q), 1e-6)) <= 0.5) return false;
+  return texelFetch(tFlip, clamp(cl(q) / ivec2(${SUB_X * 2}, ${SUB_Y * 2}), ivec2(0), textureSize(tFlip, 0) - 1), 0).r > 0.5;
+}
 // há uma figura a até ~1 célula daqui, e na frente deste ponto? (o aro que a destaca do fundo)
-// 0: nada; 1: aro de papel. (O aro em acento do golpe armado saiu na rodada 16: de perto era uma gaiola vermelha em
+// 0: nada; 1: aro de papel; 2: aro de TINTA (em volta da figura trocada, que é papel). (O aro em acento do golpe armado saiu na rodada 16: de perto era uma gaiola vermelha em
 // volta do bicho; o aviso agora é um ponto de brasa no olho ou na arma, ver TELL em actorModels)
 float haloAt(ivec2 q, float w) {
   bool dark = halo < 1.5;
   float found = 0.0;
+  bool inked = false;
   // quanto a figura precisa estar na frente (ver HALO_FRONT)
   float front = mix(${HALO_FRONT.near.toFixed(3)}, ${HALO_FRONT.far.toFixed(3)}, smoothstep(${HALO_FRONT.from.toFixed(1)}, ${HALO_FRONT.to.toFixed(1)}, 1.0 / max(w, 1e-6)));
   for (int i = 0; i < 8; i++) {
@@ -621,12 +691,18 @@ float haloAt(ivec2 q, float w) {
     for (int k = 1; k <= 2; k++) {
       ivec2 o = q + ivec2(d * vec2(${SUB_X}.0, ${SUB_Y}.0) * float(k));
       if (mark(o) < 0.5 || invDepth(o) <= w * (1.0 + front)) continue;
+      // figura trocada é papel: o aro dela é de TINTA, com um passo só. Sem ele o lobo em papel emendava na faixa de
+      // chão ao sol atrás dele (a orla é um retalho de tinta e papel) e seguia sem contorno
+      if (flippedAt(o)) {
+        if (k == 1) inked = true;
+        continue;
+      }
       if (!dark) found = 1.0;
       // no escuro: um passo só, e só se a figura mesma é escura; osso claro já se destaca sozinho
       else if (k == 1 && dot(texelFetch(tScene, cl(o), 0).rgb, vec3(0.299, 0.587, 0.114)) * exposure < 0.3) found = 1.0;
     }
   }
-  return found;
+  return inked && found < 0.5 ? 2.0 : found;
 }
 // contorno num texel do alvo grande: silhueta (profundidade) ou quina (normal)
 bool edgeAt(ivec2 q) {
@@ -640,7 +716,8 @@ bool edgeAt(ivec2 q) {
   // silhueta: os vizinhos estão mais longe do que um plano explicaria (só o lado de perto desenha)
   float sil = (4.0 * wc - wl - wr - wu - wd) / max(wc, 1e-6);
   // ao longe só o que recorta contra o céu ou contra um plano muito mais distante: a linha das serras
-  if (far > lineFar) return sil > 1.1;
+  // (a crista de uma massa de CHÃO além do corte do ar ao longe pede menos: ver FAR_AIR.crest)
+  if (far > lineFar) return sil > (far > ${(FAR_AIR.from * (1 - FAR_AIR.band / 2)).toFixed(1)} && groundAt(q) ? ${FAR_AIR.crest.toFixed(2)} : 1.1);
   if (sil > 0.25) return true;
   // quina só de perto: ao longe, cada faceta de árvore viraria risco
   if (1.0 / max(wc, 1e-6) > creaseFar) return false;
@@ -679,12 +756,13 @@ void main() {
   if (sky) v = step(0.5, v);
   // céu de um tom só (ver SKY_FLIP): papel inteiro até virar tinta, sem fronteira no meio do ar
   if (sky && skyPaper > bayer4(ivec2(p.x / ${SUB_X}, p.y / ${SUB_Y})) - 0.03) v = 1.0;
+  if (!sky && v > 1.0 - paperSnap) v = 1.0;
   // preto é preto e branco é branco: o pontilhado só vive no meio, e some com a distância
   float mid = step(black, v) * step(v, 1.0 - black);
   float calm = 1.0 - smoothstep(calmNear, calmFar, dist);
   // no chão em dois tons o pontilhado ordenado não entra: senão o meio-tom vira tabuleiro de 0 e 1 por amostra, e
   // cada 0 ganha ponto de sombra e hachura (as manchinhas de tinta soltas na campina)
-  v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm * (1.0 - groundFlat * float(gnd)), 0.0, 1.0);
+  v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm * (1.0 - groundTwo * float(gnd)), 0.0, 1.0);
   // ao longe o meio-tom acaba: a curva aperta até virar dois tons lisos (a serra na névoa do crepúsculo era uma
   // parede de marcas que se lia como "céu em grade")
   float wide = mix(0.5, 0.03, smoothstep(calmNear, calmFar, dist));
@@ -706,28 +784,8 @@ void main() {
     shade = puppet * smoothstep(puppetNear, puppetFar, dist);
     v = min(v, 1.0 - shade);
   }
-  // contratroca (ver COUNTER): a silhueta ao longe cujo FUNDO é tinta sai em papel. O aro de papel de uma amostra
-  // não disputa com os riscos de papel da própria mata: o lobo na orla a 30 m era tinta sobre tinta, só os olhos
-  if (shade > 0.5 && dist > ${COUNTER.from.toFixed(1)}) {
-    float w0 = invDepth(q);
-    int seen = 0;
-    int dark = 0;
-    for (int i = 0; i < 8; i++) {
-      float a = float(i) * 0.7853982;
-      vec2 d = vec2(cos(a), sin(a)) * vec2(${SUB_X}.0, ${SUB_Y}.0);
-      for (int k = 1; k <= ${COUNTER.steps}; k++) {
-        ivec2 o = q + ivec2(d * float(k));
-        if (mark(o) > 0.5) continue;
-        // o primeiro ponto fora da figura neste rumo; se está NA FRENTE dela (tronco, capim) não é fundo
-        if (invDepth(o) <= w0) {
-          seen++;
-          if (toneOf(o) < 0.5) dark++;
-        }
-        break;
-      }
-    }
-    if (seen >= ${COUNTER.min} && float(dark) >= float(seen) * ${COUNTER.dark.toFixed(2)}) v = 1.0;
-  }
+  // contratroca (ver COUNTER): a silhueta ao longe cujo FUNDO é tinta sai em papel, a figura inteira de uma vez
+  if (shade > 0.5 && flippedAt(q)) v = 1.0;
   // de noite, ao ar livre: bicho e gente hostil são tinta com o contorno em papel, a qualquer distância (o luar
   // fazia do lobo de perto uma máscara de papel cheia de meio-tom); quem não é hostil guarda o rosto de perto.
   // O risco de dentro fica: é ele que desenha o bicho no escuro
@@ -740,12 +798,19 @@ void main() {
   // profundidade. (Tinta fixa era a maior massa preta da tela; papel fixo, a maior mancha clara na sombra; lendo o
   // fundo em 8 pontos, piscava.)
   if (held > 0.5 && heldOut > 0.5) v = step(0.5, v);
+  // de noite e na cripta a besta entra no passe de cor, e a luz da lanterna a retalhava em meio-tom: uma dúzia de
+  // manchinhas de papel soltas no canto da tela ("parece uma vila ao longe"). É a coisa mais perto da lanterna: sai em
+  // papel liso, e quem a desenha é o contorno (a brasa do virote segue em acento)
+  if (held > 0.5 && heldOut < 0.5 && accent < 0.5) v = 1.0;
   // de perto e de dia, o escuro guarda um grão (a besta, silhueta chapada, fica de fora)
   v = max(v, nearFloor * (1.0 - smoothstep(calmNear * 0.5, calmNear * 1.4, dist)) * (1.0 - held));
 
-  // chão de dia em dois tons: ao sol é papel liso, na sombra é tinta (com pontos de perto e hachura de longe).
-  // O meio-tom no chão era o campo de ":" e "+" que não deixava a estrada e a campina serem papel
-  if (groundFlat > 0.01 && gnd) v = mix(v, step(0.5, v), groundFlat);
+  // chão em dois tons: ao sol é papel liso, na sombra é tinta (com pontos de perto e hachura de longe).
+  // O meio-tom no chão era o campo de ":" e "+" que não deixava a estrada e a campina serem papel. Ao ar livre vale
+  // a qualquer hora (ver groundTwo): no crepúsculo e de noite o meio-tom do chão era uma cortina de pontos em fila,
+  // meia tela sem forma; em dois tons a luz da lanterna é uma poça de papel com beira, e o resto é tinta
+  // (o corte desce de noite, ver NIGHT_POOL: o chão que a lanterna alcança é uma poça de papel em volta do besteiro)
+  if (groundTwo > 0.01 && gnd) v = mix(v, step(groundCut, v), groundTwo);
 
   float line = 0.0;
   // trilha pisada (ver TRAIL_BAND). A distância ao eixo e quanto ela varia de uma amostra pra outra saem aqui,
@@ -759,11 +824,16 @@ void main() {
   // nível a trilha era mais um risco entre dezenas
   bool trailClear = false;
   bool trailEdge = false;
+  vec3 trailP = worldAt(q, invDepth(q));
+  // a estrada vai mais longe que a trilha pisada e aceita passo maior do campo (ver ROAD_BAND)
+  bool road = gnd && trailDist < trailReach * 0.98 && roadAt(trailP);
+  float bandFar = road ? ${ROAD_BAND.far.toFixed(1)} : ${TRAIL_BAND.far.toFixed(1)};
+  float bandEnd = road ? ${ROAD_BAND.end.toFixed(1)} : ${TRAIL_BAND.end.toFixed(1)};
   // de noite só a que a lanterna alcança
-  if (gnd && dist < mix(${TRAIL_BAND.night.toFixed(1)}, ${TRAIL_BAND.end.toFixed(1)}, groundFlat)) {
-    vec3 P = worldAt(q, invDepth(q));
+  if (gnd && dist < mix(${TRAIL_BAND.night.toFixed(1)}, bandEnd, openLight)) {
+    vec3 P = trailP;
     // ao longe a trilha rareia aos pedaços (presos ao mundo) em vez de acabar num anel em volta do besteiro
-    bool live = hash21(floor(P.xz / 1.7) + 3.0) >= smoothstep(${TRAIL_BAND.far.toFixed(1)}, ${TRAIL_BAND.end.toFixed(1)}, dist);
+    bool live = hash21(floor(P.xz / 1.7) + 3.0) >= smoothstep(bandFar, bandEnd, dist);
     if (trailDist < trailReach * 0.98 && live) {
       bool lit = v > 0.5;
       bool in0 = trailDist < ${TRAIL_BAND.half.toFixed(2)};
@@ -774,7 +844,7 @@ void main() {
       if (!lit && trailDist < ${TRAIL_BAND.half.toFixed(2)} + max(${TRAIL_BAND.clearMin.toFixed(2)}, dist * ${TRAIL_BAND.clearK.toFixed(3)})) trailClear = true;
       // beira: faixa de duas amostras centrada no cruzamento (com uma só, o casamento de glifo perdia o traço).
       // Passo grande demais é borda de objeto na frente do chão, ou chão rasante ao longe: ali não há beira
-      bool cross = abs(trailDist - ${TRAIL_BAND.half.toFixed(2)}) < trailStep && trailStep < ${(TRAIL_BAND.half * 0.75).toFixed(2)};
+      bool cross = abs(trailDist - ${TRAIL_BAND.half.toFixed(2)}) < trailStep && trailStep < (road ? ${ROAD_BAND.step.toFixed(2)} : ${(TRAIL_BAND.half * 0.75).toFixed(2)});
       if (cross && (!lit || hash21(floor(P.xz / ${TRAIL_BAND.dash.toFixed(2)})) < ${TRAIL_BAND.duty.toFixed(2)})) {
         trail = true;
         trailEdge = true;
@@ -795,7 +865,7 @@ void main() {
   bool sunShade = (facing < ${SUN_SHADE.from.toFixed(2)} && dist > ${SUN_SHADE.near.toFixed(1)}) || farAir;
   if (hatch > 0.01 && (v <= 0.0 || sunShade) && dist > hNear * 0.6 && dist < hatchFar && gnd && !trailClear) {
     hatched = true;
-    if (up < hatchFlat) {
+    if (up < (farAir ? ${FAR_AIR.flat.toFixed(2)} : hatchFlat)) {
       float w0 = invDepth(q);
       vec3 P = worldAt(q, w0);
       ivec2 qu = q + ivec2(0, 2);
@@ -810,7 +880,11 @@ void main() {
       // pelo menos rows amostras-de-cima entre duas curvas: nunca cabem duas curvas entre q e a amostra de cima (com
       // o passo preso à distância, encosta íngreme ao longe dava moiré), e o tom é o mesmo em encosta suave e em
       // paredão: uma linha a cada 2 a 4 linhas de célula
-      if (sunShade) {
+      if (farAir) {
+        // ar ao longe: passo do mundo (ver FAR_AIR), a densidade na tela é a inclinação da encosta
+        t = log2(max(dist * ${FAR_AIR.step.toFixed(3)}, 0.125));
+        h = exp2(floor(t));
+      } else if (sunShade) {
         t = log2(max(abs(yu - P.y) * ${SUN_SHADE.rows.toFixed(1)}, 0.03125));
         h = exp2(floor(t) + 1.0);
       }
@@ -855,6 +929,8 @@ void main() {
           // ar ao longe: curva inteira (nem a falha da hachura nem o rareio com a distância: é a única tinta dali)
           if (farAir) keep = 2.0;
           else keep *= ${SUN_SHADE.duty.toFixed(2)} * min(1.0, sunLow * ${SUN_SHADE.ramp.toFixed(1)}) * smoothstep(${SUN_SHADE.from.toFixed(2)}, ${SUN_SHADE.full.toFixed(2)}, facing);
+          // encosta em papel vista de cima não leva curva, nem a do ar ao longe nem a do sol da tarde (ver FAR_AIR.down)
+          keep *= 1.0 - smoothstep(${FAR_AIR.down[0].toFixed(2)}, ${FAR_AIR.down[1].toFixed(2)}, (camPos.y - P.y) / max(dist, 1.0));
           // rareia até a crista: perto do céu (acima, na tela) a encosta fica limpa e a crista segue sendo o contorno
           ivec2 top = textureSize(tDepth, 0) - 1;
           bool skyClose = invDepth(min(q + ivec2(0, ${SUN_SHADE.crest[0]}), top)) * clip.y * 0.98 < 1.0;
@@ -913,7 +989,7 @@ void main() {
   }
   // grão do fim de tarde (ver DUSK_GRAIN): o chão AO SOL ganha pontos de tinta presos ao mundo, que adensam com o
   // sol descendo. A trilha pisada e a estrada ficam limpas. (As derivadas ficam fora do if: fluxo não uniforme.)
-  vec3 grainP = worldAt(q, invDepth(q));
+  vec3 grainP = trailP;
   vec2 grainDx = dFdx(grainP.xz);
   vec2 grainDy = dFdy(grainP.xz);
   if (duskGrain > 0.001 && gnd && v > 0.5 && accent < 0.5 && dist < ${DUSK_GRAIN.far.toFixed(1)} && trailDist > ${(TRAIL_BAND.half * 1.5).toFixed(2)}) {
@@ -970,7 +1046,7 @@ void main() {
     float ring = haloAt(q, invDepth(q));
     if (ring > 0.5) {
       ringed = true;
-      v = 1.0;
+      v = ring > 1.5 ? 0.0 : 1.0;
       line = 0.0;
       accent = 0.0;
     }
@@ -979,8 +1055,124 @@ void main() {
   // traço simples, colchete ali vira texto solto
   float keepTone = shade > 0.5 ? ${cut(PREP_A.figure)} : (mark(q) > 0.5 || held > 0.5 || accent > 0.5 || floored || ringed || trail) ? ${cut(PREP_A.keep)} : 0.0;
   // (a beira da trilha também: em colchete ela lia como texto solto, não como caminho)
-  float zone = dist < simpleFar && !hatched && !trailEdge && !trailClear ? ${cut(PREP_A.near)} : dist < (calmNear + calmFar) * 0.45 * (${(1 - FAR_AREA.blend).toFixed(2)} + ${(2 * FAR_AREA.blend).toFixed(2)} * bayer4(p)) ? ${cut(PREP_A.mid)} : ${cut(PREP_A.far)};
+  // (figura de noite também: tinta com contorno em papel; em colchete e chave o lobo era uma sopa de sinais)
+  bool nightFigure = puppetNight > 0.5 && figureAt(q);
+  float zone = dist < simpleFar && !hatched && !trailEdge && !trailClear && !nightFigure ? ${cut(PREP_A.near)} : dist < (calmNear + calmFar) * 0.45 * (${(1 - FAR_AREA.blend).toFixed(2)} + ${(2 * FAR_AREA.blend).toFixed(2)} * bayer4(p)) ? ${cut(PREP_A.mid)} : ${cut(PREP_A.far)};
   gl_FragColor = vec4(v, accent, line, water ? 0.0 : zone + keepTone);
+}`;
+
+/** Caixa de figura vazia (mínimo acima do máximo), no alvo de 8 bits. */
+const FIG_EMPTY = "vec4(1.0, 0.0, 1.0, 0.0)";
+// caixa da figura por célula (ver COUNTER): R, G = coluna mínima e máxima; B, A = linha mínima e máxima
+const FIG_INIT = /* glsl */ `
+uniform sampler2D tNormal;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  ivec2 last = textureSize(tNormal, 0) - 1;
+  bool fig = false;
+  // as mesmas amostras que o PREP lê (uma a cada 2 texels do alvo grande)
+  for (int r = 0; r < ${SUB_Y}; r++) {
+    for (int k = 0; k < ${SUB_X}; k++) {
+      float a = texelFetch(tNormal, min((c * ivec2(${SUB_X}, ${SUB_Y}) + ivec2(k, r)) * 2, last), 0).a;
+      if (a > ${cut(GEO_CUTS.cutHi)} && a < ${cut(GEO_CUTS.figureHi)}) fig = true;
+    }
+  }
+  gl_FragColor = fig ? vec4(float(c.x), float(c.x), float(c.y), float(c.y)) / 255.0 : ${FIG_EMPTY};
+}`;
+// espalha a caixa pela figura conexa: os 8 vizinhos e a corrida de células de figura ao longo de um eixo
+const FIG_GROW = /* glsl */ `
+uniform sampler2D tFig;
+uniform vec2 dir;
+ivec4 box(ivec2 c) {
+  return ivec4(texelFetch(tFig, c, 0) * 255.0 + 0.5);
+}
+ivec4 join(ivec4 a, ivec4 b) {
+  return ivec4(min(a.r, b.r), max(a.g, b.g), min(a.b, b.b), max(a.a, b.a));
+}
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  ivec2 size = textureSize(tFig, 0);
+  ivec4 b = box(c);
+  if (b.r > b.g) {
+    gl_FragColor = ${FIG_EMPTY};
+    return;
+  }
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      ivec2 o = c + ivec2(x, y);
+      if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y) continue;
+      ivec4 n = box(o);
+      if (n.r <= n.g) b = join(b, n);
+    }
+  }
+  ivec2 d = ivec2(dir);
+  for (int s = -1; s <= 1; s += 2) {
+    for (int k = 1; k <= ${COUNTER.reach}; k++) {
+      ivec2 o = c + d * s * k;
+      if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y) break;
+      ivec4 n = box(o);
+      if (n.r > n.g) break;
+      b = join(b, n);
+    }
+  }
+  gl_FragColor = vec4(b) / 255.0;
+}`;
+// um voto por caixa: tudo aqui é função só da caixa, então toda célula da figura chega ao mesmo resultado
+const FIG_VOTE = /* glsl */ `${PREP_HEAD}
+uniform sampler2D tFig;
+uniform sampler2D tPrev; // o voto do quadro passado
+ivec2 texelOf(ivec2 cell, ivec2 sub) {
+  return (cell * ivec2(${SUB_X}, ${SUB_Y}) + sub) * 2;
+}
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  ivec2 size = textureSize(tFig, 0);
+  ivec4 b = ivec4(texelFetch(tFig, c, 0) * 255.0 + 0.5);
+  gl_FragColor = vec4(0.0, 0.0, 0.0, 1.0);
+  if (b.r > b.g) return;
+  ivec2 lo = b.rb;
+  ivec2 span = b.ga - b.rb + 1;
+  if (span.x > ${COUNTER.maxW} || span.y > ${COUNTER.maxH}) return;
+  // grade fixa dentro da caixa: o ponto mais perto da figura, e se ela estava trocada no quadro passado
+  float wNear = 0.0;
+  bool was = false;
+  for (int j = 0; j < ${COUNTER.lattice}; j++) {
+    for (int i = 0; i < ${COUNTER.lattice}; i++) {
+      ivec2 cell = lo + ivec2((vec2(float(i), float(j)) + 0.5) * vec2(span) / ${COUNTER.lattice}.0);
+      if (texelFetch(tPrev, cell, 0).r > 0.5) was = true;
+      for (int k = 0; k < 6; k++) {
+        ivec2 t = texelOf(cell, ivec2(1 + (k & 1) * 2, k / 2 * 2 + 1));
+        if (figureAt(t)) wNear = max(wNear, invDepth(t));
+      }
+    }
+  }
+  if (wNear > 0.0 && 1.0 / wNear <= ${COUNTER.from.toFixed(1)} - (was ? 2.0 : 0.0)) return;
+  // o anel de células em volta da caixa
+  int W = span.x + 2;
+  int H = span.y + 2;
+  int per = 2 * W + 2 * H - 4;
+  int n = min(per, ${COUNTER.ring});
+  float seen = 0.0;
+  float dark = 0.0;
+  for (int i = 0; i < n; i++) {
+    int t = (i * per) / n;
+    ivec2 cell;
+    float weight = 1.0;
+    if (t < W) {
+      cell = lo + ivec2(t - 1, -1);
+      weight = ${COUNTER.feet.toFixed(2)};
+    } else if (t < W + H - 1) cell = ivec2(lo.x + span.x, lo.y + t - W);
+    else if (t < 2 * W + H - 2) cell = ivec2(lo.x + span.x - 1 - (t - (W + H - 1)), lo.y + span.y);
+    else cell = ivec2(lo.x - 1, lo.y + span.y - 1 - (t - (2 * W + H - 2)));
+    if (cell.x < 0 || cell.y < 0 || cell.x >= size.x || cell.y >= size.y) continue;
+    for (int k = 0; k < 2; k++) {
+      ivec2 q = texelOf(cell, k == 0 ? ivec2(1, 1) : ivec2(2, 4));
+      if (figureAt(q)) continue;
+      seen += weight;
+      if (toneOf(q) < 0.5) dark += weight;
+    }
+  }
+  if (seen >= ${COUNTER.min.toFixed(1)} && dark >= seen * (was ? ${COUNTER.keep.toFixed(2)} : ${COUNTER.dark.toFixed(2)})) gl_FragColor = vec4(1.0);
 }`;
 
 const MATCH = /* glsl */ `
@@ -1221,6 +1413,59 @@ void main() {
   }
 }`;
 
+/** O que o passe de acento grava no verde da célula: 0 nada, `tint` a marca sai em acento, `block` a célula é bloco. */
+export const ACCENT_OUT = { tint: 0.5, block: 1 } as const;
+// acento por célula: a decisão de bloco (pico de franja, mancha compacta) depende da vizinhança da CÉLULA, não do
+// pixel. No FINAL ela era refeita em cada um dos ~72 pixels da célula (8 a 18 leituras cada); aqui roda uma vez
+const ACCENT = /* glsl */ `
+uniform sampler2D tCells;
+// a mancha de acento que passa por c tem no máximo n células seguidas na direção d? (ver ACCENT_RUN)
+bool accentRun(ivec2 c, ivec2 d, int n) {
+  ivec2 size = textureSize(tCells, 0);
+  int len = 1;
+  for (int sgn = -1; sgn <= 1; sgn += 2) {
+    for (int k = 1; k <= n; k++) {
+      ivec2 o = c + d * (k * sgn);
+      if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y) break;
+      if (texelFetch(tCells, o, 0).g < ${ACCENT_SOLID.toFixed(2)}) break;
+      len++;
+    }
+  }
+  return len <= n;
+}
+void main() {
+  ivec2 ci = ivec2(gl_FragCoord.xy);
+  ivec2 size = textureSize(tCells, 0);
+  vec4 cs = texelFetch(tCells, ci, 0);
+  // acento é sim ou não: a célula meio tingida saía num salmão que não é nenhuma das três cores
+  float g = cs.g >= ${ACCENT_TINT.toFixed(2)} ? ${ACCENT_OUT.tint.toFixed(2)} : 0.0;
+  // brasa é bloco: célula com metade ou mais de acento sai cheia (o risco em acento sobre tinta, fino e escuro,
+  // não se via a 30 m: o olho do lobo de longe era um "|" vermelho); abaixo disso, a marca em acento
+  // Só a fonte compacta (olho, brasa, chama pequena): mancha grande de acento em bloco era placa (caveira virava
+  // disco, tocha virava ladrilho); ali segue a marca em acento sobre tinta
+  if (cs.g < ${ACCENT_TINT.toFixed(2)} && cs.g >= ${(ACCENT_PEAK.min * ACCENT_CELL.fringe).toFixed(4)}) {
+    // franja com brilho bastante e sem célula cheia por perto: a maior da vizinhança é a dona (ver ACCENT_PEAK;
+    // accentPeak é o espelho testado). Só roda em célula de franja: 8 leituras
+    bool peak = true;
+    for (int dy = -1; dy <= 1 && peak; dy++) {
+      for (int dx = -1; dx <= 1; dx++) {
+        if (dx == 0 && dy == 0) continue;
+        ivec2 o = ci + ivec2(dx, dy);
+        if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y) continue;
+        float n = texelFetch(tCells, o, 0).g;
+        if (n >= ${ACCENT_SOLID.toFixed(2)}) { peak = false; break; }
+        if (n > cs.g || (n == cs.g && (dy < 0 || (dy == 0 && dx < 0)))) { peak = false; break; }
+      }
+    }
+    if (peak) g = ${ACCENT_OUT.block.toFixed(1)};
+  }
+  if (cs.g >= ${ACCENT_SOLID.toFixed(2)}) {
+    // no máximo 18 leituras, e só nas células de acento (ver ACCENT_RUN; accentCompact é o espelho testado)
+    if (accentRun(ci, ivec2(1, 0), ${ACCENT_RUN.w}) && accentRun(ci, ivec2(0, 1), ${ACCENT_RUN.h}) && accentRun(ci, ivec2(1, 1), ${ACCENT_RUN.d}) && accentRun(ci, ivec2(1, -1), ${ACCENT_RUN.d})) g = ${ACCENT_OUT.block.toFixed(1)};
+  }
+  gl_FragColor = vec4(cs.r, g, cs.b, cs.a);
+}`;
+
 const FINAL = /* glsl */ `
 uniform sampler2D tCells;
 uniform sampler2D tAtlas;
@@ -1246,20 +1491,6 @@ float glyph(float idx, vec2 cu) {
   return textureLod(tAtlas, vec2((col + q.x) / atlasGrid.x, 1.0 - (row + 1.0 - q.y) / atlasGrid.y), lod).r;
 }
 
-// a mancha de acento que passa por c tem no máximo n células seguidas na direção d? (ver ACCENT_RUN)
-bool accentRun(ivec2 c, ivec2 d, int n) {
-  ivec2 size = textureSize(tCells, 0);
-  int len = 1;
-  for (int sgn = -1; sgn <= 1; sgn += 2) {
-    for (int k = 1; k <= n; k++) {
-      ivec2 o = c + d * (k * sgn);
-      if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y) break;
-      if (texelFetch(tCells, o, 0).g < ${ACCENT_SOLID.toFixed(2)}) break;
-      len++;
-    }
-  }
-  return len <= n;
-}
 void main() {
   vec2 g = vUv * grid;
   vec2 cell = floor(g);
@@ -1267,8 +1498,8 @@ void main() {
   vec4 cs = texelFetch(tCells, ivec2(cell), 0);
   float idx = floor(cs.r * 255.0 + 0.5);
   float m = glyph(idx, cu);
-  // acento é sim ou não: a célula meio tingida saía num salmão que não é nenhuma das três cores
-  vec3 fg = mix(paper, accentColor, step(${ACCENT_TINT.toFixed(2)}, cs.g));
+  // o verde já vem decidido por célula pelo passe de acento (ver ACCENT_OUT): aqui é uma leitura por pixel
+  vec3 fg = mix(paper, accentColor, step(${(ACCENT_OUT.tint / 2).toFixed(2)}, cs.g));
   // moldura: perigo e foco pulsam no acento; o dano acende a borda (tela inteira em acento apaga o desenho)
   vec2 q = vUv - 0.5;
   float rim = smoothstep(0.3, 0.78, length(q * vec2(1.0, 1.25)));
@@ -1286,33 +1517,7 @@ void main() {
   bool band = hurt > 0.02 && (sided ? (abs(hurtDir.x) >= abs(hurtDir.y) ? ex < bandW : ey < bandW) : anyEdge < bandW);
   // duas cores e mais nada: tinta com marca de papel, ou (célula clara) papel com marca de tinta
   vec3 col = cs.a > 0.5 ? mix(fg, ink, m) : mix(ink, fg, m);
-  // brasa é bloco: célula com metade ou mais de acento sai cheia (o risco em acento sobre tinta, fino e escuro,
-  // não se via a 30 m: o olho do lobo de longe era um "|" vermelho); abaixo disso, a marca em acento
-  // Só a fonte compacta (olho, brasa, chama pequena): mancha grande de acento em bloco era placa (caveira virava
-  // disco, tocha virava ladrilho); ali segue a marca em acento sobre tinta
-  if (cs.g < ${ACCENT_TINT.toFixed(2)} && cs.g >= ${(ACCENT_PEAK.min * ACCENT_CELL.fringe).toFixed(4)}) {
-    // franja com brilho bastante e sem célula cheia por perto: a maior da vizinhança é a dona (ver ACCENT_PEAK;
-    // accentPeak é o espelho testado). Só roda em célula de franja: 8 leituras
-    ivec2 ci = ivec2(cell);
-    ivec2 size = textureSize(tCells, 0);
-    bool peak = true;
-    for (int dy = -1; dy <= 1 && peak; dy++) {
-      for (int dx = -1; dx <= 1; dx++) {
-        if (dx == 0 && dy == 0) continue;
-        ivec2 o = ci + ivec2(dx, dy);
-        if (o.x < 0 || o.y < 0 || o.x >= size.x || o.y >= size.y) continue;
-        float n = texelFetch(tCells, o, 0).g;
-        if (n >= ${ACCENT_SOLID.toFixed(2)}) { peak = false; break; }
-        if (n > cs.g || (n == cs.g && (dy < 0 || (dy == 0 && dx < 0)))) { peak = false; break; }
-      }
-    }
-    if (peak) col = accentColor;
-  }
-  if (cs.g >= ${ACCENT_SOLID.toFixed(2)}) {
-    ivec2 ci = ivec2(cell);
-    // no máximo 18 leituras, e só nas células de acento (ver ACCENT_RUN; accentCompact é o espelho testado)
-    if (accentRun(ci, ivec2(1, 0), ${ACCENT_RUN.w}) && accentRun(ci, ivec2(0, 1), ${ACCENT_RUN.h}) && accentRun(ci, ivec2(1, 1), ${ACCENT_RUN.d}) && accentRun(ci, ivec2(1, -1), ${ACCENT_RUN.d})) col = accentColor;
-  }
+  if (cs.g > ${((ACCENT_OUT.tint + ACCENT_OUT.block) / 2).toFixed(2)}) col = accentColor;
   if (band) col = accentColor;
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);
 }`;
@@ -1369,6 +1574,7 @@ type TuneKey =
   | "rampGamma"
   | "hatch"
   | "hatchStep"
+  | "paperSnap"
   | "hatchDuty"
   | "hatchFar"
   | "hatchFlat"
@@ -1391,6 +1597,9 @@ type TuneKey =
 /** Sem trilha: um texel vazio (a arena e a cripta não têm campo de distância). */
 const NO_TRAIL = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
 NO_TRAIL.needsUpdate = true;
+// voto vazio da contratroca (sem figura na cena, noite, cripta): nenhuma célula trocada
+const NO_FLIP = new THREE.DataTexture(new Uint8Array([0, 0, 0, 255]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType);
+NO_FLIP.needsUpdate = true;
 
 export class ObraPass {
   private scene: THREE.WebGLRenderTarget;
@@ -1398,12 +1607,21 @@ export class ObraPass {
   private prep: THREE.WebGLRenderTarget;
   private cells: THREE.WebGLRenderTarget;
   private cells2: THREE.WebGLRenderTarget;
+  // contratroca por figura (ver COUNTER): caixa por célula (vai e volta) e o voto deste quadro e do passado
+  private fig: THREE.WebGLRenderTarget;
+  private fig2: THREE.WebGLRenderTarget;
+  private vote: THREE.WebGLRenderTarget;
+  private votePrev: THREE.WebGLRenderTarget;
+  /** Há gente ou bicho na cena neste quadro? Sem figura os passes da contratroca não rodam. */
+  private figures = 0;
   /** Piso de tom de perto com sol a pino (0 = desligado). */
   private nearFloorDay = 0;
   /** Tom do chão em sombra de perto com sol a pino (0 = breu; `?tune=groundFloor:0`). */
   private groundFloorDay: number = GROUND_SHADE.tone;
   /** Chão em dois tons com sol a pino (0 = com meio-tom; `?tune=groundFlat:0`). */
   private groundFlatDay = 1;
+  /** Face clara com luz vira papel liso (ver `PAPER_SNAP`; `?tune=paperSnap:0` desliga). */
+  private paperSnapDay: number = PAPER_SNAP;
   /** Quanto de hachura com sol a pino (0 desliga; `?tune=hatch:0`). */
   private hatchDay = 1;
   /** Quanto de tom por área com sol a pino (0 desliga; `?tune=area:0`). */
@@ -1436,6 +1654,10 @@ export class ObraPass {
   private matchMat: THREE.ShaderMaterial;
   private mergeMat: THREE.ShaderMaterial;
   private finalMat: THREE.ShaderMaterial;
+  private accentMat: THREE.ShaderMaterial;
+  private figInitMat: THREE.ShaderMaterial;
+  private figGrowMat: THREE.ShaderMaterial;
+  private figVoteMat: THREE.ShaderMaterial;
   /** Passe de maioria ao longe ligado (`?tune=merge:0` desliga). */
   private mergeOn = true;
   private quad: THREE.Mesh;
@@ -1462,6 +1684,10 @@ export class ObraPass {
     this.prep = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
     this.cells = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
     this.cells2 = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
+    this.fig = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
+    this.fig2 = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
+    this.vote = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
+    this.votePrev = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
     const { atlas, masks, rows, ramp } = makeGlyphs();
 
     this.prepMat = new THREE.ShaderMaterial({
@@ -1491,6 +1717,10 @@ export class ObraPass {
         groundFloor: { value: 0 },
         groundFill: { value: GROUND_SHADE.fill },
         groundFlat: { value: 0 },
+        groundTwo: { value: 0 },
+        paperSnap: { value: 0 },
+        groundCut: { value: 0.5 },
+        openLight: { value: 0 },
         groundLift: { value: 1 },
         groundNear: { value: GROUND_SHADE.near },
         groundFar: { value: GROUND_SHADE.far },
@@ -1524,8 +1754,13 @@ export class ObraPass {
         tTrail: { value: NO_TRAIL },
         trailRect: { value: new THREE.Vector4(0, 0, 1, 1) },
         trailReach: { value: 1 },
+        tFlip: { value: NO_FLIP },
       },
     });
+    this.figInitMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FIG_INIT, depthTest: false, uniforms: { tNormal: { value: this.geo.texture } } });
+    this.figGrowMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FIG_GROW, depthTest: false, uniforms: { tFig: { value: this.fig.texture }, dir: { value: new THREE.Vector2(1, 0) } } });
+    // o voto lê o tom do fundo com as MESMAS funções e os mesmos uniformes do PREP (os objetos são compartilhados)
+    this.figVoteMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: FIG_VOTE, depthTest: false, uniforms: { ...this.prepMat.uniforms, tFig: { value: this.fig.texture }, tPrev: { value: this.votePrev.texture } } });
     this.matchMat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: MATCH,
@@ -1555,12 +1790,13 @@ export class ObraPass {
       depthTest: false,
       uniforms: { tCells: { value: this.cells.texture }, lastPass: { value: 0 } },
     });
+    this.accentMat = new THREE.ShaderMaterial({ vertexShader: VERT, fragmentShader: ACCENT, depthTest: false, uniforms: { tCells: { value: this.cells.texture } } });
     this.finalMat = new THREE.ShaderMaterial({
       vertexShader: VERT,
       fragmentShader: FINAL,
       depthTest: false,
       uniforms: {
-        tCells: { value: this.cells.texture },
+        tCells: { value: this.cells2.texture },
         tAtlas: { value: atlas },
         grid: { value: new THREE.Vector2(1, 1) },
         atlasGrid: { value: new THREE.Vector2(ATLAS_COLS, rows) },
@@ -1604,6 +1840,10 @@ export class ObraPass {
       }
       if (name === "groundFlat") {
         this.groundFlatDay = v;
+        continue;
+      }
+      if (name === "paperSnap") {
+        this.paperSnapDay = v;
         continue;
       }
       if (name === "hatch") {
@@ -1664,6 +1904,7 @@ export class ObraPass {
     this.prep.setSize(cols * SUB_X, rows * SUB_Y);
     this.cells.setSize(cols, rows);
     this.cells2.setSize(cols, rows);
+    for (const t of [this.fig, this.fig2, this.vote, this.votePrev]) t.setSize(cols, rows);
     (this.finalMat.uniforms.grid.value as THREE.Vector2).set(cols, rows);
   }
 
@@ -1700,6 +1941,45 @@ export class ObraPass {
     return px;
   }
 
+  /** Apaga o voto da contratroca do quadro passado: cada sonda mede um quadro só, sem a memória do anterior. */
+  private forgetVote(renderer: THREE.WebGLRenderer): void {
+    const alpha = renderer.getClearAlpha();
+    renderer.getClearColor(this.clearColor);
+    renderer.setClearColor(0x000000, 1);
+    for (const t of [this.vote, this.votePrev]) {
+      renderer.setRenderTarget(t);
+      renderer.clear();
+    }
+    renderer.setClearColor(this.clearColor, alpha);
+  }
+
+  /** Os passes da contratroca por figura (ver COUNTER); deixa o voto em `tFlip` do PREP. Sem figura ou sem dia, nada roda. */
+  private counterchange(renderer: THREE.WebGLRenderer): void {
+    const pu = this.prepMat.uniforms;
+    if (this.figures === 0 || (pu.puppet.value as number) <= 0.01) {
+      pu.tFlip.value = NO_FLIP;
+      return;
+    }
+    this.pass(renderer, this.figInitMat, this.fig);
+    const gu = this.figGrowMat.uniforms;
+    for (let i = 0; i < COUNTER.passes; i++) {
+      gu.tFig.value = (i % 2 === 0 ? this.fig : this.fig2).texture;
+      (gu.dir.value as THREE.Vector2).set(i % 2 === 0 ? 1 : 0, i % 2 === 0 ? 0 : 1);
+      this.pass(renderer, this.figGrowMat, i % 2 === 0 ? this.fig2 : this.fig);
+    }
+    // número par de voltas: a caixa final está em `fig`
+    const spare = this.votePrev;
+    this.votePrev = this.vote;
+    this.vote = spare;
+    this.figVoteMat.uniforms.tPrev.value = this.votePrev.texture;
+    pu.tFlip.value = NO_FLIP; // o voto não lê o próprio alvo
+    this.pass(renderer, this.figVoteMat, this.vote);
+    pu.tFlip.value = this.vote.texture;
+  }
+
+  /** Chamado no fim de cada passe do quadro (só medida: `tools/orcamento.mjs` sincroniza e marca o tempo aqui). */
+  onPass: ((name: "cor" | "geometria" | "contratroca" | "prep" | "match" | "merge" | "final") => void) | null = null;
+
   private pass(renderer: THREE.WebGLRenderer, mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
     this.quad.material = mat;
     renderer.setRenderTarget(target);
@@ -1716,13 +1996,17 @@ export class ObraPass {
     const tex = new THREE.DataTexture(cells, cols, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
     tex.needsUpdate = true;
     const out = new THREE.WebGLRenderTarget(cols, rows, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
+    // o acento por célula roda antes, como no quadro de verdade
+    const mid = new THREE.WebGLRenderTarget(cols, rows, { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false });
     const u = this.finalMat.uniforms;
     const grid = u.grid.value as THREE.Vector2;
     const keep = { cells: u.tCells.value as THREE.Texture, gx: grid.x, gy: grid.y, hurt: u.hurt.value as number, danger: u.danger.value as number, focus: u.focus.value as number, fade: u.fade.value as number };
     const target = renderer.getRenderTarget();
     const px = new Uint8Array(cols * rows * 4);
     try {
-      u.tCells.value = tex;
+      this.accentMat.uniforms.tCells.value = tex;
+      this.pass(renderer, this.accentMat, mid);
+      u.tCells.value = mid.texture;
       grid.set(cols, rows);
       u.hurt.value = 0;
       u.danger.value = 0;
@@ -1732,6 +2016,8 @@ export class ObraPass {
       renderer.readRenderTargetPixels(out, 0, 0, cols, rows, px);
     } finally {
       u.tCells.value = keep.cells;
+      this.accentMat.uniforms.tCells.value = this.cells.texture;
+      mid.dispose();
       grid.set(keep.gx, keep.gy);
       u.hurt.value = keep.hurt;
       u.danger.value = keep.danger;
@@ -1751,6 +2037,7 @@ export class ObraPass {
    */
   probePrep(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, frame: Frame): { data: Uint8Array; width: number; height: number } {
     const target = renderer.getRenderTarget();
+    this.forgetVote(renderer);
     this.render(renderer, scene, camera, frame);
     const width = this.prep.width;
     const height = this.prep.height;
@@ -1766,6 +2053,7 @@ export class ObraPass {
    */
   probeCells(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, frame: Frame): { data: Uint8Array; cols: number; rows: number } {
     const target = renderer.getRenderTarget();
+    this.forgetVote(renderer);
     this.render(renderer, scene, camera, frame);
     const data = new Uint8Array(this.cols * this.rows * 4);
     renderer.readRenderTargetPixels(this.cells, 0, 0, this.cols, this.rows, data);
@@ -1821,6 +2109,7 @@ export class ObraPass {
       this.meshes.push(m);
       this.stash.push(m.material);
       const geo = m.userData.geoMaterial as THREE.Material | undefined;
+      if (geo === FIGURE_GEO_MATERIAL || geo === HOSTILE_GEO_MATERIAL) this.figures++;
       m.material = geo ?? (m.layers.isEnabled(SILHOUETTE_LAYER) ? this.flatMat : this.normalFor(m.material));
     } else if ((o as THREE.Points).isPoints || (o as THREE.Line).isLine || (o as THREE.Sprite).isSprite) {
       this.hidden.push(o); // faísca e risco não têm normal: ficam fora
@@ -1849,10 +2138,15 @@ export class ObraPass {
     pu.hi.value = toneAt(this.tone.hi, this.tone.hiDay, frame.day);
     pu.halo.value = frame.figures === false ? 0 : frame.day > 0.45 ? 2 : 1;
     pu.day.value = frame.day;
-    // a hachura é coisa do dia: no crepúsculo e de noite a encosta volta a ser massa (a noite já tem o meio-tom)
-    pu.hatch.value = this.hatchDay * Math.min(1, Math.max(0, (frame.day - 0.35) / 0.4));
-    // o tom por área também: de noite a mancha solta é a luz da tocha, e é ela que conta
+    // o tom por área é coisa do dia: de noite a mancha solta é a luz da tocha, e é ela que conta
     const dayK = Math.min(1, Math.max(0, (frame.day - 0.35) / 0.4));
+    // enquanto há luz no céu (ver TWILIGHT) a estrada e a trilha se veem longe e o corte do chão segue o do dia: no
+    // crepúsculo o chão já é tinta e o céu ainda é papel, e sem as beiras da estrada a metade de baixo da tela era uma
+    // massa sem forma (antes disso, uma cortina de pontos). A HACHURA não entra nessa conta: com ela cheia no
+    // crepúsculo a serra de papel ao fundo virava um campo de tracinhos de ponta a ponta (print 22)
+    const openK = frame.sun ? Math.max(dayK, twilightAt(frame.sun.y)) : dayK;
+    pu.hatch.value = this.hatchDay * dayK;
+    pu.openLight.value = openK;
     this.matchMat.uniforms.area.value = this.areaDay * dayK;
     pu.puppet.value = this.puppetDay * dayK;
     pu.skyPaper.value = frame.skyPaper ?? -1;
@@ -1862,6 +2156,11 @@ export class ObraPass {
     pu.puppetNight.value = frame.openNight === true && frame.day < 0.35 ? this.puppetDay : 0;
     pu.groundFloor.value = this.groundFloorDay * dayK;
     pu.groundFlat.value = this.groundFlatDay * dayK;
+    // ao ar livre (há sol no quadro, mesmo abaixo do horizonte) o chão é de dois tons a qualquer hora; na cripta não
+    pu.groundTwo.value = this.groundFlatDay * (frame.sun ? 1 : dayK);
+    pu.groundCut.value = NIGHT_POOL + (0.5 - NIGHT_POOL) * openK;
+    // com luz (dia, ou crepúsculo ao ar livre); de noite e na cripta o meio-tom claro fica
+    pu.paperSnap.value = this.paperSnapDay * openK;
     pu.groundLift.value = frame.groundLift ?? 1;
     (pu.camRot.value as THREE.Matrix3).setFromMatrix4(this.rot4.extractRotation(camera.matrixWorld));
     (pu.camPos.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
@@ -1890,6 +2189,7 @@ export class ObraPass {
       renderer.render(scene, camera);
       camera.layers.mask = mask;
     }
+    this.onPass?.("cor");
 
     {
       const background = scene.background;
@@ -1904,6 +2204,7 @@ export class ObraPass {
       // `userData.geoMaterial` dela (quem balança com o vento precisa balançar aqui também)
       this.meshes.length = 0;
       this.stash.length = 0;
+      this.figures = 0;
       this.hidden.length = 0;
       scene.traverseVisible(this.collect);
       for (const o of this.hidden) o.visible = false;
@@ -1923,10 +2224,19 @@ export class ObraPass {
       scene.background = background;
       scene.fog = fog;
     }
+    this.onPass?.("geometria");
 
+    this.counterchange(renderer);
+    this.onPass?.("contratroca");
     this.pass(renderer, this.prepMat, this.prep);
+    this.onPass?.("prep");
     this.pass(renderer, this.matchMat, this.cells);
+    this.onPass?.("match");
     if (this.mergeOn) this.merge(renderer, this.cells.texture, this.cells, this.cells2);
+    this.onPass?.("merge");
+    // (o MERGE termina em `cells`; o acento decidido por célula vai pra `cells2`, que é o que o FINAL lê)
+    this.pass(renderer, this.accentMat, this.cells2);
     this.pass(renderer, this.finalMat, null);
+    this.onPass?.("final");
   }
 }

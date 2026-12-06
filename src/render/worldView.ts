@@ -292,7 +292,13 @@ export class WorldView {
     this.obra.silhouetteRoot = this.bow.group;
     // a trilha pisada é desenhada no filtro, a partir do campo de distância (o tom do chão não muda)
     const tf = pathField();
-    const trailTex = new THREE.DataTexture(tf.data, tf.n, tf.n, THREE.RedFormat, THREE.UnsignedByteType);
+    // dois canais: distância ao eixo e a marca de estrada (ver ROAD_BAND no filtro)
+    const trailRg = new Uint8Array(tf.n * tf.n * 2);
+    for (let k = 0; k < tf.n * tf.n; k++) {
+      trailRg[k * 2] = tf.data[k];
+      trailRg[k * 2 + 1] = tf.road[k];
+    }
+    const trailTex = new THREE.DataTexture(trailRg, tf.n, tf.n, THREE.RGFormat, THREE.UnsignedByteType);
     trailTex.minFilter = THREE.LinearFilter;
     trailTex.magFilter = THREE.LinearFilter;
     trailTex.needsUpdate = true;

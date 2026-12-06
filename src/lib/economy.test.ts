@@ -218,20 +218,20 @@ function sinks(path: SealPath): { total: number; parts: Record<string, number> }
 }
 
 /**
- * Teto de renda ÷ gasto: 1,37 (era 1,40; a cessão para 1,43 da rodada 11 já tinha sido desfeita). O modelo é honesto nos
- * dois lados: poção fracionária (valor esperado não se arredonda), renda e dano contam os MESMOS `DRAGON_ROUNDS_PLAYED`
- * dragões, e o dano é o orçamento fixo `DUEL_DAMAGE_BUDGET` (330), não uma medida do dragão. As recompensas ficam como o
- * design as fixou (o primeiro dragão paga 120, `dragonGold`; só ele paga ouro), e a folga vem de um preço: o minério custa o
- * mesmo que a poção (`ORE_PRICE`), não 18 (e o teste lia 18 escrito à mão em vez do preço do jogo). Rodada 16: o mel (cura de
- * achado miúdo) entrou no modelo como poção que se deixa de comprar (`MINOR_HEAL_POTIONS`); com as 6 colmeias de palha a 10 de vida
- * a razão ia a 1,384 e 1,395, então `MEL_HEAL` caiu pra 5. Medido: 1,364 (devolver) e 1,368 (vender). Se passar de 1,37 é mudança de
- * verdade, não arredondamento.
+ * Teto de renda ÷ gasto: 1,35 (era 1,37, e a razão estava a 0,0016 dele: 1,3642 devolvendo o selo e 1,3684 vendendo; antes 1,40, e a cessão para
+ * 1,43 da rodada 11 já tinha sido desfeita). O modelo é honesto nos dois lados: poção fracionária (valor esperado não se arredonda), renda e
+ * dano contam os MESMOS `DRAGON_ROUNDS_PLAYED` dragões, e o dano é o orçamento fixo `DUEL_DAMAGE_BUDGET` (330), não uma medida do dragão. As
+ * recompensas ficam como o design as fixou (o primeiro dragão paga 120, `dragonGold`; só ele paga ouro), e a folga vem de dois preços: o minério
+ * custa o mesmo que a poção (`ORE_PRICE`) e o terceiro reforço de Bram custa 350 (era 320; `BESTA_PRICES`). Rodada 16: o mel (cura de achado
+ * miúdo) entrou no modelo como poção que se deixa de comprar (`MINOR_HEAL_POTIONS`); com as 6 colmeias de palha a 10 de vida a razão ia a 1,384
+ * e 1,395, então `MEL_HEAL` caiu pra 5. Medido na rodada 17: renda 1.261,1 contra gasto 954,4 devolvendo o selo (1,3213) e 1.439,1 contra 1.081,6
+ * vendendo (1,3305, a 0,0195 do teto). Se passar de 1,35 é mudança de verdade, não arredondamento.
  */
-const LIMIT = 1.37;
+const LIMIT = 1.35;
 const PATHS: readonly SealPath[] = ["devolver", "vender"];
 
 describe("economia do ouro", () => {
-  it.each(PATHS)("selo: %s. a renda de uma partida inteira não passa de 137% dos gastos que o design não anula, nem é miséria", (path) => {
+  it.each(PATHS)("selo: %s. a renda de uma partida inteira não passa de 135% dos gastos que o design não anula, nem é miséria", (path) => {
     const inc = income(path);
     const out = sinks(path);
     expect(inc.total, `renda ${JSON.stringify(inc.parts)} contra gasto ${JSON.stringify(out.parts)}`).toBeLessThanOrEqual(out.total * LIMIT);
@@ -382,8 +382,8 @@ describe("economia do ouro", () => {
     expect(chestGold(0.5)).toBe(12);
   });
 
-  it("os reforços da besta custam 100, 220 e 320, a poção 25 (20 pra amiga de Sága, 30 pra quem vendeu o selo), o minério o mesmo que a poção e o primeiro dragão paga 120 (os outros, escama e XP)", () => {
-    expect([...BESTA_PRICES]).toEqual([100, 220, 320]);
+  it("os reforços da besta custam 100, 220 e 350, a poção 25 (20 pra amiga de Sága, 30 pra quem vendeu o selo), o minério o mesmo que a poção e o primeiro dragão paga 120 (os outros, escama e XP)", () => {
+    expect([...BESTA_PRICES]).toEqual([100, 220, 350]);
     expect([POTION_PRICE, POTION_PRICE_FRIEND, POTION_PRICE_ANGRY]).toEqual([25, 20, 30]);
     expect(QUEST_GOLD.selovendido).toBe(220);
     expect(ORE_PRICE).toBe(POTION_PRICE);

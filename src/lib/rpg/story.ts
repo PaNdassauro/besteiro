@@ -350,8 +350,8 @@ export const PEDRA_BOLT_BONUS = 8;
 export const duelBoltDamage = (boltDamage: number, boltBonus: number, pedraAcordada: boolean): number =>
   boltDamage + boltBonus + (pedraAcordada ? PEDRA_BOLT_BONUS : 0);
 const BESTA_ORE = 3;
-/** Preço em ouro de cada rodada de reforço da besta (o minério vem à parte). */
-export const BESTA_PRICES: readonly number[] = [100, 220, 320];
+/** Preço em ouro de cada rodada de reforço da besta (o minério vem à parte). O terceiro subiu de 320 pra 350 na rodada 17: a razão renda ÷ gasto de `economy.test.ts` estava a 0,0016 do teto (1,3684 de 1,37) e agora fica a ~0,02 do 1,35. */
+export const BESTA_PRICES: readonly number[] = [100, 220, 350];
 const bestaDone = (s: Story): number => Math.min(BESTA_MAX, Math.round(s.boltBonus / BOLT_BONUS_STEP));
 const bestaPrice = (s: Story): number => BESTA_PRICES[Math.min(BESTA_PRICES.length - 1, bestaDone(s))];
 /** Precisa de mais minério? (baú e loja só dão enquanto a besta ainda aceita reforço) */
@@ -365,7 +365,7 @@ export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 220, peles: 45
  * Empatam em M = 10 (o modelo de poções de `economy.test.ts` dá ~10 numa partida): com menos compras que isso o selo vendido rende mais, com mais compras a amizade de Sága vence.
  */
 export const SEAL_BREAK_EVEN_POTIONS = 10;
-/** Ouro do primeiro dragão abatido: o tesouro do covil, o valor de design (120). Não é botão de economia: a folga do teto vem do preço do minério (`ORE_PRICE`). */
+/** Ouro do primeiro dragão abatido: o tesouro do covil, o valor de design (120). Não é botão de economia: a folga do teto vem do preço do minério (`ORE_PRICE`) e do terceiro reforço (`BESTA_PRICES`). */
 export const DRAGON_GOLD = 120;
 /**
  * Ouro do dragão da rodada `round`: só o primeiro paga (`DRAGON_GOLD`); do segundo em diante o prêmio é escama e XP,

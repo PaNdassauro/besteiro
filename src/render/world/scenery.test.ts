@@ -134,13 +134,17 @@ describe("cenário alto: a malha cumpre o que os dados declaram", () => {
       };
       expect(widthAt(GALLOWS.shoulders), `${at}: ombros`).toBeGreaterThanOrEqual(GALLOWS.cageW - 0.05);
       expect(widthAt(GALLOWS.head), `${at}: cabeça`).toBeLessThan(widthAt(GALLOWS.shoulders) - 0.4);
-      expect(widthAt(GALLOWS.feet + 0.25), `${at}: pés`).toBeLessThan(widthAt(GALLOWS.shoulders) - 0.7);
+      // rodada 17: braços e pernas SOLTOS, cada um com vão de céu: as mãos abrem a mais de 1,2 m do eixo do corpo, dos dois lados, e os pés a mais de 0,4 m
+      for (const sg of [-1, 1]) {
+        expect(loc.filter((p) => p.h > 1.9 && p.h < 2.6 && Math.abs(p.u - GALLOWS.cageX) < 2.2 && sg * (p.u - GALLOWS.cageX) > 1.2).length, `${at}: mão ${sg}`).toBeGreaterThan(0);
+        expect(loc.filter((p) => Math.abs(p.u - GALLOWS.cageX) < 1.5 && Math.abs(p.h - GALLOWS.feet) < 0.4 && sg * (p.u - GALLOWS.cageX) > 0.4).length, `${at}: pé ${sg}`).toBeGreaterThan(0);
+      }
       // a escora: uma barra em diagonal entre o poste (embaixo, a 0,6 m dele) e o braço (em cima, a 2,8 m): os dois pés dela existem
       expect(loc.filter((p) => p.u > 0.2 && p.u < 1.1 && p.h > 4.2 && p.h < 5.3).length, `${at}: pé da escora no poste`).toBeGreaterThan(0);
       expect(loc.filter((p) => p.u > 2.3 && p.u < 3.3 && p.h > 6.3 && p.h < 7.5 && Math.abs(p.w) < 0.6).length, `${at}: pé da escora no braço`).toBeGreaterThan(0);
       const bodyH = Math.max(...body.map((p) => p.h)) - Math.min(...body.map((p) => p.h));
       const bodyW = Math.max(...body.map((p) => p.u)) - Math.min(...body.map((p) => p.u));
-      expect(bodyH, `${at}: altura do corpo`).toBeGreaterThanOrEqual(2.5 * bodyW);
+      expect(bodyH, `${at}: altura do corpo`).toBeGreaterThanOrEqual(1.1 * bodyW); // com os braços abertos (3,6 m) o corpo ainda é mais alto que largo
       const rope = loc.filter((p) => Math.abs(p.u - GALLOWS.cageX) < 0.2 && p.h > 6.3 && p.h < 7.1);
       expect(rope.length, `${at}: corda visível`).toBeGreaterThan(0);
       // sem segunda perna nem grade: abaixo do braço e do corpo (h < 2,9) só o poste (e a base baixa)

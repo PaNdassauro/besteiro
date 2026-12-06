@@ -292,3 +292,36 @@ describe("Builder (enrolamento das faces)", () => {
     outward((b) => b.bar([0, 0, 0], [1, 2, 3], 0.2, 0.5), [0.5, 1, 1.5]);
   });
 });
+
+// Rodada 17 (Kenji): a barra de osso sem tampa mostrava o oco a menos de 2 m. A ponta livre voltada pra cima ou pro lado leva tampa; a face de
+// baixo das barras deitadas, que nunca se vê, saiu: o saldo de triângulos só desce (a cena do dragão está com 0,2% de folga).
+describe("esqueleto (ossada de viajante e alforje caído)", () => {
+  /** Triângulos da peça `bones` antes de a barra ganhar tampa na ponta livre (medido na rodada 16, w = 1,6 e seed 1). */
+  const BONES_TRIS_BEFORE = 294;
+  const tris = (kind: StructureKind, seed: number): THREE.BufferGeometry => buildStructure(make(kind, seed)).solid;
+
+  it("a peça bones gasta menos triângulos que antes, em qualquer semente", () => {
+    for (const seed of [1, 2, 3, 7, 11]) expect(tris("bones", seed).getAttribute("position").count / 3, `seed ${seed}`).toBeLessThanOrEqual(BONES_TRIS_BEFORE);
+  });
+
+  it("a traseira da espinha tem tampa (dois triângulos num plano só, que fecha o oco)", () => {
+    const pos = tris("bones", 1).getAttribute("position");
+    // a espinha vai de z = -0,95 a 0,25 (skeleton(m, r, 0, -0,3)); a tampa é o plano z = 0,25
+    let caps = 0;
+    for (let t = 0; t < pos.count; t += 3) {
+      const zs = [0, 1, 2].map((k) => pos.getZ(t + k));
+      const ys = [0, 1, 2].map((k) => pos.getY(t + k));
+      const xs = [0, 1, 2].map((k) => pos.getX(t + k));
+      if (zs.every((z) => Math.abs(z - 0.25) < 0.01) && Math.max(...ys) < 0.2 && Math.abs(Math.max(...xs) - Math.min(...xs)) < 0.1 && Math.abs(Math.min(...xs)) < 0.06) caps++;
+    }
+    expect(caps, "triângulos da tampa da espinha").toBeGreaterThanOrEqual(2);
+  });
+
+  it("nenhuma face de baixo das barras deitadas fica de fora do que se vê: o esqueleto continua com a mesma altura e planta", () => {
+    const g = tris("bones", 1);
+    g.computeBoundingBox();
+    const b = g.boundingBox as THREE.Box3;
+    expect(b.max.y).toBeGreaterThanOrEqual(0.2);
+    expect(b.max.z - b.min.z).toBeGreaterThanOrEqual(2);
+  });
+});

@@ -72,8 +72,11 @@
       #cross.focus {
         color: var(--accent);
       }
+      /* faixa fixa no pé da tela (`placePrompt`): nunca em cima da peça no meio; texto longo quebra em vez de bater nas barras */
       #prompt {
         text-align: center;
+        white-space: pre-wrap;
+        max-width: min(70ch, 100vw);
       }
       #toasts {
         left: 16px;

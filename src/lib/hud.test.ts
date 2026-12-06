@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { growlLine, growlMix, GROWL_BEHIND_PAN, COMPASS_SPAN, introduceNames, slamLine, wrapText, CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassFocus, compassMarks, FOCUS_GLYPH, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
+import { growlLine, growlMix, GROWL_BEHIND_PAN, COMPASS_SPAN, introduceNames, slamLine, wrapText, CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassFocus, compassMarks, FOCUS_GLYPH, MARK_MERGE_COLS, CENTER_CLEAR, centerWindow, overlaps, promptBox, PROMPT_ROWS_FROM_BOTTOM, type Box, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
 import { finds } from "./world/finds";
 import { PLACES } from "./world/layout";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
@@ -341,6 +341,171 @@ describe("sinais nunca colados", () => {
     expect(s).toHaveLength(W);
     expect(s[W - 1]).toBe("?");
     expect(s[W - 2]).toBe(" ");
+  });
+});
+
+describe("marcadores do mesmo sinal a menos de duas colunas viram um só", () => {
+  const W = 41;
+  const SPAN = Math.PI / 2;
+  const step = SPAN / (W - 1);
+  const at = (cols: number): number => -cols * step; // `cols` colunas à direita do centro (coluna 20)
+  const q = (cols: number, name = "x"): Marker => ({ yaw: at(cols), glyph: "?", name, dist: 100 });
+
+  it("a régua é de duas colunas", () => {
+    expect(MARK_MERGE_COLS).toBe(2);
+  });
+
+  it("três `?` na mesma borda (colunas 37, 38 e 39) saem como `?3`, não como três sinais coladas", () => {
+    const s = compassMarks(0, W, SPAN, [q(17), q(18), q(19)]);
+    expect(s.trim()).toBe("?3");
+    expect(s.match(/\?/gu)).toHaveLength(1);
+  });
+
+  it("dois na mesma coluna e dois em colunas vizinhas contam, e ninguém some sem aviso", () => {
+    expect(compassMarks(0, W, SPAN, [q(5), q(5)]).trim()).toBe("?2");
+    expect(compassMarks(0, W, SPAN, [q(5), q(6)]).trim()).toBe("?2");
+    expect(compassMarks(0, W, SPAN, [q(5), q(6), q(6), q(5)]).trim()).toBe("?4");
+  });
+
+  it("a duas colunas de distância eles seguem separados (um espaço entre os dois)", () => {
+    const s = compassMarks(0, W, SPAN, [q(5), q(7)]);
+    expect(s.trim()).toBe("? ?");
+    expect(s.indexOf("?", s.indexOf("?") + 1) - s.indexOf("?")).toBe(2);
+  });
+
+  it("junta em cadeia: 3 vizinhos de um em um viram um só mesmo com 2 colunas entre as pontas", () => {
+    expect(compassMarks(0, W, SPAN, [q(2), q(3), q(4)]).trim()).toBe("?3");
+  });
+
+  it("o `?` em foco que junta outros sai como `[?3]` e a legenda segue falando dele", () => {
+    const marks = [q(0, "Cabana do Ermitão Mudo"), q(1, "Outro"), q(-1, "Mais um")];
+    const focus = compassFocus(0, marks, undefined, "Cace lobos.");
+    expect(focus).not.toBeNull();
+    const row = compassMarks(0, W, SPAN, marks, focus);
+    expect(row.trim()).toBe("[?3]");
+    expect(row).toHaveLength(W);
+    expect(compassCaption(0, 61, marks, undefined, "Cace lobos.")).toContain(`${FOCUS_GLYPH} ${focus?.name}`);
+  });
+
+  it("o foco sozinho segue `[?]` e os outros, longe, seguem simples", () => {
+    const marks = [q(0, "Foco"), q(10, "Longe")];
+    const row = compassMarks(0, W, SPAN, marks, marks[0]);
+    expect(row).toMatch(/ \[\?\] /u);
+    expect(row.match(/\?/gu)).toHaveLength(2);
+    expect(row).not.toMatch(/\d/u);
+  });
+
+  it("sinais diferentes não se juntam, e o `!` (pin) fica de fora da contagem", () => {
+    const s = compassMarks(0, W, SPAN, [q(0), { yaw: at(0), glyph: "!", pin: true }, { yaw: at(1), glyph: "o" }]);
+    expect(s.replace(/ /g, "")).toContain("!");
+    expect(s).not.toMatch(/\d/u);
+  });
+
+  it("o contador não cola em outro sinal e a linha tem sempre a largura da faixa", () => {
+    const row = compassMarks(0, W, SPAN, [q(-19), q(-18), q(-17), { yaw: at(-14), glyph: "o" }, { yaw: at(19), glyph: "!", pin: true }]);
+    expect(row).toHaveLength(W);
+    expect(row).not.toMatch(/\S\S\S\S/u);
+    expect(row).toMatch(/^ *\?3 +o /u);
+  });
+
+  it("propriedade: com marcadores soltos (varios `?` espalhados) a soma das contagens mostradas é a de marcadores que cabem na faixa", () => {
+    // 1 a 6 `?`, rumos sorteados de uma semente fixa: nenhum some sem virar contagem
+    let seed = 7;
+    const rnd = (): number => {
+      seed = (seed * 1103515245 + 12345) % 2147483648;
+      return seed / 2147483648;
+    };
+    for (let run = 0; run < 200; run++) {
+      const n = 1 + Math.floor(rnd() * 6);
+      const marks = Array.from({ length: n }, () => q(Math.floor(rnd() * 41) - 20));
+      const row = compassMarks(0, W, SPAN, marks);
+      let shown = 0;
+      for (const m of row.matchAll(/\?(\d*)/gu)) shown += m[1] === "" ? 1 : Number(m[1]);
+      // um grupo pode ficar sem lugar (a vizinhança toda ocupada), mas nunca mostra mais do que existe
+      expect(shown).toBeLessThanOrEqual(n);
+      expect(shown).toBeGreaterThan(0);
+      expect(row).toHaveLength(W);
+    }
+  });
+});
+
+describe("o aviso [E] não tapa a peça do meio da tela", () => {
+  // tamanhos do HUD de verdade: célula de ~9 × 18 px, caixa de 15 px de fonte com 3 + 9 px de margem
+  const cell = (W: number, H: number): { cw: number; ch: number } => {
+    const { cols, rows } = gridFor(W, H, 18);
+    return { cw: W / cols, ch: H / rows };
+  };
+  const SCREENS: readonly [number, number][] = [[1280, 720], [1920, 1080], [1024, 768], [800, 600], [390, 844], [844, 390]];
+  /** O texto mais comprido que o jogo põe no aviso: o do santuário, com "[E] ". */
+  const LONGEST = "[E] beber da água do santuário: encher os frascos, até 3 (1/3)";
+  const sizeOf = (text: string, cw: number, ch: number, W: number): { w: number; h: number } => {
+    const maxCols = Math.min(text.length, 70, Math.floor((W - 18) / 9)); // `max-width: min(70ch, 100vw)` do CSS: quebra em vez de crescer
+    const lines = Math.ceil(text.length / maxCols);
+    return { w: Math.ceil((maxCols * 9 + 18) / cw) * cw, h: Math.ceil((lines * 19.5 + 6) / ch) * ch };
+  };
+
+  it("a janela livre é de 30% da largura por 40% da altura, centrada", () => {
+    expect(CENTER_CLEAR).toEqual({ w: 0.3, h: 0.4 });
+    const c = centerWindow(1000, 500);
+    expect(c).toEqual({ left: 350, top: 150, w: 300, h: 200 });
+  });
+
+  it("em toda tela, com o texto mais longo ou o mais curto, o aviso não entra na janela livre e fica dentro da tela", () => {
+    for (const [W, H] of SCREENS) {
+      const { cw, ch } = cell(W, H);
+      for (const text of ["[E] falar com Odila", LONGEST]) {
+        const { w, h } = sizeOf(text, cw, ch, W);
+        // as barras de baixo no lugar delas (vida à esquerda, munição à direita)
+        const others: Box[] = [
+          { left: 2 * cw, top: H - ch - 3 * ch, w: 24 * cw, h: 3 * ch },
+          { left: W - 2 * cw - 26 * cw, top: H - ch - 4 * ch, w: 26 * cw, h: 4 * ch },
+        ];
+        const b = promptBox(W, H, cw, ch, w, h, others);
+        expect(overlaps(b, centerWindow(W, H)), `${W}x${H} ${text}`).toBe(false);
+        expect(b.top, `${W}x${H}`).toBeGreaterThanOrEqual(0);
+        expect(b.top + b.h, `${W}x${H}`).toBeLessThanOrEqual(H);
+        expect(b.left, `${W}x${H}`).toBeGreaterThanOrEqual(0);
+      }
+    }
+  });
+
+  it("numa tela larga ele fica no pé, centrado, na linha das barras e sem tocar nelas", () => {
+    const W = 1280;
+    const H = 720;
+    const { cw, ch } = cell(W, H);
+    const { w, h } = sizeOf(LONGEST, cw, ch, W);
+    const others: Box[] = [
+      { left: 2 * cw, top: H - ch - 2 * ch, w: 22 * cw, h: 2 * ch },
+      { left: W - 2 * cw - 25 * cw, top: H - ch - 3 * ch, w: 25 * cw, h: 3 * ch },
+    ];
+    const b = promptBox(W, H, cw, ch, w, h, others);
+    expect(b.top + b.h).toBeCloseTo(H - PROMPT_ROWS_FROM_BOTTOM * ch, 6);
+    expect(Math.abs(b.left + b.w / 2 - W / 2)).toBeLessThanOrEqual(cw);
+    for (const o of others) expect(overlaps(b, o)).toBe(false);
+  });
+
+  it("numa tela estreita, onde as barras de baixo bateriam nele, sobe uma linha por vez até sair delas, sem passar do meio", () => {
+    const W = 600;
+    const H = 800;
+    const { cw, ch } = cell(W, H);
+    const w = 40 * cw;
+    const h = ch;
+    const wide: Box = { left: 0, top: H - 6 * ch, w: W, h: 5 * ch };
+    const b = promptBox(W, H, cw, ch, w, h, [wide]);
+    expect(overlaps(b, wide)).toBe(false);
+    expect(b.top).toBeLessThan(wide.top);
+    expect(overlaps(b, centerWindow(W, H))).toBe(false);
+    // e se nem subindo cabe, para antes da janela livre (nunca em cima da peça)
+    const everything: Box = { left: 0, top: 0, w: W, h: H };
+    expect(overlaps(promptBox(W, H, cw, ch, w, h, [everything]), centerWindow(W, H))).toBe(false);
+  });
+
+  it("antes (62% da altura) caía na janela livre: a régua pega o defeito", () => {
+    const W = 1280;
+    const H = 720;
+    const { ch } = cell(W, H);
+    const old: Box = { left: 480, top: Math.round((H * 0.62) / ch) * ch, w: 300, h: 2 * ch };
+    expect(overlaps(old, centerWindow(W, H))).toBe(true);
   });
 });
 

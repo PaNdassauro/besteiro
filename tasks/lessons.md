@@ -218,3 +218,24 @@
 - **Trabalhador que muda peça de lugar muda a régua de outro.** As canoas foram pra borda da mata (certo pra imagem)
   e abriram dois pontos cegos na densidade, que era de outro trabalhador e já tinha sido medida. Quem junta roda a
   suíte inteira DEPOIS do último trabalhador, não confia na medida que cada um fez no meio.
+
+## Rodada 17
+- **O dono de um vermelho se MEDE no pixel, não se deduz da coluna.** Na rodada 16 eu disse que cada célula vermelha
+  solta era fogueira, lanterna ou mastro "visto de longe" olhando o que havia ao longo da coluna da tela. Três das
+  cinco eram olhos de lobo a 48–171 m (o olho tem tamanho mínimo de uma célula a qualquer distância) e uma era uma
+  lanterna a 71 m no canto da tela, onde o corte usava profundidade em vez de distância. A medida certa projeta os
+  vértices de cada malha de brilho na tela e diz qual cai no pixel e a que distância.
+- **Lista de pixels do crítico se confere na galeria nova antes de dizer que fechou.** Eu marquei "vermelho com dono"
+  como fechado sem reabrir os cinco recortes que a crítica deu; a crítica reabriu e os cinco estavam lá.
+- **Fila de prints é da máquina, não do agente.** Oito Chromium por software mais vinte processos de simulação
+  levaram a carga a 64 em 12 núcleos e TODO print estourou o tempo (também na cópia congelada: não era o shader).
+  Regra: print só com `flock` numa trava comum, simulação com no máximo 3 processos, e isso escrito nas regras de quem
+  trabalha em paralelo antes de soltar o primeiro.
+- **Antes de teorizar sobre um defeito de imagem, despeje o PREP naquele retângulo, com o tom em dígitos.** O
+  "trapézio pontilhado" do print 84 não era trilha: era a face de cima de um tronco deitado, com tom 0,93 em xadrez
+  de Bayer. Mexi no miolo da trilha na sombra por hipótese, o print não mudou, e a mudança teve de ser desfeita. O
+  despejo com limiar (papel / tinta / meio) escondia o defeito: 0,93 contava como papel.
+- **Curva de nível vista de cima é régua.** Do cume, toda curva de nível de uma encosta que desce é uma horizontal
+  na tela: passo do mundo não resolve. Encosta bem abaixo do olho não leva curva.
+- **Dois Vite na mesma pasta de cache se corrompem** ("Multiple instances of Three.js"): cada servidor extra com
+  `cacheDir` próprio.

@@ -1,7 +1,7 @@
 import { createDragon, damageMult, spineRadius, stepDragon, type Dragon } from "./dragon";
 import { bodyCenter, createPlayer, eyePos, lookDir, stepPlayer, NO_INPUT, type Input, type Player } from "./player";
 import { T } from "./tuning";
-import { baseStats, offerUpgrades, upgradeById, type Stats } from "./upgrades";
+import { baseStats, fanFactor, offerUpgrades, upgradeById, type Stats } from "./upgrades";
 import { add, dist, lerp, scale, segSphere, type V3 } from "./vec";
 
 export type Status = "playing" | "won" | "lost";
@@ -196,7 +196,7 @@ function stepBow(s: State, input: Input, dt: number): void {
       vel: scale(dir, T.boltSpeed),
       ttl: T.boltTtl,
       stuck: false,
-      dmg: s.stats.boltDamage * (i === 0 ? 1 : 0.5) * (focus ? T.focusMult : 1),
+      dmg: s.stats.boltDamage * fanFactor(i) * (focus ? T.focusMult : 1),
       focus,
     });
   }

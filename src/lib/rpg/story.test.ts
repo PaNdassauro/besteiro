@@ -352,7 +352,7 @@ describe("missões paralelas", () => {
     expect(s.quests.selo.done).toBe(true);
   });
 
-  it("besta nova: três melhorias (100, 220 e 320 de ouro), preço sobe, depois não tem mais", () => {
+  it("besta nova: três melhorias (100, 220 e 350 de ouro), preço sobe, depois não tem mais", () => {
     const s = createStory();
     s.gold = 1000;
     say(s, "bram", "falar da besta");
@@ -365,7 +365,7 @@ describe("missões paralelas", () => {
       prices.push(before - s.gold);
       expect(s.boltBonus).toBe(4 * (n + 1));
     }
-    expect(prices).toEqual([100, 220, 320]);
+    expect(prices).toEqual([100, 220, 350]);
     expect(s.quests.besta.done).toBe(true);
     expect(s.items.minerio).toBe(0);
     const t: Talk = { npc: "bram", node: "besta" };

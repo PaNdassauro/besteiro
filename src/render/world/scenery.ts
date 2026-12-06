@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { groundAt } from "../../lib/world/field";
 import { SCENERY, SCENERY_KIND, type Scenery } from "../../lib/world/scenery";
 import { CUT_GEO_MATERIAL } from "../obra";
-import { Builder } from "../structures";
+import { BOT, Builder, TOP } from "../structures";
 
 /**
  * Cenário alto de campo aberto: moinho quebrado, forca de gibão e cruzeiro de pedra (dois de cada, `lib/world/scenery.ts`
@@ -77,32 +77,40 @@ function windmill(b: Builder, f: Frame): void {
  * "porta" é o triângulo da escora (porta não tem) e o corpo ser mais largo nos ombros que nos pés. Sem grade, sem barra fina, sem
  * segunda perna. O braço corre no eixo x local, então com `yaw` ele fica de perfil pra quem chega.
  */
-export const GALLOWS = { post: 1.2, height: 8, arm: 1, reach: 4.4, brace: 0.8, rope: 0.35, cageW: 1.5, cageH: 4.05, cageX: 4, feet: 1.65, shoulders: 4.5, head: 5.7 } as const;
+export const GALLOWS = { post: 1.2, height: 8, arm: 1, reach: 4.4, brace: 0.8, rope: 0.35, cageW: 1.5, cageH: 4.05, cageX: 4, feet: 1.65, shoulders: 4.2, head: 5.7 } as const;
+/** O enforcado (rodada 17), maior que o natural pra se ler a 30 m (1 célula ≈ 0,4 × 0,67 m): cabeça, tronco, DOIS braços soltos e DUAS pernas, com céu entre todos. */
+export const HANGED = { headW: 1.0, headH: 1.0, neck: 0.5, torsoW: 1.5, waistW: 1.0, torsoH: 1.4, limb: 0.55, armOut: 1.55, legOut: 0.7 } as const;
 
 function gallows(b: Builder, f: Frame): void {
   const G = GALLOWS;
+  const H = HANGED;
   const armY = G.height - G.arm / 2; // o topo do braço é o topo do poste
   const base = at(f, 0, -0.1, 0);
-  b.box(2.6, 0.45, 2.6, base[0], base[1], base[2], STONE, { ry: f.yaw }); // base baixa
+  b.box(2.6, 0.45, 2.6, base[0], base[1], base[2], STONE, { ry: f.yaw, skip: BOT }); // base baixa
   b.bar(at(f, 0, -0.1, 0), at(f, 0, G.height, 0), G.post, DARK); // o poste
   b.bar(at(f, -G.post / 2, armY, 0), at(f, G.reach, armY, 0), G.arm, DARK); // o braço, de um lado só
   b.bar(at(f, G.post / 2, armY - 2.8, 0), at(f, 2.8, armY - G.arm / 2, 0), G.brace, DARK); // a escora em diagonal
-  // a corda e o corpo: cabeça, pescoço, ombros, tronco que afina, pernas juntas e pés, tudo cheio e em tinta
   const ropeTop = armY - G.arm / 2;
   const headTop = ropeTop - 1.3;
-  b.bar(at(f, G.cageX, ropeTop, 0), at(f, G.cageX, headTop, 0), G.rope, DARK);
-  const W = G.cageW;
-  const part = (wb: number, db: number, wt: number, dt: number, h: number, y: number): void => {
+  b.bar(at(f, G.cageX, ropeTop, 0), at(f, G.cageX, headTop, 0), G.rope, DARK); // a corda
+  const part = (wb: number, db: number, wt: number, dt: number, h: number, y: number, skip = 0): void => {
     const p = at(f, G.cageX, y, 0);
-    b.prism(wb, db, wt, dt, h, p[0], p[1], p[2], DARK, { ry: f.yaw });
+    b.prism(wb, db, wt, dt, h, p[0], p[1], p[2], DARK, { ry: f.yaw, skip });
   };
-  const headBase = headTop - 0.9;
-  part(0.7, 0.7, 0.9, 0.9, 0.9, headBase); // a cabeça, um pouco mais larga em cima
-  part(0.4, 0.4, 0.4, 0.4, 0.35, headBase - 0.3); // o pescoço fino
-  const torsoBase = headBase - 0.3 - 1.4;
-  part(W * 0.7, 0.7, W, 0.8, 1.4, torsoBase); // o tronco: ombros de 1,5 m, cintura de 1,05
-  part(0.55, 0.5, W * 0.7, 0.7, 1.3, torsoBase - 1.3); // as pernas juntas, afinando até os pés
-  part(0.6, 0.8, 0.55, 0.5, 0.25, G.feet); // os pés
+  const headBase = headTop - H.headH;
+  part(H.headW * 0.8, H.headW * 0.8, H.headW, H.headW, H.headH, headBase); // a cabeça, mais larga em cima
+  const neckBase = headBase - H.neck;
+  part(0.35, 0.35, 0.35, 0.35, H.neck + 0.05, neckBase, BOT | TOP); // o pescoço fino: um vão de céu entre a cabeça e os ombros
+  const torsoBase = neckBase - H.torsoH;
+  part(H.waistW, 0.7, H.torsoW, 0.8, H.torsoH, torsoBase, TOP); // o tronco: ombros de 1,5 m, cintura de 1 m
+  // os braços soltos, pendendo dos ombros e abrindo pra fora: vão de céu entre cada um e o tronco
+  const shoulderY = torsoBase + H.torsoH - 0.3;
+  const handY = shoulderY - 1.7;
+  for (const sg of [-1, 1]) {
+    b.bar(at(f, G.cageX + sg * (H.torsoW / 2), shoulderY, 0), at(f, G.cageX + sg * H.armOut, handY, 0), H.limb, DARK, ENDS);
+    // as pernas, afastadas: pendem da cintura e abrem um pouco
+    b.bar(at(f, G.cageX + sg * 0.3, torsoBase + 0.1, 0), at(f, G.cageX + sg * H.legOut, G.feet + 0.3, 0), H.limb + 0.1, DARK, ENDS);
+  }
 }
 
 /**

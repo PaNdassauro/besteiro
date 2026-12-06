@@ -1,4 +1,4 @@
-import { createDragon, swoopTellSeconds, type DragonMode } from "./dragon";
+import { createDragon, spineRadius, swoopTellSeconds, type DragonMode } from "./dragon";
 import { createGame, step } from "./game";
 import { NO_INPUT } from "./player";
 import { T } from "./tuning";
@@ -31,6 +31,34 @@ export function insideStone(x: number, y: number, z: number): string | null {
   return null;
 }
 
+/** Abaixo deste raio do centro (m) nenhuma pedra do anel está ao alcance de uma esfera do corpo (as pedras ficam a ~35 m, a esfera tem até 1,5 m). */
+const INSIDE_FROM_R = 30;
+
+/**
+ * Quanto (m, em planta) a ESFERA de raio `radius` centrada em (x, y, z) (coordenadas do duelo) entra na CAIXA da pedra mais fundo: o raio menos
+ * a distância do centro à caixa, 0 se a esfera não a toca (ou passa por cima do topo). É a medida do crítico (rodada 16, Dário): o teste de
+ * `insideStone` só olha o centro da vértebra, e o corpo do dragão tem até 1,5 m de raio. O portal fica fora (as pernas dele não barram o rasante).
+ */
+export function sphereInsideStone(x: number, y: number, z: number, radius: number): number {
+  if (Math.hypot(x, z) < INSIDE_FROM_R) return 0;
+  const ring = peakRing();
+  const wx = x + ring.cx;
+  const wz = z + ring.cz;
+  let worst = 0;
+  for (const st of ring.stones) {
+    if (st.portal || y - radius > st.h) continue;
+    const c = Math.cos(st.yaw);
+    const s = Math.sin(st.yaw);
+    const dx = wx - st.x;
+    const dz = wz - st.z;
+    const lx = dx * c - dz * s;
+    const lz = dx * s + dz * c;
+    const d = Math.hypot(Math.max(0, Math.abs(lx) - st.w / 2), Math.max(0, Math.abs(lz) - st.d / 2));
+    worst = Math.max(worst, radius - d);
+  }
+  return worst;
+}
+
 /** O jogador corre de lado (`side`) e esquiva `dashAfter` s depois do fim do aviso (null = não esquiva). */
 export type Move = { side: -1 | 0 | 1; dashAfter: number | null };
 
@@ -50,6 +78,8 @@ export type Pass = {
   hit: { t: number; dmg: number } | null;
   /** o primeiro ponto da espinha que entrou numa pedra, descrito */
   clash: string | null;
+  /** o quanto a esfera de uma vértebra entrou na caixa de uma pedra, no pior quadro e na pior vértebra (`sphereInsideStone`, com `spineRadius`) */
+  maxInside: number;
   /** o ponto mais longe do centro que a espinha alcançou */
   peakR: number;
   /** a maior subida de uma vértebra num quadro (m), contando só as que estão a menos de `RISE_RADIUS` do centro */
@@ -80,7 +110,7 @@ export function swoopAt(level: number, seed: number, px: number, pz: number, mov
   s.dragon.mode = "swoopTell";
   s.dragon.t = 0;
   s.dragon.anchor = v3(head.x, head.y + 4, head.z);
-  const out: Pass = { hit: null, clash: null, peakR: 0, maxRise: 0, playerR: 0, maxPlan: 0, maxLift: 0, endedFar: false };
+  const out: Pass = { hit: null, clash: null, maxInside: 0, peakR: 0, maxRise: 0, playerR: 0, maxPlan: 0, maxLift: 0, endedFar: false };
   const tell = swoopTellSeconds(s.dragon);
   const total = tell + 6;
   let left = false;
@@ -102,6 +132,7 @@ export function swoopAt(level: number, seed: number, px: number, pz: number, mov
         out.maxPlan = Math.max(out.maxPlan, Math.hypot(v.x - prev[i].x, v.z - prev[i].z));
         out.maxLift = Math.max(out.maxLift, Math.abs(v.y - prev[i].y));
       }
+      out.maxInside = Math.max(out.maxInside, sphereInsideStone(v.x, v.y, v.z, spineRadius(i)));
       const c = insideStone(v.x, v.y, v.z);
       if (c && !out.clash) out.clash = `${c} em (${v.x.toFixed(1)}, ${v.y.toFixed(1)}, ${v.z.toFixed(1)}) t=${t.toFixed(2)}`;
     }
@@ -116,13 +147,13 @@ export function swoopAt(level: number, seed: number, px: number, pz: number, mov
   return out;
 }
 
-/** Roda `fn` com o dragão SEM desviar das pedras (`T.ringMargin` 0): o rasante de antes do anel, a régua do que se perde. */
+/** Roda `fn` com o dragão SEM desviar das pedras (`T.ringInside` infinito): o rasante de antes do anel, a régua do que se perde. */
 export function withoutRing<R>(fn: () => R): R {
-  const saved = T.ringMargin;
-  Object.assign(T, { ringMargin: 0 });
+  const saved = T.ringInside;
+  Object.assign(T, { ringInside: Infinity });
   try {
     return fn();
   } finally {
-    Object.assign(T, { ringMargin: saved });
+    Object.assign(T, { ringInside: saved });
   }
 }

@@ -111,9 +111,16 @@ const LANTERN_R = 0.6;
 const LANTERN_FAR = 110;
 const BEAD_TRIS = 8; // octaedro
 export const TRI_BUDGET = 300;
+/** Grossura do poste da marca de batedor: a 12 m são 2 colunas. */
+export const MARCA_POST = 0.4;
 /** Lados de cada fiada do cesto da colmeia e trechos de cada costela da ossada: a 8 m um lado tem 2 a 3 células, mais que isso não se lê. */
 export const HIVE_SIDES = 8;
 export const RIB_SEGMENTS = 4;
+/** Quanto cada barra da costela passa da junta (m): com 45° de dobra e 0,22 m de grossura, a cunha aberta pede ~0,05. */
+export const RIB_JOINT = 0.06;
+/** O crânio da ossada (x local do centro da cabeça) e a galhada: duas pás em leque de 1,3 × 1 m, uma de cada lado do crânio, com vão de céu entre elas. */
+export const SKULL = { x: -1.35 } as const;
+export const ANTLER = { reach: 1.1, y: 1.75, base: 0.6, w: 1.3, h: 1.0, z: 0.35 } as const;
 /** Quanto a lanterna cresce de noite, no máximo (de dia fica do tamanho que é). */
 const LANTERN_GROW = 3;
 
@@ -434,36 +441,39 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
       acc.solid.bar([2.7, -0.3, 0.3], [2.65, 0.95, 0.3], 0.3, INK, ENDS);
     });
   },
-  // marca de batedor (rodada 16): poste com uma travessa larga (4,2 m) e TRÊS tiras de pano ESTREITAS (0,5 m) e COMPRIDAS (2,3 a 2,9 m,
-  // quase até o chão) que pendem soltas e tortas, cada uma pra um lado, em dois planos cruzados (lê de qualquer rumo). Eram painéis de
-  // 0,9 × 2 m, curtos e quase retos: "uma placa". Tira fina e longa, de ponta torta e rabo de andorinha, lê como pano que balança. O poste
-  // fica numa PONTA da travessa (um ⊢: no meio escondia a tira do centro). Gira com o miúdo
+  // marca de batedor (rodada 17): UM poste só, torto (dois lanços que dobram no meio), e TRÊS tiras de pano penduradas de um lado só, abertas
+  // em leque (quase em pé, meio de lado, quase deitada pelo vento) a alturas diferentes. Na rodada 16 era um poste com travessa de 4,2 m e as
+  // tiras penduradas dela: "portão" (74). Sem travessa não há moldura: o que lê é um tronco tombado pra um lado com trapos amarrados no alto. Dois
+  // planos cruzados por tira (lê de qualquer rumo); gira com o miúdo
   marca(acc, x, z) {
     const rot = broadside(x, z);
-    const INK = 0.3;
     local(acc, x, z, rot, () => {
-      const barY = 3.4;
-      acc.solid.bar([-1.9, -0.3, 0], [-1.9, barY + 0.3, 0], 0.36, INK, ENDS);
-      acc.solid.bar([-2.1, barY, 0], [2.1, barY, 0], 0.32, INK, ENDS);
-      const strips: readonly { u: number; len: number; swing: number; tone: number }[] = [
-        { u: -0.7, len: 2.5, swing: 0.4, tone: RIBBON_DARK },
-        { u: 0.5, len: 2.9, swing: -0.3, tone: CANVAS_PALE },
-        { u: 1.7, len: 2.3, swing: 0.25, tone: RIBBON_DARK },
+      // o poste: dois lanços grossos que dobram a 1,5 m (o de baixo pende pra -x, o de cima volta); o pé fica a 0 e o topo a 3,7 m
+      const knee: V3 = [-0.35, 1.5, 0];
+      const topPt: V3 = [0.05, 3.7, 0];
+      acc.solid.bar([0, -0.3, 0], knee, MARCA_POST, 0.3, ENDS | BOT);
+      acc.solid.bar(knee, topPt, MARCA_POST * 0.85, 0.3, ENDS);
+      // as tiras saem do poste em +x (um lado só), amarradas em três alturas, e abrem em leque
+      const strips: readonly { y: number; len: number; swing: number; tone: number }[] = [
+        { y: 3.45, len: 2.0, swing: 0.2, tone: CANVAS_PALE },
+        { y: 3.0, len: 1.8, swing: 0.75, tone: RIBBON_DARK },
+        { y: 2.5, len: 1.6, swing: 1.3, tone: CANVAS_PALE },
       ];
+      const px = (y: number): number => knee[0] + ((topPt[0] - knee[0]) * (y - knee[1])) / (topPt[1] - knee[1]); // x do poste na altura y
       for (const s of strips) {
-        const w0 = 0.5;
-        const w1 = 0.4;
+        const w0 = 0.55;
+        const w1 = 0.45;
         const dx = Math.sin(s.swing) * s.len;
         const dy = Math.cos(s.swing) * s.len;
-        const top = barY - 0.16;
-        // plano ao longo da travessa e plano perpendicular; a borda de baixo tem o entalhe do rabo de andorinha
+        const x0 = px(s.y) + MARCA_POST * 0.5;
+        // plano ao longo de +x e plano perpendicular; a borda de baixo tem o entalhe do rabo de andorinha
         for (const [ax, az] of [[1, 0], [0, 1]] as const) {
-          const P = (w: number, d: number, h: number): V3 => [s.u + d + ax * w, h, az * w];
-          const tl = P(-w0 / 2, 0, top);
-          const tr = P(w0 / 2, 0, top);
-          const br = P(w1 / 2, dx, top - dy);
-          const nt = P(0, dx, top - dy + 0.45);
-          const bl = P(-w1 / 2, dx, top - dy);
+          const P = (w: number, d: number, h: number): V3 => [x0 + d + ax * w, h, az * w];
+          const tl = P(-w0 / 2, 0, s.y);
+          const tr = P(w0 / 2, 0, s.y);
+          const br = P(w1 / 2, dx, s.y - dy);
+          const nt = P(0, dx, s.y - dy + 0.4);
+          const bl = P(-w1 / 2, dx, s.y - dy);
           for (const [p, q, r] of [[tl, tr, br], [tl, br, nt], [tl, nt, bl]] as const) {
             acc.pale.tri(p, q, r, s.tone);
             acc.pale.tri(p, r, q, s.tone);
@@ -518,16 +528,18 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
       acc.solid.bar([-1.7, 3.3, 0.3], [-2.4, 3.95, 0.3], 0.18, INK, ENDS);
     });
   },
-  // ossada de alce (rodada 16): caixa torácica em CINCO costelas grossas (0,22 m) em fila, cada uma um arco de até 1,45 m de altura, que de
-  // lado são cinco barras com vão de 0,58 m entre elas, mais o crânio no chão numa ponta e a galhada em DUAS PÁS LARGAS
-  // (1,3 × 1 m) com pontas grossas. Era costela de arco fino e a galhada em hastes: "um arbusto de galhos". Tudo em tinta (o
-  // chão ao redor é campo de papel)
+  // ossada de alce (rodada 17): cinco costelas grossas em fila (o pente que já lia), o CRÂNIO de lado (massa clara com a órbita escura e o
+  // focinho comprido: borda de tinta e miolo de papel, lê contra mata escura e contra chão claro) e a galhada em DUAS PÁS separadas por vão
+  // de céu, uma pra cada lado do crânio (de lado se veem as duas, de frente também). Na 16 as pás ficavam uma atrás da outra e o crânio era
+  // um bloco de tinta que a mata comia (90). Barras sem tampa nos cotovelos (prolongadas, sem fresta) e com tampa nos pés das costelas
   ossada(acc, x, z) {
-    const BONE = RIBBON_DARK; // tinta lisa, sem luz: com luz o osso pegava meio-tom e virava um borrão pontilhado
+    const INK = RIBBON_DARK; // tinta lisa, sem luz: com luz o osso pegava meio-tom e virava um borrão pontilhado
+    const PALE = CANVAS_PALE;
+    const o = acc.pale;
     local(acc, x, z, broadside(x, z), () => {
-      acc.pale.bar([-0.6, 0.15, 0], [3.4, 0.15, 0], 0.3, BONE, ENDS); // a espinha
+      o.bar([-0.85, 0.15, 0], [3.4, 0.15, 0], 0.3, INK, BOT | BACK); // a espinha (a tampa de trás à vista, a da frente no crânio)
       // CINCO costelas (não seis) a 0,8 m uma da outra: de lado, com 0,22 m de grossura, sobra um vão de 0,58 m (3 a 5 células a 8 m);
-      // com 0,62 m de passo e o arco entortado em x os vãos sumiam a vista de viés, e as seis viravam um borrão
+      // cada arco é de quatro barras, prolongadas nas juntas (senão a dobra deixa uma cunha aberta) e fechadas só nos dois pés
       const heights = [1.15, 1.4, 1.45, 1.3, 1.0];
       heights.forEach((hk, k) => {
         const px = -0.1 + k * 0.8;
@@ -536,24 +548,42 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
           const a = (j / S) * Math.PI;
           return [px, 0.15 + Math.sin(a) * hk, Math.cos(a) * 0.85];
         };
-        for (let j = 0; j < S; j++) acc.pale.bar(pt(j), pt(j + 1), 0.22, BONE, ENDS);
-      });
-      // o crânio: cunha com focinho comprido, no chão, na ponta da espinha
-      acc.pale.prism(0.8, 0.6, 0.55, 0.45, 0.6, -1.4, 0, 0, BONE);
-      acc.pale.box(1.0, 0.36, 0.4, -2.2, 0.02, 0, BONE);
-      // a galhada: haste que abre e sobe, PÁ larga e chata (girada pra aparecer de frente e de lado) e três pontas grossas em cima
-      for (const sz of [-1, 1]) {
-        const base: V3 = [-1.4, 0.5, sz * 0.2];
-        const mid: V3 = [-1.45, 1.2, sz * 0.9];
-        const palm: V3 = [-1.5, 1.75, sz * 1.6];
-        acc.pale.bar(base, mid, 0.3, BONE, ENDS);
-        acc.pale.bar(mid, palm, 0.28, BONE, ENDS);
-        acc.pale.box(0.3, 1.0, 1.3, palm[0], palm[1] - 0.1, palm[2], BONE, { ry: sz * 0.5 });
-        for (const dz of [-0.5, 0, 0.5]) {
-          const bx = palm[0];
-          const bz = palm[2] + dz * sz * 1.0;
-          acc.pale.bar([bx, palm[1] + 0.7, bz], [bx - 0.05, palm[1] + 1.5 - Math.abs(dz) * 0.5, bz + dz * sz * 0.5], 0.22, BONE, ENDS);
+        for (let j = 0; j < S; j++) {
+          const p = pt(j);
+          const q = pt(j + 1);
+          const dy = q[1] - p[1];
+          const dz = q[2] - p[2];
+          const len = Math.hypot(dy, dz);
+          const e = RIB_JOINT / len;
+          const from: V3 = j === 0 ? p : [p[0], p[1] - dy * e, p[2] - dz * e];
+          const to: V3 = j === S - 1 ? q : [q[0], q[1] + dy * e, q[2] + dz * e];
+          o.bar(from, to, 0.22, INK, (j === 0 ? 0 : BACK) | (j === S - 1 ? 0 : FRONT));
         }
+      });
+      // o crânio: cabeça e focinho em caixas de tinta, com um painel de papel em cada lado e a órbita em tinta no painel
+      const side = (x0: number, x1: number, y0: number, y1: number, zz: number, tone: number): void => {
+        for (const sz of [-1, 1]) o.quad([x0, y0, sz * zz], [x1, y0, sz * zz], [x1, y1, sz * zz], [x0, y1, sz * zz], tone, [0, 0, sz]);
+      };
+      o.box(1.2, 1.0, 0.8, SKULL.x, 0, 0, INK, { skip: BOT });
+      o.box(1.2, 0.55, 0.5, SKULL.x - 1.2, 0, 0, INK, { skip: BOT });
+      side(SKULL.x - 0.48, SKULL.x + 0.48, 0.14, 0.86, 0.401, PALE); // o painel da cabeça
+      side(SKULL.x - 1.7, SKULL.x - 0.75, 0.1, 0.45, 0.251, PALE); // o do focinho
+      side(SKULL.x - 0.42, SKULL.x - 0.04, 0.46, 0.84, 0.402, INK); // a órbita
+      // a galhada: uma haste de tinta pra cada lado do crânio e, no alto, a pá (miolo de papel, borda de tinta) com duas pontas
+      for (const sd of [-1, 1]) {
+        const cx = SKULL.x + sd * ANTLER.reach;
+        const z = -sd * ANTLER.z;
+        o.bar([SKULL.x + sd * 0.25, 0.7, z * 0.5], [cx, ANTLER.y, z], 0.3, INK, ENDS);
+        // a pá é um leque: estreita na haste e larga em cima (um trapézio de cabeça pra baixo), com o miolo de papel
+        o.prism(ANTLER.base, 0.3, ANTLER.w, 0.3, ANTLER.h, cx, ANTLER.y, z, INK, { skip: BOT });
+        const half = (y: number): number => (ANTLER.base + ((ANTLER.w - ANTLER.base) * (y - ANTLER.y)) / ANTLER.h) / 2 - 0.12;
+        const y0 = ANTLER.y + 0.12;
+        const y1 = ANTLER.y + ANTLER.h - 0.12;
+        for (const sz of [-1, 1]) {
+          const zz = z + sz * 0.151;
+          o.quad([cx - half(y0), y0, zz], [cx + half(y0), y0, zz], [cx + half(y1), y1, zz], [cx - half(y1), y1, zz], PALE, [0, 0, sz]);
+        }
+        for (const u of [-0.5, 0.5]) o.bar([cx + u, ANTLER.y + ANTLER.h - 0.1, z], [cx + u * 1.3, ANTLER.y + ANTLER.h + 0.85, z], 0.24, INK, ENDS);
       }
     });
   },

@@ -93,11 +93,12 @@ describe("mundo", () => {
   });
 
   it("nada nasce em cima da estrada nem dentro d'água (fora o junco)", () => {
-    for (const p of w.props) {
-      if (Math.abs(p.x) > HALF || Math.abs(p.z) > HALF) continue;
-      expect(roadDist(p.x, p.z)).toBeGreaterThan(0.9);
-      if (p.kind !== "reeds" && p.kind !== "rock") expect(waterAt(p.x, p.z)).toBeNull();
-    }
+    // sem um `expect` por adereço (são ~54 mil): junta o que viola e afirma que não há nenhum, com o primeiro à vista
+    const inside = w.props.filter((p) => Math.abs(p.x) <= HALF && Math.abs(p.z) <= HALF);
+    const onRoad = inside.filter((p) => !(roadDist(p.x, p.z) > 0.9));
+    const inWater = inside.filter((p) => p.kind !== "reeds" && p.kind !== "rock" && waterAt(p.x, p.z) !== null);
+    expect(onRoad.slice(0, 3), "em cima da estrada").toEqual([]);
+    expect(inWater.slice(0, 3), "dentro d'água").toEqual([]);
   });
 
   it("nenhuma construção cai n'água, fora ponte e cais", () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, EYE_LONG, farTip, REST, TELL, WOLF_DRAW, wolfDrawScale, wolfWide, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
+import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, EYE_LONG, farTip, REST, TELL, weaponAxis, WOLF_DRAW, wolfDrawScale, wolfWide, WOLF_WIDE, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
 import { NO_OUTLINE_LAYER } from "./obra";
 import { accentRadius } from "./dragonModel";
 
@@ -391,13 +391,14 @@ describe("lobo: silhueta que se lê", () => {
     // (rodada 15: o raio por metro desceu de 0,016 pra 0,0087. Com 0,016 o olho tinha 2,4 x 1,5 células e saía em
     // bloco de 2 x 2 ou 3 x 2; a crítica de arte pediu olho de UMA célula, e o filtro agora dá a célula dona de um
     // brilho pequeno mesmo quando ele cai dividido entre vizinhas: ver ACCENT_PEAK em obra.ts)
-    expect(size(1.5)).toBeCloseTo(0.0087 * 1.5, 5);
+    expect(size(2.5)).toBeCloseTo(0.0066 * 2.5, 5);
+    // (rodada 17: 0,0087 → 0,0066, o disco do olho de 7 a 9 px; ver EYE_K)
     expect(size(1)).toBeLessThan(0.03);
-    expect(size(0.3)).toBeCloseTo(0.012, 5);
+    expect(size(0.3)).toBeCloseTo(0.012, 5); // o piso
     expect(size(30)).toBeGreaterThan(size(10));
     expect(size(10)).toBeGreaterThan(size(3));
     // a 10 m (célula de 6,6 px, ~0,133 m de largura): entre 1 e 1,6 célula de diâmetro (era "mais de 0,25 m", quase 2)
-    expect(size(10) * 2).toBeGreaterThan(0.133);
+    expect(size(10) * 2).toBeGreaterThan(0.12); // (era 0,133: rodada 17, o disco de 7 a 9 px)
     expect(size(10) * 2).toBeLessThan(0.213);
     // ao longe o raio da junta desconta o lobo desenhado maior (antes o teste media a junta e esquecia o ×2 do
     // grupo: o olho real a 30 m tinha 1,9 m, três células, e o par tapava o corpo). O que vale é o diâmetro NA
@@ -414,7 +415,7 @@ describe("lobo: silhueta que se lê", () => {
     expect(pair).toBeLessThan(0.4 * 3.2);
     expect(m.joints.eyes.scale.x).toBeCloseTo(m.joints.eyes.scale.y, 10);
     expect(wolfWide(5)).toBe(1);
-    expect(wolfWide(40)).toBe(2);
+    expect(wolfWide(40)).toBe(WOLF_WIDE.k);
     expect(size(5000)).toBeLessThanOrEqual(0.5);
     m.pose({ ...REST, dead: 1 });
     expect(m.joints.eyes.visible).toBe(false);
@@ -433,7 +434,7 @@ describe("lobo: silhueta que se lê", () => {
       m.group.scale.setScalar(wolfDrawScale(30));
       m.pose({ ...REST, dist: 15, flank, look: flank + 0.5, eyeTurn: 0.4, wide: wolfWide(30), moving: 0.5, stride: 1.3 });
       m.group.updateMatrixWorld(true);
-      for (const name of ["body", "eyes", "neck"]) {
+      for (const name of ["body", "eyes", "neck", "tail"]) {
         const [x, y, z] = cols(m.joints[name]).map((v) => v.clone().normalize());
         expect(Math.abs(x.dot(y)), `${name} x·y flanco ${flank}`).toBeLessThan(1e-6);
         expect(Math.abs(x.dot(z)), `${name} x·z flanco ${flank}`).toBeLessThan(1e-6);
@@ -446,6 +447,9 @@ describe("lobo: silhueta que se lê", () => {
       expect(nx.length() / ny.length()).toBeCloseTo(1, 6);
       const [ex, ey] = cols(m.joints.eyes);
       expect(ex.length() / ey.length()).toBeCloseTo(1, 6);
+      // a cauda gira em x e em y: sem a base que desfaz o alargamento era cisalhamento (Kenji, rodada 16)
+      const [tx, ty] = cols(m.joints.tail);
+      expect(tx.length() / ty.length(), `cauda flanco ${flank}`).toBeCloseTo(1, 6);
     }
   });
 
@@ -536,12 +540,208 @@ describe("lobo: tamanho do desenho pela distância", () => {
   });
 });
 
-describe("aviso do golpe armado (TELL): um ponto de brasa com dono, não um aro", () => {
+describe("lobo em células (filtro: célula de 6,6 × 11 px, tela de 1280 × 720, campo de visão vertical de 72°)", () => {
+  const W = 1280;
+  const H = 720;
+  const F = H / 2 / Math.tan((72 * Math.PI) / 360);
+  const CELL_W = 6.6;
+  const CELL_H = 11;
+  const EYE_H = 1.7; // altura da câmera
+  type Tri = readonly [number, number, number, number, number, number];
+  type View = "frente" | "3q" | "lado";
+  const YAW: Record<View, number> = { frente: Math.PI, "3q": Math.PI * 0.75, lado: Math.PI / 2 };
+
+  /** O lobo posto a `d` m da câmera como o `worldView` faz: escala do desenho, alargamento e distância dos olhos. */
+  function place(d: number, view: View, moving: number, armed = 0): ActorModel {
+    const m = new ActorModel("lobo");
+    const k = wolfDrawScale(d);
+    m.group.scale.setScalar(k);
+    m.group.position.set(0, 0, -d);
+    m.group.rotation.y = YAW[view];
+    m.pose({ ...REST, dist: d / k, wide: wolfWide(d), moving, stride: 0.6, time: 1, armed, attack: armed ? 1 : 0 });
+    m.group.updateMatrixWorld(true);
+    return m;
+  }
+
+  /** Triângulos projetados em pixels (câmera em (0, 1,7, 0) olhando −z). `eyes`: só os olhos ou só o resto. */
+  function project(m: ActorModel, eyes: boolean, joint?: string): Tri[] {
+    const out: Tri[] = [];
+    const v = new THREE.Vector3();
+    for (const mesh of meshes(m)) {
+      if (mesh.userData.held === true) continue;
+      const isEye = mesh.layers.mask === 1 << NO_OUTLINE_LAYER;
+      if (isEye !== eyes || (joint && mesh.parent !== m.joints[joint])) continue;
+      const pos = mesh.geometry.getAttribute("position");
+      const px: [number, number][] = [];
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.matrixWorld);
+        const z = -v.z;
+        px.push([W / 2 + (v.x / z) * F, H / 2 - ((v.y - EYE_H) / z) * F]);
+      }
+      for (let i = 0; i < pos.count; i += 3) out.push([px[i][0], px[i][1], px[i + 1][0], px[i + 1][1], px[i + 2][0], px[i + 2][1]]);
+    }
+    return out;
+  }
+
+  const SX = 4;
+  const SY = 6; // as 4 × 6 amostras por célula do filtro
+  type CellMap = { rows: string[]; w: number; h: number; filled: Set<string> };
+  /** Células com cobertura ≥ `min` (fração da célula), por amostragem de 4 × 6 como o filtro. */
+  function cellMap(tris: readonly Tri[], min: number): CellMap {
+    const hit = new Map<string, number>();
+    const edge = (ax: number, ay: number, bx: number, by: number, x: number, y: number): number => (x - bx) * (ay - by) - (ax - bx) * (y - by);
+    for (const [ax, ay, bx, by, cx, cy] of tris) {
+      const x0 = Math.floor(Math.min(ax, bx, cx) / (CELL_W / SX));
+      const x1 = Math.ceil(Math.max(ax, bx, cx) / (CELL_W / SX));
+      const y0 = Math.floor(Math.min(ay, by, cy) / (CELL_H / SY));
+      const y1 = Math.ceil(Math.max(ay, by, cy) / (CELL_H / SY));
+      for (let sy = y0; sy < y1; sy++) {
+        for (let sx = x0; sx < x1; sx++) {
+          const x = (sx + 0.5) * (CELL_W / SX);
+          const y = (sy + 0.5) * (CELL_H / SY);
+          const d1 = edge(ax, ay, bx, by, x, y);
+          const d2 = edge(bx, by, cx, cy, x, y);
+          const d3 = edge(cx, cy, ax, ay, x, y);
+          if ((d1 < 0 || d2 < 0 || d3 < 0) && (d1 > 0 || d2 > 0 || d3 > 0)) continue;
+          const key = `${Math.floor(sx / SX)},${Math.floor(sy / SY)}`;
+          hit.set(key, (hit.get(key) ?? 0) + 1);
+          // (cada amostra conta uma vez por triângulo; a sobreposição só pode inflar, então se descarta abaixo)
+        }
+      }
+    }
+    return build(hit, min);
+  }
+  function build(hit: Map<string, number>, min: number): CellMap {
+    const filled = new Set<string>();
+    for (const [key, n] of hit) if (Math.min(1, n / (SX * SY)) >= min) filled.add(key);
+    const xs = [...filled].map((k) => Number(k.split(",")[0]));
+    const ys = [...filled].map((k) => Number(k.split(",")[1]));
+    if (!xs.length) return { rows: [], w: 0, h: 0, filled };
+    const x0 = Math.min(...xs);
+    const y0 = Math.min(...ys);
+    const rows: string[] = [];
+    for (let y = y0; y <= Math.max(...ys); y++) {
+      let r = "";
+      for (let x = x0; x <= Math.max(...xs); x++) r += filled.has(`${x},${y}`) ? "#" : " ";
+      rows.push(r);
+    }
+    return { rows, w: Math.max(...xs) - x0 + 1, h: Math.max(...ys) - y0 + 1, filled };
+  }
+  const silhouette = (d: number, view: View, moving: number): CellMap => cellMap(project(place(d, view, moving), false), 0.5);
+  /** Corridas de células cheias numa linha (o vão entre as patas é o espaço entre duas corridas). */
+  const runs = (row: string): number => row.split(/ +/).filter((r) => r.length > 0).length;
+
+  it("a 30 m de frente, parado e correndo, a silhueta tem pelo menos 5 × 3 células (a meta era 4 × 2)", () => {
+    for (const moving of [0, 1]) {
+      const s = silhouette(30, "frente", moving);
+      expect(s.w, `largura correndo=${moving}\n${s.rows.join("\n")}`).toBeGreaterThanOrEqual(5);
+      expect(s.h, `altura correndo=${moving}\n${s.rows.join("\n")}`).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("de lado e de três quartos a 30 m: pelo menos 6 × 3, e a 45 m de frente pelo menos 4 × 2", () => {
+    for (const view of ["lado", "3q"] as const) {
+      for (const moving of [0, 1]) {
+        const s = silhouette(30, view, moving);
+        expect(s.w, `${view} ${moving}\n${s.rows.join("\n")}`).toBeGreaterThanOrEqual(6);
+        expect(s.h, `${view} ${moving}\n${s.rows.join("\n")}`).toBeGreaterThanOrEqual(3);
+      }
+    }
+    for (const moving of [0, 1]) {
+      const s = silhouette(45, "frente", moving);
+      expect(s.w, `45 m\n${s.rows.join("\n")}`).toBeGreaterThanOrEqual(4);
+      expect(s.h, `45 m\n${s.rows.join("\n")}`).toBeGreaterThanOrEqual(2);
+    }
+  });
+
+  it("a 30 m lê como bicho de quatro patas: a linha de baixo tem vão entre as patas, e de frente a cabeça sobe acima do dorso", () => {
+    for (const view of ["frente", "lado"] as const) {
+      for (const moving of [0, 1]) {
+        const s = silhouette(30, view, moving);
+        // nas duas últimas linhas cheias (as patas) há uma com duas corridas, com ar entre elas; correndo, de lado,
+        // uma pata no ar pode deixar a última linha com uma corrida só
+        const legs = Math.max(...s.rows.slice(-2).map(runs));
+        expect(legs, `${view} ${moving} patas\n${s.rows.join("\n")}`).toBeGreaterThanOrEqual(2);
+      }
+    }
+    // de frente (parado), o alto da silhueta é mais estreito que o corpo logo abaixo: a cabeça é um calombo, não a cernelha
+    const s = silhouette(30, "frente", 0);
+    const widths = s.rows.map((r) => r.trim().length);
+    expect(widths[0], s.rows.join("\n")).toBeLessThan(Math.max(...widths));
+  });
+
+  it("os olhos de noite: um disco de 7 a 8,8 px (uma célula, sem bloco em L), e armado (bote, de 8 m em diante) de 10,5 a 16 px (duas)", () => {
+    for (const d of [5, 8, 12, 15, 20, 30]) {
+      const diam = (armed: number): number => {
+        const tris = project(place(d, "frente", 0, armed), true, "eyeL");
+        const xs = tris.flatMap((t) => [t[0], t[2], t[4]]);
+        return Math.max(...xs) - Math.min(...xs);
+      };
+      expect(diam(0), `${d} m`).toBeGreaterThanOrEqual(7);
+      expect(diam(0), `${d} m`).toBeLessThanOrEqual(8.8);
+      if (d < 8) continue; // a 5 m armado o olho passa de 17 px: a cabeça está a menos de 4 m da câmera
+      expect(diam(1), `${d} m armado`).toBeGreaterThanOrEqual(10.5);
+      expect(diam(1), `${d} m armado`).toBeLessThanOrEqual(16);
+    }
+  });
+
+  it("a menos de 15 m os dois olhos ficam separados por pelo menos 2 células de centro a centro (sobra uma de corpo)", () => {
+    for (const d of [5, 8, 12, 14]) {
+      const m = place(d, "frente", 0);
+      const mid = (joint: string): number => {
+        const xs = project(m, true, joint).flatMap((t) => [t[0], t[2], t[4]]);
+        return (Math.max(...xs) + Math.min(...xs)) / 2;
+      };
+      expect(Math.abs(mid("eyeR") - mid("eyeL")) / CELL_W, `${d} m`).toBeGreaterThanOrEqual(2.1);
+    }
+  });
+
+  it("nenhum olho fica a mais de 2 células da silhueta do corpo (olho colado)", () => {
+    for (const view of ["frente", "3q", "lado"] as const) {
+      for (const d of [8, 15, 30]) {
+        const m = place(d, view, 0);
+        const body = cellMap(project(m, false), 0.25).filled;
+        const eyes = cellMap(project(m, true), 0.01).filled;
+        for (const key of eyes) {
+          const [ex, ey] = key.split(",").map(Number);
+          let best = Infinity;
+          for (const b of body) {
+            const [bx, by] = b.split(",").map(Number);
+            best = Math.min(best, Math.max(Math.abs(bx - ex), Math.abs(by - ey)));
+          }
+          expect(best, `${view} ${d} m olho em ${key}`).toBeLessThanOrEqual(2);
+        }
+      }
+    }
+  });
+});
+
+describe("aviso do golpe armado (TELL): a arma inteira em brasa, um traço e não um ponto", () => {
   const HUMANS: ActorLook[] = ACTOR_LOOKS.filter((l) => l !== "lobo");
+  // quem arma golpe de verdade (ACTOR em lib/rpg/actors.ts): o resto da gente nunca acende o aviso
+  const FIGHTERS: ActorLook[] = ["bandido", "arqueiro", "chefe", "morto", "guardiao"];
+  const PX_PER_M = 495.5; // 720 / (2 tan 36°) a 1 m
+  const CELL_W = 6.6;
+  const CELL_H = 11;
   const tell = (m: ActorModel): THREE.Object3D => {
     const t = m.group.getObjectByName("tell");
     if (!t) throw new Error("sem a junta do aviso");
     return t;
+  };
+  const tellMesh = (m: ActorModel): THREE.Mesh => tell(m).children[0] as THREE.Mesh;
+  /** Extensão local da barra no eixo y (o comprimento, em metros) e a meia-seção em x. */
+  const barSize = (m: ActorModel): { len: number; half: number } => {
+    const g = tellMesh(m).geometry;
+    g.computeBoundingBox();
+    const bb = g.boundingBox as THREE.Box3;
+    return { len: bb.max.y - bb.min.y, half: bb.max.x };
+  };
+  const drawn = (m: ActorModel): number => {
+    let n = 0;
+    m.group.traverseVisible((o) => {
+      if (o instanceof THREE.Mesh) n++;
+    });
+    return n;
   };
 
   it("toda gente tem a junta do aviso, apagada em repouso e sem peso na caixa do corpo", () => {
@@ -550,25 +750,47 @@ describe("aviso do golpe armado (TELL): um ponto de brasa com dono, não um aro"
       const t = tell(m);
       expect(t.visible, look).toBe(false);
       expect(t.scale.x, look).toBe(0);
+      expect(t.scale.y, look).toBe(0);
       // a brasa é malha de brilho fora do passe de contorno, como os olhos do lobo
-      const mesh = t.children[0] as THREE.Mesh;
+      const mesh = tellMesh(m);
       expect(mesh.layers.mask, look).toBe(1 << NO_OUTLINE_LAYER);
       expect((mesh.material as THREE.MeshBasicMaterial).color.getHex(), look).toBe(ACTOR_GLOW);
     }
   });
 
-  it("acende só com o golpe armado e vivo, com raio que cresce com a distância entre min e max", () => {
+  it("o aviso custa 8 triângulos (os do losango antigo): os 4 lados, sem tampas", () => {
+    for (const look of HUMANS) expect(tellMesh(new ActorModel(look)).geometry.getAttribute("position").count / 3, look).toBe(8);
+  });
+
+  it("fora do golpe o aviso fica visible = false (nenhuma chamada de desenho), em qualquer pose e distância", () => {
+    for (const look of HUMANS) {
+      const m = new ActorModel(look);
+      const total = meshes(m).length;
+      for (const [name, pose] of Object.entries(POSES)) {
+        if (pose.armed > 0.5 && pose.dead < 0.5) continue;
+        for (const dist of [0, 5, 30, 300]) {
+          m.pose({ ...pose, armed: 0, dist });
+          expect(tell(m).visible, `${look} ${name} ${dist} m`).toBe(false);
+          // o passe de cor e o de geometria só percorrem o que está visível: uma malha a menos que o total
+          expect(drawn(m), `${look} ${name} ${dist} m`).toBe(total - 1);
+        }
+      }
+      m.pose({ ...REST, armed: 1, dist: 10 });
+      expect(drawn(m), `${look} armado`).toBe(total);
+      m.pose({ ...REST, armed: 1, dead: 1, dist: 10 }); // armado e morto: apaga
+      expect(tell(m).visible, `${look} morto`).toBe(false);
+      expect(drawn(m), `${look} morto`).toBe(total - 1);
+    }
+  });
+
+  it("acende só com o golpe armado e vivo, com a espessura que cresce com a distância entre min e max", () => {
     const m = new ActorModel("bandido");
     m.pose({ ...REST, armed: 1, dist: 20 });
     expect(tell(m).visible).toBe(true);
-    expect(tell(m).scale.x).toBeCloseTo(accentRadius(20, TELL.min, TELL.k, TELL.max), 9);
-    // ~2 células de largura a qualquer distância: o diâmetro em pixels (2r/d × 495) fica entre 1,5 e 2,5 células de 6,6 px
-    for (const d of [6, 12, 20, 30]) {
-      m.pose({ ...REST, armed: 1, dist: d });
-      const cells = ((2 * tell(m).scale.x) / d) * 495 / 6.6;
-      expect(cells, `${d} m`).toBeGreaterThan(1.5);
-      expect(cells, `${d} m`).toBeLessThan(2.5);
-    }
+    const r20 = accentRadius(20, TELL.min, TELL.k, TELL.max);
+    expect(tell(m).scale.x).toBeCloseTo(r20, 9);
+    expect(tell(m).scale.z).toBeCloseTo(r20, 9);
+    expect(tell(m).scale.y).toBe(1); // o comprimento é o da arma: só a seção cresce
     m.pose({ ...REST, armed: 1, dist: 0 });
     expect(tell(m).scale.x).toBe(TELL.min);
     m.pose({ ...REST, armed: 1, dist: 400 });
@@ -580,11 +802,44 @@ describe("aviso do golpe armado (TELL): um ponto de brasa com dono, não um aro"
     expect(tell(m).scale.x).toBe(0);
   });
 
+  it("é um traço: de 6 a 30 m a espessura fica entre 1 e 2,2 células, e a 10 m o comprimento passa de 4 células", () => {
+    for (const look of FIGHTERS) {
+      const m = new ActorModel(look);
+      const { len, half } = barSize(m);
+      for (const d of [6, 12, 20, 30]) {
+        m.pose({ ...REST, armed: 1, dist: d });
+        const wide = (2 * half * tell(m).scale.x * PX_PER_M) / d / CELL_W;
+        expect(wide, `${look} ${d} m`).toBeGreaterThan(1);
+        expect(wide, `${look} ${d} m`).toBeLessThan(2.2);
+      }
+      m.pose({ ...REST, armed: 1, dist: 10 });
+      const cells = (len * PX_PER_M) / 10 / CELL_H; // arma de pé, de lado pra câmera: linhas de texto
+      expect(cells, `${look} comprimento a 10 m`).toBeGreaterThanOrEqual(4);
+      // e é comprido de verdade, não um bloco: pelo menos 4 vezes mais longa que larga a 10 m
+      expect(len / (2 * half * tell(m).scale.x), `${look} esbeltez a 10 m`).toBeGreaterThanOrEqual(4);
+    }
+  });
+
+  it("deita no eixo da arma: paralela ao comprimento dela e com o meio dentro da peça", () => {
+    for (const look of FIGHTERS) {
+      const m = new ActorModel(look);
+      m.pose(REST);
+      const t = tell(m);
+      const hand = t.parent as THREE.Object3D;
+      const weapon = hand.children.find((c) => c instanceof THREE.Mesh && c.userData.held === true && c !== tellMesh(m)) as THREE.Mesh;
+      const axis = weaponAxis(weapon.geometry);
+      const dir = new THREE.Vector3(0, 1, 0).applyQuaternion(t.quaternion);
+      expect(Math.abs(dir.dot(new THREE.Vector3(...axis.dir))), look).toBeGreaterThan(0.999);
+      expect(t.position.distanceTo(new THREE.Vector3(...axis.mid)), look).toBeLessThan(1e-6);
+      expect(barSize(m).len, look).toBeCloseTo(axis.len * TELL.long, 6);
+    }
+  });
+
   it("mora na ponta da arma: longe da mão de quem tem arma comprida, e sempre dentro da peça", () => {
     for (const look of ["bandido", "chefe", "guardiao"] as const) {
       const t = tell(new ActorModel(look));
       expect(t.parent?.name === "handR" || t.parent?.name === "handL", look).toBe(true);
-      expect(t.position.length(), look).toBeGreaterThan(0.3);
+      expect(t.position.length(), look).toBeGreaterThan(0.2); // o meio da arma, não a mão
     }
     const g = new THREE.BoxGeometry(0.2, 2, 0.2).translate(0, -1, 0);
     const tip = farTip(g);
@@ -592,6 +847,12 @@ describe("aviso do golpe armado (TELL): um ponto de brasa com dono, não um aro"
     expect(tip[1]).toBeCloseTo(-2 * TELL.back, 6);
     expect(Math.abs(tip[0])).toBeCloseTo(0.1 * TELL.back, 6);
     expect(farTip(null)).toEqual([0, 0, 0]);
+    // o eixo de uma caixa comprida é o lado comprido: de 2 m, vertical, com o meio no centro
+    const ax = weaponAxis(g);
+    expect(ax.len).toBeCloseTo(Math.hypot(2, 0.2 * Math.SQRT2), 5);
+    expect(Math.abs(ax.dir[1])).toBeGreaterThan(0.99);
+    expect(ax.mid[1]).toBeCloseTo(-1, 5);
+    expect(weaponAxis(null).len).toBeGreaterThan(0);
   });
 
   it("no lobo o aviso são os olhos: crescem TELL.eye com o golpe armado", () => {

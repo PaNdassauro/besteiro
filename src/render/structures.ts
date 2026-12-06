@@ -53,7 +53,7 @@ export const STRUCTURE_SIZE: Record<StructureKind, { w: number; d: number; h: nu
 // ---- aleatório e tons ----------------------------------------------------------------------
 
 type Range = readonly [number, number];
-type V3 = readonly [number, number, number];
+export type V3 = readonly [number, number, number];
 
 type Rng = {
   f: () => number;
@@ -95,10 +95,10 @@ const PI = Math.PI;
 // ---- construtor de triângulos ---------------------------------------------------------------
 
 /** Faces que uma caixa/cilindro não precisa desenhar (escondidas ou nunca vistas). */
-const BOT = 1;
-const TOP = 2;
-const BACK = 4; // -z local
-const FRONT = 8; // +z local
+export const BOT = 1;
+export const TOP = 2;
+export const BACK = 4; // -z local
+export const FRONT = 8; // +z local
 const LEFT = 16; // -x local
 const RIGHT = 32; // +x local
 
@@ -1490,25 +1490,28 @@ function wheelRing(m: Builder, r: Rng, R: number, thick: number): void {
   m.cyl(0.13, 0.13, 0.26, 7, 0, 0, -0.13, 0.2, { rx: PI / 2 });
 }
 
-/** Esqueleto deitado ao longo de z, com a caveira em -z; `x`, `z` no chão. */
+/**
+ * Esqueleto deitado ao longo de z, com a caveira em -z; `x`, `z` no chão.
+ * Osso fino não desenha as tampas escondidas (com 66 esqueletos no vale as tampas de todas as barras eram ~7 mil triângulos em toda
+ * cena), mas a ponta LIVRE e voltada pra cima ou pro lado leva a sua: sem ela, a menos de 2 m se via o oco da barra (a ponta do pé, da mão e a
+ * traseira da espinha; a das costelas olha pro chão). A face de baixo das barras deitadas nunca se vê e sai: o saldo é de triângulos a menos.
+ */
 function skeleton(m: Builder, r: Rng, x: number, z: number): void {
-  // osso fino não desenha as pontas (a tampa de uma barra de 4 a 7 cm nunca se vê): com 63 ossadas e alforjes no vale,
-  // as tampas sozinhas eram ~7 mil triângulos em toda cena
   const ENDS = FRONT | BACK;
-  m.box(0.22, 0.2, 0.26, x, 0.02, z - 0.85, r.t(BONE));
-  for (const sx of [-1, 1]) m.box(0.06, 0.06, 0.04, x + sx * 0.06, 0.1, z - 0.72, HOLE);
-  m.bar([x, 0.09, z - 0.65], [x + 0.03, 0.1, z + 0.55], 0.06, r.t(BONE), ENDS);
+  m.box(0.22, 0.2, 0.26, x, 0.02, z - 0.85, r.t(BONE), { skip: BOT });
+  for (const sx of [-1, 1]) m.box(0.06, 0.06, 0.04, x + sx * 0.06, 0.1, z - 0.72, HOLE, { skip: BOT });
+  m.bar([x, 0.09, z - 0.65], [x + 0.03, 0.1, z + 0.55], 0.06, r.t(BONE), BOT | BACK); // a espinha: a ponta de trás fica à vista, a da frente entra no crânio
   for (let k = 0; k < 5; k++) {
     const zz = z - 0.5 + k * 0.17;
     for (const sx of [-1, 1]) {
-      m.bar([x, 0.1, zz], [x + sx * 0.22, 0.2, zz + 0.04], 0.045, r.t(BONE), ENDS);
-      m.bar([x + sx * 0.22, 0.2, zz + 0.04], [x + sx * 0.14, 0.03, zz + 0.07], 0.04, r.t(BONE), ENDS);
+      m.bar([x, 0.1, zz], [x + sx * 0.22, 0.2, zz + 0.04], 0.045, r.t(BONE), ENDS | BOT); // sobe da espinha: a ponta de dentro está na espinha
+      m.bar([x + sx * 0.22, 0.2, zz + 0.04], [x + sx * 0.14, 0.03, zz + 0.07], 0.04, r.t(BONE), ENDS); // desce até o chão: a tampa de baixo olha pro chão e nunca se vê
     }
   }
   for (const sx of [-1, 1]) {
-    m.bar([x + sx * 0.1, 0.06, z + 0.55], [x + sx * 0.16, 0.06, z + 1.15], 0.07, r.t(BONE), ENDS);
-    m.bar([x + sx * 0.16, 0.06, z + 1.15], [x + sx * 0.3, 0.05, z + 1.65], 0.055, r.t(BONE), ENDS);
-    m.bar([x + sx * 0.22, 0.07, z - 0.5], [x + sx * 0.55, 0.05, z - 0.05], 0.05, r.t(BONE), ENDS);
+    m.bar([x + sx * 0.1, 0.06, z + 0.55], [x + sx * 0.16, 0.06, z + 1.15], 0.07, r.t(BONE), ENDS | BOT); // a perna, até o joelho
+    m.bar([x + sx * 0.16, 0.06, z + 1.15], [x + sx * 0.3, 0.05, z + 1.65], 0.055, r.t(BONE), BOT | BACK); // a canela: a ponta do pé fica à vista
+    m.bar([x + sx * 0.22, 0.07, z - 0.5], [x + sx * 0.55, 0.05, z - 0.05], 0.05, r.t(BONE), BOT | BACK); // o braço: a ponta da mão fica à vista
   }
 }
 

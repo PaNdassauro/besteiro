@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, COMPASS_SPAN, compass, compassCaption, compassFocus, compassMarks, growlLine, growlMix, howlLine, howlMix, introduceNames, listRow, MARKER_LABEL, num, slamLine, snapCenter, snapUp, tally, targetName, wrapList, wrapText, yawTo, type Intro, type Marker, type NamedSpot } from "./lib/hud";
+import { bar, COMPASS_SPAN, compass, compassCaption, compassFocus, compassMarks, growlLine, growlMix, howlLine, howlMix, introduceNames, listRow, MARKER_LABEL, num, slamLine, promptBox, snapCenter, snapUp, tally, targetName, wrapList, wrapText, yawTo, type Box, type Intro, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -446,10 +446,36 @@ const ANCHORS: Anchor[] = [
   { el: whereEl, x: "right", cols: 2, y: "top", rows: 1 },
   { el: vitalsEl, x: "left", cols: 2, y: "bottom", rows: 1 },
   { el: bowEl, x: "right", cols: 2, y: "bottom", rows: 1 },
-  { el: promptEl, x: "center", cols: 0, y: 0.62, rows: 0 },
 ];
 const shapes = new WeakMap<HTMLElement, string>();
 let gridSig = "";
+let promptSig = "";
+
+const boxOf = (e: HTMLElement): Box => ({ left: Number.parseFloat(e.style.left) || 0, top: Number.parseFloat(e.style.top) || 0, w: e.offsetWidth, h: e.offsetHeight });
+
+/**
+ * O aviso `[E] …` mora numa faixa fixa no pé da tela, centrado (`promptBox`): antes caía a 62% da altura, em cima da peça
+ * com que se interage. Só mede de novo quando o texto, a grade ou as barras de baixo (que ele desvia) mudam.
+ */
+function placePrompt(W: number, H: number, cw: number, ch: number): void {
+  const text = promptEl.textContent ?? "";
+  if (text === "") {
+    promptSig = "";
+    return;
+  }
+  const others = [vitalsEl, bowEl].filter((e) => (e.textContent ?? "") !== "").map(boxOf);
+  const sig = `${gridSig}|${text}|${others.map((o) => `${o.left},${o.top},${o.w},${o.h}`).join(";")}`;
+  if (sig === promptSig) return;
+  promptSig = sig;
+  const st = promptEl.style;
+  st.width = "";
+  st.height = "";
+  const box = promptBox(W, H, cw, ch, snapUp(promptEl.offsetWidth, cw), snapUp(promptEl.offsetHeight, ch), others);
+  st.width = `${box.w}px`;
+  st.height = `${box.h}px`;
+  st.left = `${box.left}px`;
+  st.top = `${box.top}px`;
+}
 
 /**
  * Prende as caixas do HUD à grade de células do filtro: canto e tamanho em múltiplos da célula,
@@ -483,6 +509,7 @@ function snapHud(): void {
     const under = a.below ? (Number.parseFloat(a.below.style.top) || 0) + (Number.parseFloat(a.below.style.height) || 0) + ch : 0;
     st.top = `${a.below ? under : a.y === "top" ? a.rows * ch : a.y === "bottom" ? H - a.rows * ch - h : Math.round((H * a.y) / ch) * ch}px`;
   }
+  placePrompt(W, H, cw, ch);
 }
 
 /** Um caractere do corpo do painel com destaque: `me` (o jogador), `hot` (perigo) ou `lead` (ponto revelado). */

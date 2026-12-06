@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { WOLF_DRAW, wolfDrawScale } from "../lib/rpg/actors";
 import { accentRadius } from "./dragonModel";
 import { FIGURE_GEO_MATERIAL, NO_OUTLINE_LAYER } from "./obra";
+import { farGlowMaterial } from "./world/siteMeshes";
 
 /**
  * Gente e bichos do mundo aberto. Cada figura é uma hierarquia pequena de juntas (grupos) com uma malha por peça
@@ -106,7 +107,7 @@ type V = readonly [number, number, number];
 // ---- sopa de triângulos --------------------------------------------------------
 
 type BoxOpts = { tx?: number; tz?: number; r?: V; sx?: number; sz?: number };
-type BarOpts = { end?: number; n?: number; ref?: V };
+type BarOpts = { end?: number; n?: number; ref?: V; /** false: só os lados, sem tampas (um tubo aberto). */ caps?: boolean };
 
 /** Acumula triângulos (posição, normal da face, cinza) já na escala da aparência. */
 class Soup {
@@ -155,6 +156,7 @@ class Soup {
     y1: number,
     shade: number,
     shift: readonly [number, number] = [0, 0],
+    caps = true,
   ): void {
     const k = n === 4 ? Math.SQRT2 : 1;
     const ring = (w: number, d: number, y: number, ox: number, oz: number): THREE.Vector3[] =>
@@ -174,6 +176,7 @@ class Soup {
       this.emit(bo[i], bo[j], to[j], shade, inside);
       this.emit(bo[i], to[j], to[i], shade, inside);
     }
+    if (!caps) return;
     for (let i = 1; i < n - 1; i++) {
       this.emit(bo[0], bo[i], bo[i + 1], shade, inside);
       this.emit(to[0], to[i], to[i + 1], shade, inside);
@@ -218,7 +221,7 @@ class Soup {
     const z = new THREE.Vector3().crossVectors(x, y);
     const m = new THREE.Matrix4().makeBasis(x, y, z).setPosition(a[0], a[1], a[2]);
     const end = o.end ?? 1;
-    this.prism(m, o.n ?? 4, w, d, w * end, d * end, 0, len, shade);
+    this.prism(m, o.n ?? 4, w, d, w * end, d * end, 0, len, shade, [0, 0], o.caps ?? true);
   }
 
   /** Disco (escudo, tampa) com o eixo em z, espessura t. */
@@ -268,15 +271,20 @@ function composeAt(c: V, r?: V): THREE.Matrix4 {
 
 const SOLID = new THREE.MeshLambertMaterial({ vertexColors: true });
 const GLOW = new THREE.MeshBasicMaterial({ color: ACTOR_GLOW, fog: false });
+// olho de bicho: brasa com alcance (de dia some além de onde o corpo ainda se lê; ver GLOW_FAR.eye)
+const EYE_GLOW = farGlowMaterial("eye");
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
 
 /**
- * Aviso do golpe armado (preparo, bote, mira): um ponto de brasa na ponta da arma (gente) e os olhos maiores (lobo).
- * O raio cresce com a distância pra dar sempre ~2 células de largura (`k`), entre `min` e `max` metros. É um ponto
- * com dono: o aro em acento em volta do corpo inteiro era, de perto, uma gaiola vermelha (rodadas 14 e 15).
+ * Aviso do golpe armado (preparo, bote, mira). Em gente é a ARMA INTEIRA em brasa: uma barra comprida e fina colada ao
+ * eixo da arma (do cabo à ponta), de ~1 célula de espessura (`k`, em metros por metro de distância, entre `min` e `max`
+ * de meia-largura). Fogo é mancha baixa e parada, de no máximo 2 × 2 células; o aviso é um TRAÇO de 4 células ou mais, que
+ * o filtro não pinta em bloco (`ACCENT_RUN`): lê-se pela forma, sem olhar o corpo (rodada 17; na 16 era um losango
+ * do tamanho de um braseiro na ponta da arma). No lobo o aviso são os olhos, que crescem `eye`.
+ * `long` estica a barra além da arma (1 = o comprimento dela) e `back` puxa a ponta pra dentro da peça (`farTip`).
  */
-export const TELL = { min: 0.05, k: 0.014, max: 0.6, eye: 0.5, back: 0.94 } as const;
+export const TELL = { min: 0.055, k: 0.0095, max: 0.4, eye: 0.5, back: 0.94, long: 1.35 } as const;
 
 /** O vértice mais longe da origem da junta (a ponta da arma na mão), puxado um pouco pra dentro da peça. */
 export function farTip(g: THREE.BufferGeometry | null): V {
@@ -292,6 +300,30 @@ export function farTip(g: THREE.BufferGeometry | null): V {
     }
   }
   return out;
+}
+
+/** O eixo comprido de uma peça: do vértice mais longe da origem (a ponta) ao vértice mais longe dele (o cabo). */
+export function weaponAxis(g: THREE.BufferGeometry | null): { mid: V; dir: V; len: number } {
+  // sem arma (punho): um toco curto pra baixo da mão
+  if (!g) return { mid: [0, -0.15, 0], dir: [0, 1, 0], len: 0.3 };
+  const p = g.getAttribute("position");
+  const at = (i: number): THREE.Vector3 => new THREE.Vector3(p.getX(i), p.getY(i), p.getZ(i));
+  let tip = at(0);
+  for (let i = 1; i < p.count; i++) {
+    const v = at(i);
+    if (v.lengthSq() > tip.lengthSq()) tip = v;
+  }
+  let butt = tip;
+  for (let i = 0; i < p.count; i++) {
+    const v = at(i);
+    if (v.distanceToSquared(tip) > butt.distanceToSquared(tip)) butt = v;
+  }
+  const d = tip.clone().sub(butt);
+  const len = d.length();
+  if (len < 1e-6) return { mid: [tip.x, tip.y, tip.z], dir: [0, 1, 0], len: 0.1 };
+  d.divideScalar(len);
+  const mid = tip.clone().add(butt).multiplyScalar(0.5);
+  return { mid: [mid.x, mid.y, mid.z], dir: [d.x, d.y, d.z], len };
 }
 
 function cachedGeo(key: string, scale: V, build: (s: Soup) => void): THREE.BufferGeometry {
@@ -1188,11 +1220,14 @@ const EYE_MIN = 0.012;
 // `WOLF_DRAW` e `wolfDrawScale` (o lobo desenhado maior e crescendo com a distância) vivem em `lib/rpg/actors.ts`,
 // pra caixa de acerto do virote usar a mesma escala; aqui só se reexportam.
 export { WOLF_DRAW, wolfDrawScale };
-// ~1,3 célula de largura (e menos de uma linha de altura) a qualquer distância de perto: campo de visão 72°, 1280 px
-// de largura, célula de 6,6 px → 496 px por metro a 1 m, diâmetro 0,0174 × 496 = 8,6 px. Um olho, uma célula: o
-// filtro dá a célula dona mesmo quando ele cai dividido (ver ACCENT_PEAK). Era 0,016 (2,4 × 1,5 células: bloco de
-// 2 × 2 ou 3 × 2, e de noite o vermelho mandava no quadro)
-const EYE_K = 0.0087;
+// Um olho, uma célula: o filtro só pinta bloco de acento quando metade das amostras da célula brilha, e uma mancha
+// pequena que não enche nenhuma célula vira "pico" (ACCENT_PEAK: a célula mais acesa da vizinhança, uma só). Pelas contas
+// do filtro (célula de 6,6 × 11 px, 24 amostras) o disco do olho tem que ficar entre ~7,4 px (pior fase da grade:
+// dividido em quatro células ainda dá 15% da célula a uma delas, senão o olho some) e ~8,6 px (acima de ~9,6 px
+// duas células passam de 50% e saem as duas: o bloco em L de 2 × 2). Medido projetando o modelo, com a cabeça mais
+// perto da câmera que a origem do lobo (de 3 a 30 m o disco fica entre 7 e 9 px). Era 0,0087, que dava 10 px de 8 a
+// 20 m: o L de 2 × 2 da galeria 16 (07). Armado, o olho cresce `TELL.eye` (~12 px: duas células, como pede o bote)
+const EYE_K = 0.0066;
 const EYE_MAX = 0.5;
 /**
  * Olhos ao longe: o raio acima é da junta, e o lobo inteiro já é desenhado maior com a distância (`wolfDrawScale`,
@@ -1204,10 +1239,18 @@ const EYE_MAX = 0.5;
 export const EYE_FAR = { from: 8, to: 24, k: 0.0071, spread: 0.35 } as const;
 /**
  * Lobo ao longe mais largo (só o desenho, só no eixo lateral): de frente ele tinha ~1,5 célula de largura a 30 m,
- * menos que o próprio olho. De lado nada muda (o comprimento é o eixo z). A cápsula de acerto já tem 1,4 m de
- * largura a essa distância (`WOLF_HIT_MAX`), então o desenho não passa do que o virote acerta.
+ * menos que o próprio olho. De lado nada muda (o comprimento é o eixo z). O peito e a garupa desenhados (~1,3 m a
+ * 30 m, com ×2,4) seguem dentro da largura da cápsula de acerto (1,44 m, `WOLF_HIT_MAX`); só a base das patas passa.
+ * Era ×2: com o lobo correndo, de frente, a 30 m eram 4 × 3 células, na beira do que o filtro mantém.
  */
-export const WOLF_WIDE = { from: 12, to: 24, k: 2 } as const;
+export const WOLF_WIDE = { from: 12, to: 24, k: 2.4 } as const;
+/**
+ * Cabeça maior ao longe (a mesma rampa do alargamento do corpo; só o desenho): de frente a cabeça fica baixa, na frente
+ * do peito, e a 30 m (1 célula e meia) sumia no bloco do corpo. Com `HEAD_FAR` a mais de escala uniforme na junta do
+ * pescoço (sem cisalhar: só rotação e escala uniforme dali pra frente) ela passa do alto da cernelha e se lê como
+ * cabeça. Os olhos descontam, pra não crescerem junto (ver `EYE_K`).
+ */
+export const HEAD_FAR = 0.6;
 const ramp = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -1289,8 +1332,8 @@ const WOLF: Record<WolfPart, (s: Soup, side: Side) => void> = {
 
 // ---- montagem ----------------------------------------------------------------
 
-type JointDef = { name: string; parent: string; pos: V };
-type MeshDef = { joint: string; geo: THREE.BufferGeometry; glow: boolean; held: boolean; layer?: number };
+type JointDef = { name: string; parent: string; pos: V; /** Giro fixo da junta (quaternião x, y, z, w): o aviso da arma deitado no eixo dela. */ quat?: readonly [number, number, number, number] };
+type MeshDef = { joint: string; geo: THREE.BufferGeometry; glow: boolean; held: boolean; layer?: number; eye?: boolean };
 type Joints = Record<string, THREE.Group>;
 
 type Blueprint = {
@@ -1359,15 +1402,18 @@ function humanBlueprint(look: Exclude<ActorLook, "lobo">): Blueprint {
   add("head", geo("glowHead"), true);
   add("torso", geo("glowTorso"), true);
   add("hips", geo("glowHips"), true);
-  // o aviso do golpe armado mora na ponta da arma (ou do que a outra mão segura; sem nada, na própria mão)
+  // o aviso do golpe armado é a arma inteira em brasa: uma barra deitada no eixo da arma (do cabo à ponta, esticada
+  // por TELL.long). Sem arma, um toco na mão
   const right = geo("itemR");
   const weapon = right ?? geo("itemL");
-  joints.push({ name: "tell", parent: right || !weapon ? "handR" : "handL", pos: farTip(weapon) });
-  // losango de raio 1 (dois cones de base colada: 8 triângulos, o vocabulário das brasas e lanternas do mundo).
-  // Conta como coisa na mão: fica na ponta da arma e não entra na altura do corpo
-  const tellGeo = cachedGeo("tell", [1, 1, 1], (s) => {
-    s.cone([0, 1, 0], [0, 0, 0], 1, 1, 4);
-    s.cone([0, -1, 0], [0, 0, 0], 1, 1, 4);
+  const axis = weaponAxis(weapon);
+  const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), new THREE.Vector3(...axis.dir));
+  joints.push({ name: "tell", parent: right || !weapon ? "handR" : "handL", pos: axis.mid, quat: [q.x, q.y, q.z, q.w] });
+  // prisma de seção 2 × 2 (a junta escala x e z pela distância: ver `TELL`) e comprimento da arma. Só os 4 lados (8
+  // triângulos, os do losango que ele substitui) e fora do quadro quando não há golpe (`visible = false`: nem chamada de desenho)
+  const tellLen = axis.len * TELL.long;
+  const tellGeo = cachedGeo(`tell.${look}`, [1, 1, 1], (s) => {
+    s.bar([0, -tellLen / 2, 0], [0, tellLen / 2, 0], 2, 2, 1, { end: 1, caps: false });
   });
   meshes.push({ joint: "tell", geo: tellGeo, glow: true, held: true, layer: NO_OUTLINE_LAYER });
   const rig = spec.rig;
@@ -1388,7 +1434,10 @@ function wolfBlueprint(): Blueprint {
     { name: "eyes", parent: "neck", pos: [0, -0.05, -0.44] },
     { name: "eyeL", parent: "eyes", pos: [-EYE_SPREAD, 0, 0] },
     { name: "eyeR", parent: "eyes", pos: [EYE_SPREAD, 0, 0] },
-    { name: "tail", parent: "body", pos: [0, 0.14, 0.56] },
+    // (a base da cauda também desfaz o alargamento do corpo: a cauda gira em x e em y, e escala não uniforme no pai com
+    // rotação nos dois eixos no filho é cisalhamento; rodada 17)
+    { name: "tailBase", parent: "body", pos: [0, 0.14, 0.56] },
+    { name: "tail", parent: "tailBase", pos: [0, 0, 0] },
     { name: "legFL", parent: "body", pos: [-FRONT_X, frontY, -0.32] },
     { name: "legFR", parent: "body", pos: [FRONT_X, frontY, -0.32] },
     { name: "legHL", parent: "body", pos: [-HIND_X, hindY, 0.4] },
@@ -1404,8 +1453,8 @@ function wolfBlueprint(): Blueprint {
     { joint: "jaw", geo: g("jaw"), glow: false, held: false },
     { joint: "tail", geo: g("tail"), glow: false, held: false },
     // olhos em acento: fora do contorno, na camada do que brilha
-    { joint: "eyeL", geo: g("eye"), glow: true, held: false, layer: NO_OUTLINE_LAYER },
-    { joint: "eyeR", geo: g("eye"), glow: true, held: false, layer: NO_OUTLINE_LAYER },
+    { joint: "eyeL", geo: g("eye"), glow: true, held: false, layer: NO_OUTLINE_LAYER, eye: true },
+    { joint: "eyeR", geo: g("eye"), glow: true, held: false, layer: NO_OUTLINE_LAYER, eye: true },
   ];
   for (const leg of ["FL", "FR", "HL", "HR"]) {
     meshes.push({ joint: `leg${leg}`, geo: g(leg[0] === "F" ? "frontU" : "hindU"), glow: false, held: false });
@@ -1429,10 +1478,14 @@ function blueprint(look: ActorLook): Blueprint {
 const fall = (dead: number): number => ss(dead);
 
 function poseHuman(rig: Rig, j: Joints, p: Pose, scale: V): void {
-  // (escala 0 fora do golpe: invisível também pra medida da caixa do corpo caído)
+  // fora do golpe o aviso fica `visible = false` (o renderer pula a junta inteira: nenhuma chamada de desenho em
+  // nenhum passe) e a escala 0 tira a barra da medida da caixa do corpo caído
   const tell = p.armed > 0.5 && p.dead < 0.5;
   j.tell.visible = tell;
-  j.tell.scale.setScalar(tell ? accentRadius(p.dist, TELL.min, TELL.k, TELL.max) : 0);
+  if (tell) {
+    const r = accentRadius(p.dist, TELL.min, TELL.k, TELL.max);
+    j.tell.scale.set(r, 1, r);
+  } else j.tell.scale.setScalar(0);
   const d = fall(p.dead);
   const k = 1 - d;
   const mv = clamp01(p.moving) * k;
@@ -1562,7 +1615,10 @@ function poseWolf(j: Joints, p: Pose): void {
   const wide = Math.max(1, p.wide);
   j.body.scale.set(wide, 1, 1);
   j.neckBase.scale.set(1 / wide, 1, 1);
-  j.eyes.scale.setScalar(eyeR);
+  j.tailBase.scale.set(1 / wide, 1, 1);
+  const headK = 1 + HEAD_FAR * Math.min(1, (wide - 1) / (WOLF_WIDE.k - 1));
+  j.neck.scale.setScalar(headK);
+  j.eyes.scale.setScalar(eyeR / headK);
   const eyeGap = EYE_SPREAD + (EYE_FAR.spread - EYE_SPREAD) * eyeFar;
   j.eyeL.position.x = -eyeGap;
   j.eyeR.position.x = eyeGap;
@@ -1624,12 +1680,13 @@ export class ActorModel {
       const g = new THREE.Group();
       g.name = jd.name;
       g.position.set(jd.pos[0], jd.pos[1], jd.pos[2]);
+      if (jd.quat) g.quaternion.set(jd.quat[0], jd.quat[1], jd.quat[2], jd.quat[3]);
       all[jd.parent].add(g);
       all[jd.name] = g;
     }
     this.all = all;
     for (const md of bp.meshes) {
-      const m = new THREE.Mesh(md.geo, md.glow ? GLOW : SOLID);
+      const m = new THREE.Mesh(md.geo, md.eye ? EYE_GLOW : md.glow ? GLOW : SOLID);
       m.castShadow = !md.glow && bp.castsShadow !== false;
       m.receiveShadow = !md.glow;
       if (md.layer !== undefined) m.layers.set(md.layer);

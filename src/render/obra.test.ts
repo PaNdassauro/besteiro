@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { TRAIL_FIELD, TRAIL_HALF, TRAIL_SEE } from "../lib/world/trails";
+import { ROAD_HALF, TRAIL_FIELD, TRAIL_HALF, TRAIL_SEE } from "../lib/world/trails";
+import { ACCENT_OUT, COUNTER, DUSK_GRAIN, duskGrainAt, FAR_AIR, NIGHT_POOL, PAPER_SNAP, ROAD_BAND, TWILIGHT, twilightAt } from "./obra";
 import { ACCENT_PEAK, accentPeak, ACCENT_CELL, ACCENT_TINT, accentCell, SUN_SHADE, sunLowAt, GROUND_COLOR_ALPHA, stampColorAlpha, SHADE_EDGE, TRAIL_BAND, STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 import { sunDir } from "../lib/daylight";
 
@@ -332,5 +333,132 @@ describe("brilho pequeno sem célula dona (accentPeak, espelho do FINAL)", () =>
   it("brilho fraco demais (menos de ACCENT_PEAK.min da célula) não vira bloco, e célula cheia nunca é pico", () => {
     expect(accentPeak(grid([[ACCENT_PEAK.min * 0.9 * ACCENT_CELL.fringe]]), 0, 0)).toBe(false);
     expect(accentPeak(grid([[ACCENT_SOLID]]), 0, 0)).toBe(false);
+  });
+});
+
+describe("contratroca por figura inteira (COUNTER)", () => {
+  it("as voltas terminam no alvo certo e a caixa chega de ponta a ponta na maior figura que vota", () => {
+    // número par: a última volta escreve em `fig`, que é o que o voto lê
+    expect(COUNTER.passes % 2).toBe(0);
+    expect(COUNTER.passes).toBeGreaterThanOrEqual(4);
+    // metade das voltas anda na linha: `reach` células por volta têm de cobrir a caixa mais larga que vota
+    expect(COUNTER.reach * (COUNTER.passes / 2)).toBeGreaterThanOrEqual(COUNTER.maxW);
+    expect(COUNTER.reach * (COUNTER.passes / 2)).toBeGreaterThanOrEqual(COUNTER.maxH);
+    // a caixa mora num alvo de 8 bits (coluna e linha até 255) e não é a tela inteira (194 × 65 células)
+    expect(COUNTER.maxW).toBeLessThan(194 / 2);
+    expect(COUNTER.maxH).toBeLessThan(65);
+  });
+  it("quem trocou segue trocado com menos escuro (não pisca na divisa), e o chão sob os pés pesa menos que o fundo", () => {
+    expect(COUNTER.keep).toBeLessThan(COUNTER.dark - 0.1);
+    expect(COUNTER.keep).toBeGreaterThan(0.3);
+    expect(COUNTER.dark).toBeGreaterThan(0.5); // maioria, não empate
+    expect(COUNTER.feet).toBeGreaterThan(0);
+    expect(COUNTER.feet).toBeLessThan(1);
+    // lobo de 5 × 2 células na orla: chão claro embaixo (7 células do anel), mata em volta (11): tem de trocar
+    const dark = 11 * 2;
+    const seen = dark + 7 * 2 * COUNTER.feet;
+    expect(dark / seen).toBeGreaterThanOrEqual(COUNTER.dark);
+    // o mesmo lobo no campo, com a mata só por cima do dorso (7 células escuras, 4 de lado e 7 de chão claras): não
+    // troca (0,48); fica entre os dois limiares, então quem já vinha trocado da orla só destroca ao sair de vez
+    const top = 7 * 2;
+    const open = top / (top + 4 * 2 + 7 * 2 * COUNTER.feet);
+    expect(open).toBeLessThan(COUNTER.dark);
+    expect(open).toBeGreaterThan(COUNTER.keep);
+    // em campo aberto de verdade (um terço do anel escuro, o chão claro) destroca
+    expect((6 * 2) / (6 * 2 + 5 * 2 + 7 * 2 * COUNTER.feet)).toBeLessThan(COUNTER.keep);
+    expect(COUNTER.min).toBeGreaterThanOrEqual(3);
+  });
+  it("só vale pra silhueta ao longe: bem depois de a figura virar teatro de sombras", () => {
+    expect(COUNTER.from).toBeGreaterThanOrEqual(4 * PUPPET.far);
+  });
+});
+
+describe("estrada no filtro (ROAD_BAND)", () => {
+  it("as beiras vão inteiras até 60 m ou mais e rareiam aos poucos; a trilha pisada acaba bem antes", () => {
+    expect(ROAD_BAND.far).toBeGreaterThanOrEqual(60);
+    expect(ROAD_BAND.end).toBeGreaterThanOrEqual(ROAD_BAND.far + 20);
+    expect(ROAD_BAND.far).toBeGreaterThan(TRAIL_BAND.end);
+  });
+  it("aceita estrada oblíqua à vista (passo do campo maior que o da trilha), até a estrada caber numa amostra", () => {
+    expect(ROAD_BAND.step).toBeGreaterThan(TRAIL_BAND.half * 0.75);
+    expect(ROAD_BAND.step).toBeLessThanOrEqual(ROAD_HALF);
+    expect(ROAD_BAND.step).toBeLessThan(TRAIL_FIELD.reach);
+  });
+});
+
+describe("ar ao longe (FAR_AIR)", () => {
+  it("o passo das curvas é do mundo e dá de 2 a 16 curvas numa serra de 60 m de desnível vista do outro lado do vale", () => {
+    for (const d of [150, 250, 400]) {
+      const h = 2 ** Math.floor(Math.log2(d * FAR_AIR.step));
+      expect(60 / h, `a ${d} m`).toBeGreaterThanOrEqual(2);
+      expect(60 / h, `a ${d} m`).toBeLessThanOrEqual(16);
+    }
+  });
+  it("a crista entre duas massas pede menos que a linha do céu e mais que o ruído de uma encosta lisa", () => {
+    expect(FAR_AIR.crest).toBeLessThan(1.1);
+    expect(FAR_AIR.crest).toBeGreaterThan(0.25);
+  });
+});
+
+describe("grão do fim de tarde (DUSK_GRAIN)", () => {
+  it("às 15 h não há; quando o relógio diz fim de tarde (16h30) já se vê; às 17h30 está cheio", () => {
+    expect(duskGrainAt(sunDir(12).y)).toBe(0);
+    expect(duskGrainAt(sunDir(15).y)).toBe(0);
+    expect(duskGrainAt(sunDir(16.5).y)).toBeGreaterThanOrEqual(0.1);
+    expect(duskGrainAt(sunDir(17.5).y)).toBeGreaterThanOrEqual(DUSK_GRAIN.max * 0.95);
+    expect(duskGrainAt(sunDir(7.5).y)).toBeCloseTo(duskGrainAt(sunDir(16.5).y), 6);
+    // nunca passa de um terço das casas: é grão, não meio-tom
+    expect(DUSK_GRAIN.max).toBeLessThanOrEqual(0.34);
+  });
+});
+
+describe("o que se vê de cima e a face clara (FAR_AIR.down, PAPER_SNAP)", () => {
+  it("do cume (80 m acima, a 600 m) a encosta não leva curva; de lado ou de baixo leva inteira", () => {
+    const keep = (eyeAbove: number, dist: number): number => {
+      const x = Math.min(1, Math.max(0, (eyeAbove / dist - FAR_AIR.down[0]) / (FAR_AIR.down[1] - FAR_AIR.down[0])));
+      return 1 - x * x * (3 - 2 * x);
+    };
+    expect(keep(80, 600)).toBe(0); // o vale visto do Pico da Cinza (print 15: pauta de ponta a ponta)
+    expect(keep(80, 300)).toBe(0);
+    expect(keep(20, 600)).toBe(0); // o outro lado do vale, 20 m abaixo do olho: ainda é régua
+    expect(keep(0, 300)).toBe(1); // a serra na altura do olho
+    expect(keep(-60, 250)).toBe(1); // a encosta vista de baixo (print 31)
+    expect(FAR_AIR.down[0]).toBeGreaterThanOrEqual(0); // nunca apaga o que está acima do olho
+    expect(FAR_AIR.down[1]).toBeLessThanOrEqual(0.05);
+  });
+  it("o corte da face clara fica acima do meio da escala e abaixo do papel: tira a marca mais leve, não o meio-tom", () => {
+    expect(PAPER_SNAP).toBeGreaterThanOrEqual(0.12); // o tom medido no tronco do print 84 era 0,93 ± o xadrez
+    expect(PAPER_SNAP).toBeLessThanOrEqual(0.25);
+    expect(1 - PAPER_SNAP).toBeGreaterThan(0.5 + 0.2);
+  });
+});
+
+describe("crepúsculo e noite ao ar livre (TWILIGHT, NIGHT_POOL)", () => {
+  it("o desenho de linha do dia vale enquanto há luz no céu: inteiro às 18h15, pela metade perto das 18h50, zero às 19h30", () => {
+    expect(twilightAt(sunDir(18.25).y)).toBe(1);
+    expect(twilightAt(sunDir(18.85).y)).toBeGreaterThan(0.2);
+    expect(twilightAt(sunDir(18.85).y)).toBeLessThan(0.8);
+    expect(twilightAt(sunDir(19.5).y)).toBe(0);
+    expect(twilightAt(sunDir(23).y)).toBe(0);
+    // a manhã é o espelho
+    expect(twilightAt(sunDir(5.75).y)).toBeCloseTo(twilightAt(sunDir(18.25).y), 6);
+    expect(TWILIGHT.to).toBeLessThan(TWILIGHT.from);
+    expect(TWILIGHT.from).toBeLessThan(0); // só conta com o sol abaixo do horizonte: antes disso é dia
+  });
+  it("de noite o corte do chão desce (a poça da lanterna), mas não a ponto de o luar virar papel", () => {
+    expect(NIGHT_POOL).toBeLessThan(0.5);
+    expect(NIGHT_POOL).toBeGreaterThanOrEqual(0.2);
+  });
+});
+
+describe("acento por célula (ACCENT_OUT, o que o FINAL lê)", () => {
+  it("nada, marca e bloco ficam a mais de 60 degraus de 8 bits um do outro e dos cortes do FINAL", () => {
+    const tintCut = ACCENT_OUT.tint / 2;
+    const blockCut = (ACCENT_OUT.tint + ACCENT_OUT.block) / 2;
+    for (const [v, lo, hi] of [[0, -1, tintCut], [ACCENT_OUT.tint, tintCut, blockCut], [ACCENT_OUT.block, blockCut, 2]] as const) {
+      const stored = Math.round(v * 255) / 255;
+      expect(stored - lo).toBeGreaterThan(60 / 255);
+      expect(hi - stored).toBeGreaterThan(60 / 255);
+    }
   });
 });

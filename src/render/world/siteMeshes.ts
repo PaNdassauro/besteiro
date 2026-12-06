@@ -13,7 +13,13 @@ export const GLOW_COLOR = 0xff6a18;
  * forma em tinta (torre, tripé, coluna de fumaça) e a brasa acende quando se chega perto. DE NOITE é o contrário:
  * a forma some e a luz ao longe é o chamariz. A torre de farol é a peça mais alta do vale e lê de mais longe.
  */
-export const GLOW_FAR = { piece: { day: 60, night: 260 }, tower: { day: 170, night: 420 } } as const;
+export const GLOW_FAR = {
+  piece: { day: 60, night: 260 },
+  tower: { day: 170, night: 420 },
+  // olho de bicho: de dia só enquanto o corpo ainda se lê (o olho tem tamanho mínimo de ~1 célula a qualquer distância:
+  // um lobo a 150 m era uma célula vermelha sem dono no meio do vale); de noite é o par de olhos no escuro
+  eye: { day: 45, night: 140 },
+} as const;
 export type GlowKind = keyof typeof GLOW_FAR;
 /** Alcance da brasa (m) pra um tanto de dia (0 noite .. 1 dia). */
 export function glowReach(kind: GlowKind, day: number): number {
@@ -21,20 +27,28 @@ export function glowReach(kind: GlowKind, day: number): number {
   return GLOW_FAR[kind].night + (GLOW_FAR[kind].day - GLOW_FAR[kind].night) * k;
 }
 // um uniform por tipo, dividido por todos os materiais daquele tipo
-const reach: Record<GlowKind, { value: number }> = { piece: { value: glowReach("piece", 1) }, tower: { value: glowReach("tower", 1) } };
+const reach: Record<GlowKind, { value: number }> = { piece: { value: glowReach("piece", 1) }, tower: { value: glowReach("tower", 1) }, eye: { value: glowReach("eye", 1) } };
 /** Chame uma vez por quadro com o tanto de dia: ajusta o alcance de toda brasa do mundo. */
 export function setGlowDay(day: number): void {
   reach.piece.value = glowReach("piece", day);
   reach.tower.value = glowReach("tower", day);
+  reach.eye.value = glowReach("eye", day);
 }
-/** Material de brasa do mundo: não se desenha além do alcance do tipo (profundidade de vista). */
+/**
+ * Material de brasa do mundo: não se desenha além do alcance do tipo. Mede a DISTÂNCIA até o olho (comprimento da posição
+ * de vista, por varying), não a profundidade: com `1 / gl_FragCoord.w` o alcance crescia ~1,3 vez no canto da tela e uma
+ * brasa a 65 m acendia e apagava ao girar a câmera.
+ */
 export function farGlowMaterial(kind: GlowKind): THREE.MeshBasicMaterial {
   const m = new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false });
   m.onBeforeCompile = (shader) => {
     shader.uniforms.glowFar = reach[kind];
-    shader.fragmentShader = shader.fragmentShader.replace("void main() {", "uniform float glowFar;\nvoid main() {\n  if (1.0 / gl_FragCoord.w > glowFar) discard;");
+    shader.vertexShader = shader.vertexShader
+      .replace("void main() {", "varying float vGlowDist;\nvoid main() {")
+      .replace("#include <project_vertex>", "#include <project_vertex>\n  vGlowDist = length(mvPosition.xyz);");
+    shader.fragmentShader = shader.fragmentShader.replace("void main() {", "uniform float glowFar;\nvarying float vGlowDist;\nvoid main() {\n  if (vGlowDist > glowFar) discard;");
   };
-  m.customProgramCacheKey = () => "glow-far";
+  m.customProgramCacheKey = () => "glow-dist";
   return m;
 }
 /** Nome das malhas de brilho das pedras rúnicas (`userData.at` diz onde cada uma está). */

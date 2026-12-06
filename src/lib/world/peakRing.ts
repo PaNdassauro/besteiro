@@ -6,7 +6,7 @@
  * marcação: a regra já segura o jogador no raio), mas nenhum passa de `RING_MAX_GAP`: do lado da chegada, onde a trilha
  * corta a encosta e uma pedra alta não para em pé, o marco é BAIXO (`low`: pedra rasa, que ainda sobe a `LOW_CREST` acima do chão do cume pra se ver de dentro da arena). O dragão NÃO atravessa as
  * pedras: o rasante segue além do jogador, e ao chegar numa pedra alta desvia dela em planta, sem subir (`ringBlocks` e
- * `pushOutOfRing` em `dragon.ts`, folga `T.ringMargin`). O portal (duas pernas e um lintel) NÃO fica no anel: a trilha do pico (`peakTrail`) sobe em
+ * `pushOutOfRing` em `dragon.ts`, entrada máxima `T.ringInside`). O portal (duas pernas e um lintel) NÃO fica no anel: a trilha do pico (`peakTrail`) sobe em
  * espiral e chega tangente, e um portal no anel se veria de lado (dois pilares sobrepostos, sem vão). Também não fica
  * junto do fim da trilha: ali o ombro do cume e o anel de pilares do sítio (`sites.ts`, 14 a 39 m do centro) enchem o
  * fundo de tinta e o vão virava boca de caverna. Ele atravessa a própria trilha `PORTAL_BACK` m antes do fim, num trecho

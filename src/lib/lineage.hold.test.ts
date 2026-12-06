@@ -85,9 +85,10 @@ describe("o bot esquiva pela partida, não pela contagem (A2)", () => {
 
   // A evidência POR GOLPE que o crítico aceitou no lugar desta meta (quem conta leva >= 2x os acertos de quem reage, nos golpes com espera
   // >= 0,3 s, com a contagem de 0,15 a 0,3 s) está em `lineage.count.test.ts`; a meta por vitória, abaixo, continua como estava.
-  // A META era 4 de 16 por rodada (16 de 64, em cada uma das duas). NÃO foi atingida: o honesto medido é 10 e 11. Fica como
-  // `it.fails`: quando alguém abrir a distância de verdade o teste passa a falhar de propósito e esta meta vira o piso.
-  it.fails("META (não atingida, medido 10 e 11 de 64): o contador perde ao menos 4 de 16 (16 de 64) a mais em CADA uma das rodadas 8 e 9", () => {
+  // A META era 4 de 16 por rodada (16 de 64, em cada uma das duas). Até a rodada 16 NÃO era atingida (medido 10 e 11) e ficava
+  // como `it.fails`. Com a recalibragem da rodada 17 (`roundHaste`, `roundDamage`, `roundTell`, `PERK`) o medido é 16 e 24 de 64:
+  // a meta virou o piso, como o comentário antigo prometia. A rodada 8 fecha SEM folga (16 de 16).
+  it("META: o contador perde ao menos 4 de 16 (16 de 64) a mais em CADA uma das rodadas 8 e 9", () => {
     expect(gapOf(8)).toBeGreaterThanOrEqual(16);
     expect(gapOf(9)).toBeGreaterThanOrEqual(16);
   });

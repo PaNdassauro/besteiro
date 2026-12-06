@@ -2,18 +2,38 @@
 // Roda o GLSL de verdade em Chromium (SwiftShader) e compara com os espelhos em TS (ver `src/render/obraProbe.ts`).
 // Sai com erro se o shader e o espelho discordarem em qualquer célula.
 //   PLAYWRIGHT_CORE=<pasta do playwright-core>  BASE=<url>  node tools/sonda.mjs
+// `--servidor`: sobe um Vite próprio numa porta livre e o derruba no fim (é assim que o `npm test` roda as sondas:
+// ver `tools/sonda.test.mjs`; não depende do dev de ninguém nem da porta 5190).
+import { createServer as netServer } from "net";
 import { createRequire } from "module";
 
 const require = createRequire(import.meta.url);
 const { chromium } = require(process.env.PLAYWRIGHT_CORE ?? "playwright-core");
-const BASE = process.env.BASE ?? "http://localhost:5190/";
+let BASE = process.env.BASE ?? "http://localhost:5190/";
+let vite = null;
+if (process.argv.includes("--servidor")) {
+  const port = await new Promise((resolve, reject) => {
+    const s = netServer();
+    s.once("error", reject);
+    s.listen(0, "127.0.0.1", () => {
+      const p = s.address().port;
+      s.close(() => resolve(p));
+    });
+  });
+  const { createServer } = await import("vite");
+  // cache de dependências próprio: dois Vite na mesma pasta de cache se atropelam (o dev passa a servir duas cópias do three)
+  vite = await createServer({ cacheDir: "node_modules/.vite-sonda", server: { port, strictPort: true, host: "127.0.0.1" }, logLevel: "error", clearScreen: false });
+  await vite.listen();
+  BASE = `http://127.0.0.1:${port}/`;
+}
 
 const browser = await chromium.launch({ args: ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"] });
 let failed = false;
 try {
   const page = await browser.newPage({ viewport: { width: 320, height: 240 } });
-  await page.goto(`${BASE}tools/sonda.html`, { timeout: 60000 });
-  await page.waitForFunction(() => window.__sonda, null, { timeout: 120000 });
+  // (com a máquina cheia, na suíte inteira, a primeira carga do Vite passa de 60 s)
+  await page.goto(`${BASE}tools/sonda.html`, { timeout: 240000 });
+  await page.waitForFunction(() => window.__sonda, null, { timeout: 300000, polling: 1000 });
   const got = await page.evaluate(() => window.__sonda);
   if (!got.ok) {
     console.error(`sonda não rodou: ${got.error}`);
@@ -45,7 +65,11 @@ try {
       }
     }
   }
+} catch (e) {
+  console.error(`sonda não rodou: ${String(e?.message ?? e).slice(0, 400)}`);
+  failed = true;
 } finally {
   await Promise.race([browser.close(), new Promise((r) => setTimeout(r, 8000))]);
+  if (vite) await Promise.race([vite.close(), new Promise((r) => setTimeout(r, 8000))]);
 }
 process.exit(failed ? 1 : 0);

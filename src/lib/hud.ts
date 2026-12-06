@@ -144,54 +144,107 @@ export function compass(yaw: number, width: number, span: number, markers: reado
 const MARK_RANK: Readonly<Record<string, number>> = { "!": 0, "?": 1, $: 2, o: 3 };
 const rankOf = (m: Marker): number => (m.pin ? 0 : (MARK_RANK[m.glyph] ?? 4));
 
+/** Colunas de distância abaixo das quais dois marcadores do mesmo sinal viram um só (`?3`): colados, liam como um borrão. */
+export const MARK_MERGE_COLS = 2;
+
+/** Um marcador (ou grupo deles) da linha da bússola: o texto, a coluna do rumo e se leva o destaque `[ ]`. */
+type Entry = { label: string; c: number; rank: number; focus: boolean; order: number; edge?: "<" | ">" };
+
+/** Junta os marcadores de mesmo sinal a menos de `MARK_MERGE_COLS` colunas um do outro (em cadeia): `?` + `?` = `?2`. */
+function clusterMarks(items: readonly { m: Marker; c: number; i: number }[], focus: Marker | null): Entry[] {
+  const byGlyph = new Map<string, { m: Marker; c: number; i: number }[]>();
+  for (const it of items) byGlyph.set(it.m.glyph, [...(byGlyph.get(it.m.glyph) ?? []), it]);
+  const out: Entry[] = [];
+  for (const [glyph, list] of byGlyph) {
+    const sorted = [...list].sort((a, b) => a.c - b.c || a.i - b.i);
+    let group: typeof sorted = [];
+    const flush = (): void => {
+      if (group.length === 0) return;
+      const mean = Math.round(group.reduce((t, g) => t + g.c, 0) / group.length);
+      out.push({
+        label: group.length > 1 ? `${glyph}${group.length}` : glyph,
+        c: mean,
+        rank: rankOf(group[0].m),
+        focus: group.some((g) => g.m === focus),
+        order: Math.min(...group.map((g) => g.i)),
+      });
+      group = [];
+    };
+    for (const it of sorted) {
+      if (group.length > 0 && it.c - group[group.length - 1].c >= MARK_MERGE_COLS) flush();
+      group.push(it);
+    }
+    flush();
+  }
+  return out;
+}
+
 /**
  * A linha de marcadores da bússola, pra ir embaixo da de `compass()` (mesma largura e mesma faixa):
  * cada marcador na coluna do seu rumo, sem brigar com as letras dos pontos cardeais. Um marcador
  * com `pin` que está fora da faixa aparece na ponta, com uma seta separada do sinal (`< !` ou `! >`).
  * Dois sinais nunca ficam colados: sempre sobra ao menos um espaço entre eles. Quem tem menos
  * prioridade (`!` > `?` > `$` > `o`) sai uma coluna do caminho e, se não couber, fica de fora.
- * `focus` (o `?` de que a legenda fala, ver `compassFocus`) sai entre colchetes, `[?]`, com um espaço de cada lado;
- * os outros `?` ficam simples. Sem espaço pros colchetes (um `!` ou outro sinal perto demais), ele fica simples.
+ * Marcadores do mesmo sinal a menos de `MARK_MERGE_COLS` colunas um do outro viram um só, com a contagem (`?3`):
+ * três `?` na mesma borda eram um borrão, e o que sobrava na mesma coluna sumia sem aviso.
+ * `focus` (o `?` de que a legenda fala, ver `compassFocus`) sai entre colchetes, `[?]` (ou `[?3]`, se juntou outros),
+ * com um espaço de cada lado; os outros `?` ficam simples. Sem espaço pros colchetes (um `!` ou outro sinal perto demais), ele fica simples.
  */
 export function compassMarks(yaw: number, width: number, span: number, markers: readonly Marker[], focus: Marker | null = null): string {
   const row: string[] = Array.from({ length: width }, () => " ");
-  // colunas ocupadas (sinais e setas): um sinal novo só entra se a coluna e as duas vizinhas estão livres
   const taken: boolean[] = Array.from({ length: width }, () => false);
-  const free = (k: number): boolean => k >= 0 && k < width && !taken[k - 1] && !taken[k] && !taken[k + 1];
-  const put = (k: number, ch: string): void => {
-    row[k] = ch;
-    taken[k] = true;
+  // o texto `label` a partir da coluna k só entra se ele e uma coluna de cada lado estão livres
+  const fits = (k: number, len: number): boolean => {
+    if (k < 0 || k + len > width) return false;
+    for (let q = k - 1; q <= k + len; q++) if (taken[q]) return false;
+    return true;
   };
-  // o destacado vai antes dos outros `?`: os colchetes precisam de três colunas livres
-  const first = (m: Marker): number => (m === focus ? 0 : 1);
-  const ordered = markers.map((m, i) => ({ m, i })).sort((x, y) => rankOf(x.m) - rankOf(y.m) || first(x.m) - first(y.m) || x.i - y.i);
-  for (const { m } of ordered) {
+  const put = (k: number, text: string): void => {
+    for (let q = 0; q < text.length; q++) {
+      row[k + q] = text[q];
+      taken[k + q] = true;
+    }
+  };
+  const entries: Entry[] = [];
+  const seen: { m: Marker; c: number; i: number }[] = [];
+  markers.forEach((m, i) => {
     const d = wrapAngle(m.yaw - yaw);
     if (Math.abs(d) <= span / 2) {
       const c = Math.round((0.5 - d / span) * (width - 1));
-      if (m === focus) {
-        // colchetes em k-1 e k+1, e as colunas k-2 e k+2 livres (nada colado neles)
-        const k = [c, c - 1, c + 1].find((q) => q >= 1 && q < width - 1 && free(q) && !taken[q - 2] && !taken[q + 2]);
-        if (k !== undefined) {
-          put(k - 1, "[");
-          put(k, m.glyph);
-          put(k + 1, "]");
-          continue;
-        }
-      }
-      // vizinho à esquerda: tenta a coluna da direita primeiro, e vice-versa; na mesma coluna, fica de fora
-      const tries = taken[c - 1] ? [c, c + 1] : taken[c + 1] ? [c, c - 1] : [c];
-      const k = tries.find(free);
-      if (k !== undefined) put(k, m.glyph);
+      if (m.pin) entries.push({ label: m.glyph, c, rank: 0, focus: m === focus, order: i });
+      else seen.push({ m, c, i });
     } else if (m.pin && width >= 5) {
       // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
-      // (o espaço evita que "<!" ou "!>" se leia como um glifo só)
-      const [arrow, glyph] = d > 0 ? [0, 2] : [width - 1, width - 3];
-      if (!taken[arrow] && !taken[glyph] && !taken[glyph - 1] && !taken[glyph + 1]) {
-        put(arrow, d > 0 ? "<" : ">");
-        put(glyph, m.glyph);
+      entries.push({ label: m.glyph, c: d > 0 ? 2 : width - 3, rank: 0, focus: false, order: i, edge: d > 0 ? "<" : ">" });
+    }
+  });
+  entries.push(...clusterMarks(seen, focus));
+  // o destacado vai antes dos outros `?`: os colchetes precisam de três colunas livres
+  entries.sort((x, y) => x.rank - y.rank || Number(y.focus) - Number(x.focus) || x.order - y.order);
+  for (const e of entries) {
+    const { label, c } = e;
+    const len = label.length;
+    if (e.edge) {
+      // fora da faixa: seta na ponta e o sinal duas colunas pra dentro (o espaço evita que "<!" ou "!>" se leia como um glifo só)
+      const arrow = e.edge === "<" ? 0 : width - 1;
+      if (!taken[arrow] && fits(c, 1)) {
+        put(arrow, e.edge);
+        put(c, label);
+      }
+      continue;
+    }
+    if (e.focus) {
+      // colchetes em k-1 e k+len, e as colunas além deles livres (nada colado neles)
+      const k = [c, c - 1, c + 1].find((x) => x >= 1 && x + len < width && fits(x - 1, len + 2) && !taken[x - 2] && !taken[x + len + 1]);
+      if (k !== undefined) {
+        put(k - 1, `[${label}]`);
+        continue;
       }
     }
+    // vizinho à esquerda: tenta a coluna da direita primeiro, e vice-versa; na mesma coluna, fica de fora
+    const tries = taken[c - 1] ? [c, c + 1] : taken[c + len] ? [c, c - 1] : [c];
+    const k = tries.find((x) => fits(x, len));
+    if (k !== undefined) put(k, label);
   }
   return row.join("");
 }
@@ -422,6 +475,38 @@ export const snapUp = (px: number, cell: number): number => Math.ceil(px / cell 
 
 /** Posição (px) de uma caixa de largura `w` centrada numa tela de largura `screen`, num múltiplo da célula. */
 export const snapCenter = (screen: number, w: number, cell: number): number => Math.round((screen - w) / 2 / cell) * cell;
+
+/** Uma caixa do HUD em pixels. */
+export type Box = { left: number; top: number; w: number; h: number };
+
+/** A janela do meio da tela que o aviso `[E]` nunca cobre: a peça com que se interage está sempre ali (Lúcia, rodada 16). */
+export const CENTER_CLEAR = { w: 0.3, h: 0.4 } as const;
+
+/** Linhas de célula entre o aviso e a borda de baixo da tela: na mesma linha das barras de vida e de munição. */
+export const PROMPT_ROWS_FROM_BOTTOM = 1;
+
+/** As caixas `a` e `b` se tocam (encostar não conta). */
+export const overlaps = (a: Box, b: Box): boolean => a.left < b.left + b.w && b.left < a.left + a.w && a.top < b.top + b.h && b.top < a.top + a.h;
+
+/** A janela livre do meio de uma tela `W` × `H` (`CENTER_CLEAR`). */
+export const centerWindow = (W: number, H: number): Box => ({
+  left: (W * (1 - CENTER_CLEAR.w)) / 2,
+  top: (H * (1 - CENTER_CLEAR.h)) / 2,
+  w: W * CENTER_CLEAR.w,
+  h: H * CENTER_CLEAR.h,
+});
+
+/**
+ * Onde cai o aviso `[E] …` (caixa de `w` × `h` px, numa grade de células `cw` × `ch`): centrado, numa faixa fixa
+ * no pé da tela (a linha das barras de baixo), e, se uma das caixas de `others` (vida, munição) estiver no caminho
+ * porque a tela é estreita, uma linha de célula acima até sair dela. Nunca entra na janela do meio.
+ */
+export function promptBox(W: number, H: number, cw: number, ch: number, w: number, h: number, others: readonly Box[]): Box {
+  const clear = centerWindow(W, H);
+  const box: Box = { left: Math.max(0, Math.min(W - w, snapCenter(W, w, cw))), top: H - PROMPT_ROWS_FROM_BOTTOM * ch - h, w, h };
+  while (others.some((o) => overlaps(box, o)) && box.top - ch >= clear.top + clear.h) box.top -= ch;
+  return box;
+}
 
 /** Junta itens com três espaços, quebrando a linha antes de passar de `width` colunas (legenda do mapa). */
 export function wrapList(items: readonly string[], width: number, gap = "   "): string {

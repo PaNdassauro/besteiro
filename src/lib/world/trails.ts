@@ -562,7 +562,8 @@ export function trailSigns(spacing = 3): Sign[] {
 
 /** Passo (m) e alcance (m) do campo de distância da trilha: além de `TRAIL_FIELD.reach` o campo vale 0. */
 export const TRAIL_FIELD = { step: 0.5, reach: 4 } as const;
-export type TrailField = { data: Uint8Array; n: number; min: number; step: number; reach: number };
+/** `road`: 255 onde a linha mais perto é ESTRADA (o filtro a desenha mais longe que a trilha pisada), 0 onde é trilha. */
+export type TrailField = { data: Uint8Array; road: Uint8Array; n: number; min: number; step: number; reach: number };
 let fieldCache: TrailField | null = null;
 
 /**
@@ -595,6 +596,7 @@ function buildField(lines: readonly { pts: readonly Pt[]; inset: number }[]): Tr
   const { step, reach } = TRAIL_FIELD;
   const n = Math.round((2 * HALF) / step) + 1;
   const best = new Float32Array(n * n).fill(reach);
+  const road = new Uint8Array(n * n);
   const at = (v: number): number => Math.min(n - 1, Math.max(0, Math.round((v + HALF) / step)));
   for (const { pts, inset } of lines) {
     const pad = reach + inset;
@@ -614,14 +616,17 @@ function buildField(lines: readonly { pts: readonly Pt[]; inset: number }[]): Tr
           const x = -HALF + ii * step;
           const u = len2 > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / len2)) : 0;
           const d = Math.max(0, Math.hypot(x - (a.x + u * dx), z - (a.z + u * dz)) - inset);
-          if (d < best[j * n + ii]) best[j * n + ii] = d;
+          if (d < best[j * n + ii]) {
+            best[j * n + ii] = d;
+            road[j * n + ii] = inset > 0 ? 255 : 0;
+          }
         }
       }
     }
   }
   const data = new Uint8Array(n * n);
   for (let k = 0; k < data.length; k++) data[k] = Math.round(255 * (1 - best[k] / reach));
-  return { data, n, min: -HALF, step, reach };
+  return { data, road, n, min: -HALF, step, reach };
 }
 
 /** Distância (m) lida do campo no texel mais perto do ponto (o filtro interpola; isto é pra teste e ferramenta). */

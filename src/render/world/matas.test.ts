@@ -2,7 +2,10 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { matas, MATA_SIGN, type MataKind } from "../../lib/world/matas";
 import { groundAt } from "../../lib/world/field";
-import { MATA_DARK, MATA_INK, MATA_PALE, MataMeshes } from "./matas";
+import { CANOA, canoaPerfil, MATA_DARK, MATA_INK, MATA_PALE, MataMeshes } from "./matas";
+
+/** Triângulos de cada canoa antes da rodada 17 (casco emborcado em fatias): o teto pra não estourar a cena do dragão. */
+const CANOA_TRIS_BEFORE = 360;
 
 describe("as coisas de mata: a malha", () => {
   const m = new MataMeshes();
@@ -33,30 +36,62 @@ describe("as coisas de mata: a malha", () => {
     }
   });
 
-  // Rodada 16: o casco é tinta lisa (a canoa se deita na beira da mata olhando pra campo aberto, e o papel do chão e do céu é o fundo)
-  it("canoa (rodada 16): casco e cavaletes só em tinta lisa, comprido (4,5 m ou mais) e com as duas pontas mais baixas que o dorso e acima da borda do meio", () => {
+  // Rodada 17: o casco emborcado lia "mesa" e "cogumelo preto gigante" (86, 102, 103). Agora é barco de casco pra cima, de perfil em meia-lua:
+  // a borda sobe nas duas pontas, que fecham em bico e passam dos cavaletes.
+  it("canoa (rodada 17): perfil de barco, a borda sobe pelo menos 1,2 m do meio às duas pontas, que fecham em bico e crescem sem degrau", () => {
+    expect(canoaPerfil(1).half).toBeCloseTo(0, 6);
+    expect(canoaPerfil(-1).half).toBeCloseTo(0, 6);
+    expect(canoaPerfil(1).sheer - canoaPerfil(0).sheer).toBeGreaterThanOrEqual(1.2);
+    expect(canoaPerfil(1).sheer).toBeCloseTo(canoaPerfil(-1).sheer, 6);
+    expect(canoaPerfil(1).keel).toBeCloseTo(canoaPerfil(1).sheer, 6); // o fundo sobe e encontra a borda no bico
+    for (let k = 1; k <= 20; k++) {
+      const a = canoaPerfil(k / 20);
+      const b = canoaPerfil((k - 1) / 20);
+      expect(a.sheer, `a borda só sobe em ${k}/20`).toBeGreaterThanOrEqual(b.sheer);
+      expect(a.keel, `o fundo só sobe em ${k}/20`).toBeGreaterThanOrEqual(b.keel);
+      expect(a.half, `a boca só afina em ${k}/20`).toBeLessThanOrEqual(b.half + 1e-9);
+    }
+    // a proa não é um fio: a 80% do caminho ainda tem 0,6 m de altura (a 20 m, 1,4 linha) e a boca já estreitou
+    const prow = canoaPerfil(0.8);
+    expect(prow.sheer - prow.keel, "proa grossa").toBeGreaterThanOrEqual(0.6);
+    // meio do casco: pelo menos 2 células de altura a 20 m (1 m de mundo ≈ 2,25 linhas) e 1 m de boca
+    const mid = canoaPerfil(0);
+    expect(mid.sheer - mid.keel).toBeGreaterThanOrEqual(0.9);
+    expect(2 * mid.half).toBeGreaterThanOrEqual(1);
+    expect(2 * CANOA.half).toBeGreaterThanOrEqual(5);
+    expect(CANOA.half - CANOA.trestle, "as pontas passam dos cavaletes").toBeGreaterThanOrEqual(1.4);
+  });
+
+  it("canoa (rodada 17) na malha: tinta por fora e papel por dentro, comprida (5 m ou mais), pontas mais altas que a borda do meio e ar sob elas", () => {
     const cp = canoaMesh.geometry.getAttribute("position");
     const cc = canoaMesh.geometry.getAttribute("color");
-    for (let i = 0; i < cc.count; i++) expect(cc.getX(i), `vértice ${i}`).toBeLessThanOrEqual(MATA_INK + 1e-6);
+    for (let i = 0; i < cc.count; i++) expect(cc.getX(i) <= MATA_INK + 1e-6 || cc.getX(i) >= 0.85, `vértice ${i}: ${cc.getX(i)}`).toBe(true);
     for (const one of matas().filter((q) => q.kind === "canoa")) {
-      const v: { u: number; h: number }[] = [];
+      const v: { u: number; h: number; tone: number }[] = [];
       const g = groundAt(one.x, one.z);
       for (let i = 0; i < cp.count; i++) {
-        if (Math.hypot(cp.getX(i) - one.x, cp.getZ(i) - one.z) > 3) continue;
+        if (Math.hypot(cp.getX(i) - one.x, cp.getZ(i) - one.z) > 3.2) continue;
         // u: ao longo do casco (x local, (cos yaw, -sen yaw))
-        v.push({ u: (cp.getX(i) - one.x) * Math.cos(one.yaw) - (cp.getZ(i) - one.z) * Math.sin(one.yaw), h: cp.getY(i) - g });
+        v.push({ u: (cp.getX(i) - one.x) * Math.cos(one.yaw) - (cp.getZ(i) - one.z) * Math.sin(one.yaw), h: cp.getY(i) - g, tone: cc.getX(i) });
       }
       const at = `canoa#${one.id}`;
       const us = v.map((p) => p.u);
-      expect(Math.max(...us) - Math.min(...us), `${at}: comprimento`).toBeGreaterThanOrEqual(4.5);
+      expect(Math.max(...us) - Math.min(...us), `${at}: comprimento`).toBeGreaterThanOrEqual(5);
       const top = (lo: number, hi: number): number => Math.max(...v.filter((p) => p.u >= lo && p.u <= hi).map((p) => p.h));
-      const bottom = (lo: number, hi: number): number => Math.min(...v.filter((p) => p.u >= lo && p.u <= hi && p.h > 0.4).map((p) => p.h));
-      expect(top(-0.5, 0.5), `${at}: o dorso`).toBeGreaterThanOrEqual(1.8);
-      expect(top(1.9, 2.3), `${at}: a ponta`).toBeLessThan(top(-0.5, 0.5)); // as pontas afinam, abaixo do dorso
-      expect(bottom(1.9, 2.3), `${at}: a borda sobe pra ponta`).toBeGreaterThan(bottom(-0.5, 0.5) + 0.5);
-      // vão de papel sob o casco, entre os dois cavaletes: nada abaixo de 0,5 m no miolo (|u| < 0,8) e a 0,4 m do eixo
-      expect(v.filter((p) => Math.abs(p.u) < 0.8 && p.h < 0.5), `${at}: vão sob o casco`).toHaveLength(0);
+      // o relevo cai ao lado da canoa: o topo da ponta se compara com o da borda do meio, no mesmo chão de referência
+      expect(top(2.2, 2.7) - top(-0.5, 0.5), `${at}: a ponta passa da borda do meio`).toBeGreaterThanOrEqual(1.2);
+      expect(top(-2.7, -2.2) - top(-0.5, 0.5), `${at}: a popa também`).toBeGreaterThanOrEqual(1.2);
+      // ar sob as pontas: a 2 m do centro (um metro além do cavalete) o casco já está a mais de 0,9 m do chão
+      expect(v.filter((p) => Math.abs(p.u) > 2 && p.h < 0.9), `${at}: vão sob as pontas`).toHaveLength(0);
+      // o interior é papel: tem vértice claro, e todos abaixo da borda
+      const pale = v.filter((p) => p.tone >= 0.85);
+      expect(pale.length, `${at}: interior claro`).toBeGreaterThan(20);
     }
+  });
+
+  it("a canoa não gasta mais triângulos que a emborcada (360): o saldo da malha de mata só desce", () => {
+    const n = canoaMesh.geometry.getAttribute("position").count / 3;
+    expect(n / matas().filter((q) => q.kind === "canoa").length).toBeLessThanOrEqual(CANOA_TRIS_BEFORE);
   });
 
   it("só dois tons, escuro e claro (o filtro lê pela luminância): a coisa lê a 12 m como corpo escuro com riscos claros", () => {

@@ -173,6 +173,39 @@ describe("trilhas pisadas na mata", () => {
     expect(same).toBeGreaterThan(10000);
   });
 
+  it("o campo marca o que é estrada: 255 no eixo de toda estrada, 0 no campo só de trilhas e na trilha longe de estrada", () => {
+    const p = pathField();
+    const f = trailField();
+    expect(p.road.length).toBe(p.data.length);
+    expect(f.road.every((v) => v === 0)).toBe(true);
+    const at = (x: number, z: number): number => p.road[Math.round((z - p.min) / p.step) * p.n + Math.round((x - p.min) / p.step)];
+    let onRoad = 0;
+    for (const road of ROADS) {
+      for (let i = 1; i < road.length; i++) {
+        const a = road[i - 1];
+        const b = road[i];
+        const mx = (a.x + b.x) / 2;
+        const mz = (a.z + b.z) / 2;
+        // (a trilha do pico é estrada no traçado mas pode cruzar trilha pisada: no meio do trecho vale a estrada)
+        if (trailDist(mx, mz) > ROAD_HALF) {
+          expect(at(mx, mz), `meio do trecho ${mx.toFixed(0)},${mz.toFixed(0)}`).toBe(255);
+          onRoad++;
+        }
+      }
+    }
+    expect(onRoad).toBeGreaterThan(10);
+    // ponto de trilha pisada a mais de 10 m de qualquer estrada: é trilha
+    let onTrail = 0;
+    for (const t of trails()) {
+      for (const pt of t.pts) {
+        if (roadDist(pt.x, pt.z) < 10) continue;
+        expect(at(pt.x, pt.z), `trilha ${pt.x.toFixed(0)},${pt.z.toFixed(0)}`).toBe(0);
+        onTrail++;
+      }
+    }
+    expect(onTrail).toBeGreaterThan(100);
+  });
+
   it("campo de distância (o que o filtro lê pra desenhar a trilha): concorda com trailDist perto do eixo e vale 0 longe", () => {
     const f = trailField();
     expect(f.data.length).toBe(f.n * f.n);

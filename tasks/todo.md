@@ -191,7 +191,7 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
     - [x] `?` da bússola com nome e distância; abertura explica `!`, `o`, `?`, "armada", "virote", FÔLEGO; bolsa com ofício
           e lugar; "SAIA DO ANEL VERMELHO"; rosnado de trás com ganho cheio e lado (`growlMix`)
 - [x] Galeria da rodada 15 e personas de novo; PR atualizado (sem merge: precisa de permissão).
-- [ ] Rodada 16: responder às listas da rodada 15 (notas 9 · 8,5 · 8 · 7,5 · 9; "ultra bonito" e "ultra denso": não)
+- [x] Rodada 16: responder às listas da rodada 15 (notas 9 · 8,5 · 8 · 7,5 · 9; "ultra bonito" e "ultra denso": não)
   - Imagem (filtro; Lúcia 1, 3, 6; Kenji 1–3; Marina; Ragnar)
     - [x] borda do lobo que arma o golpe sai do vermelho (42 de dia, 07 de noite): o aviso é o olho que cresce; em
           gente, um ponto de brasa na ponta da arma (`TELL`; visto em print forçado, de dia e de noite)
@@ -245,7 +245,43 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
     - [x] orçamento: a cena do dragão estourou em triângulos (683 mil > 660 mil) e voltou a 659 mil sem subir o teto
           (tampas e lados que não se veem em esqueleto, colmeia e ossada). **Folga de 0,2%**
     - [ ] não feito: cauda do lobo sem cisalhar; mundo e densidade calculados uma vez por arquivo
-  - [ ] Galeria da rodada 16 e personas de novo; PR atualizado (sem merge: precisa de permissão).
+  - [x] Galeria da rodada 16 e personas de novo; PR atualizado (sem merge: precisa de permissão). Notas 9 · 8,5 · 8,5 ·
+        7,5 · 9; "ultra denso": sim; "ultra bonito": não.
+- [x] Rodada 17: responder às listas da rodada 16 (o pedido só fecha com "ultra bonito: sim")
+  - Filtro e imagem (eu)
+    - [x] brasa cortada por DISTÂNCIA até o olho, não por profundidade; olho de bicho com alcance próprio
+    - [x] contratroca por FIGURA, não por amostra (2×5, 5×5 e 20×9 contra tinta, papel e divisa: sondas passam)
+    - [~] ar ao longe do 15: chão abaixo do olho sem curva, crista em traço. **Parte**: sobra uma faixa de tracinhos
+          no horizonte, e as linhas não "seguem o relevo": saíram
+    - [~] beiras da estrada até 70–100 m e grão às 16h30: feito. **O X do cruzamento só se aponta do 49b** (visto
+          pela estrada); do 49 antigo as estradas passam de raspão
+    - [x] "cortina" do 22 (chão em dois tons a qualquer hora ao ar livre; estrada visível no crepúsculo)
+    - [ ] ilha de papel solta na mata (37, 98): **não feito**
+    - [x] trapézio pontilhado do 84 (era o tronco ao sol, não a trilha: `PAPER_SNAP`, com sonda e controle)
+    - [ ] ladrilho do 71; laje do 14; barra do 44: **não feito**
+    - [x] besta na mão de noite lida como arma (07, 75)
+    - [x] FINAL com uma leitura (passe `ACCENT`); sondas dentro do `npm test`; gancho `onPass`
+    - [ ] MRT; mip no `SHADE_EDGE`: **não feito**
+  - Bichos e gente (operário)
+    - [x] aviso de golpe com FORMA diferente do fogo (arma em brasa: traço); `TELL` com `visible = false`
+    - [~] lobo a 30 m: 6×3 células de frente, 10×3 de lado (teste em células). **Na orla (41, 63) melhorou e não
+          fechou**: laje com pernas contra a mata
+    - [x] olhos de noite com 1 célula; cauda no teste de ortogonalidade
+  - Peças do mundo (operário)
+    - [~] canoa em meia-lua (lê a 8 m; pequena a 20 m); forca com corpo (lê no 71; no 57 há pinheiro atrás);
+          ossada (galhada lê, crânio borrão); marca (um ponto de vista só); barras com tampa; 3.000 triângulos a menos
+  - Regras (operário, lista do Dário)
+    - [~] curva do jogador de 70% com XP de 70%: 16 16 16 11 11 12 12 8 10. **NÃO ATINGIDO**: sobe +2 na rodada 9
+          (`it.fails` com o número). O lento com XP de 70% não fecha (16 16 7 8 7 4 2 3 1) e ficou com XP inteiro
+    - [~] esfera do corpo ≤ 0,5 m dentro da pedra: 0,499 m, fechado. **NÃO ATINGIDO junto com golpes perdidos ≤ 3%**:
+          18 de 564 = 3,2% (`it.fails`)
+    - [x] razão renda ÷ gasto 1,3213 / 1,3305, teto do teste em 1,35
+    - [ ] contador ≥ 2,5× por golpe: **não medido** (último 2,45). A meta antiga por vitória (4 de 16 nas rodadas 8 e
+          9) passou a fechar: 16 e 24 de 64, a rodada 8 sem folga
+  - Engenharia e HUD (operário)
+    - [x] custo relativo por passe no `orcamento`; "[E]" no pé da tela, fora da janela do meio
+    - [~] `?` colados na bússola: junta os a menos de 2 colunas (`?3`); os do print 81 estão a 6–9 colunas e não mudam
+  - [ ] Galeria da rodada 17 e personas de novo; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

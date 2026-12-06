@@ -5,7 +5,7 @@ import { allSites, WAYMARKS } from "../../lib/world/sites";
 import { groundAt } from "../../lib/world/field";
 import { TONE_DAY, TONE_NIGHT } from "../obra";
 import { minors, MINOR_PIECE, MINOR_SIGN } from "../../lib/world/minor";
-import { broadside, FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFF_THIN, puffRadius, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
+import { broadside, FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFF_THIN, puffRadius, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, SKULL, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -281,11 +281,49 @@ describe("silhueta dos miúdos de mata e de caça (rodada 14: laço, marca, jira
     expect(ring.length).toBeGreaterThan(20);
   });
 
-  it("marca: travessa de 4 m, e a silhueta passa de 4 m de ponta a ponta com as tiras penduradas abaixo dela", () => {
+  /** x e z locais (a peça gira com `broadside`) dos vértices de `verts`. */
+  const local = (p: { dx: number; dz: number }): { u: number; w: number } => {
+    const g = broadside(30, 30);
+    return { u: p.dx * Math.cos(g) - p.dz * Math.sin(g), w: p.dx * Math.sin(g) + p.dz * Math.cos(g) };
+  };
+  /** Triângulos de um miúdo isolado, nas duas malhas. */
+  const trisOf = (kind: "marca" | "ossada" | "alforje"): number => {
+    const s = new FindSigns([], [], [], [{ id: 1, kind, x: 30, z: 30, top: 1 }]);
+    let n = 0;
+    for (const name of ["signs:minors", "signs:minorsPale"]) {
+      const mesh = s.group.getObjectByName(name) as THREE.Mesh | undefined;
+      if (mesh) n += mesh.geometry.getAttribute("position").count / 3;
+    }
+    return n;
+  };
+
+  // Rodada 17: a marca lia "portão" (74): poste, travessa de 4,2 m e tiras penduradas dela. Agora é UM poste torto com três tiras de um lado só.
+  it("marca (rodada 17): um poste só, torto, sem travessa, e três tiras penduradas de um lado só em alturas diferentes", () => {
     const v = verts("marca");
-    expect(span(v.filter((p) => p.h > 3))).toBeGreaterThanOrEqual(4);
-    // as tiras são compridas: entre 0,6 e 1,5 m do chão a silhueta é mais larga que o poste sozinho (0,5 m na diagonal)
-    expect(span(v.filter((p) => p.h > 0.6 && p.h < 1.5))).toBeGreaterThanOrEqual(1.5);
+    const ink = v.filter((p) => p.tone > 0.05 && p.tone < 0.5); // o poste é a única madeira (o pano usa 0,03 e 0,9)
+    expect(ink.length, "o poste").toBeGreaterThan(0);
+    // nada de travessa: a madeira inteira cabe numa faixa estreita em planta (poste de 0,4 m que tomba uns 0,4 m)
+    expect(span(ink), "a madeira é um poste só").toBeLessThanOrEqual(0.4 + 0.75 + 0.35);
+    for (const [lo, hi] of [[3, 3.8], [1.5, 3], [0, 1.5]] as const) expect(span(ink.filter((p) => p.h > lo && p.h <= hi)), `faixa ${lo}-${hi} m`).toBeLessThanOrEqual(0.9);
+    // torto: o pé e o topo não ficam no mesmo prumo
+    const lean = (lo: number, hi: number): number => {
+      const q = ink.filter((p) => p.h > lo && p.h < hi).map((p) => local(p).u);
+      return (Math.max(...q) + Math.min(...q)) / 2;
+    };
+    // o joelho (a 1,5 m) sai do prumo que ligaria o pé ao topo (de 0 a 3,7 m)
+    const foot = lean(-0.5, 0.2);
+    const topX = lean(3.2, 3.8);
+    expect(Math.abs(lean(1.3, 1.7) - (foot + ((topX - foot) * 1.8) / 4)), "o poste é torto").toBeGreaterThanOrEqual(0.25);
+    expect(Math.max(...ink.map((p) => p.h))).toBeGreaterThanOrEqual(3.5);
+    // as tiras: todas do mesmo lado do poste (u local ≥ -0,3: não passam do eixo do poste), três alturas de amarração, cada uma com 1,5 m ou mais de comprimento
+    const strips = v.filter((p) => p.tone <= 0.05 || p.tone >= 0.85);
+    for (const p of strips) expect(local(p).u, "tira do outro lado do poste").toBeGreaterThanOrEqual(-0.3);
+    const tops = new Set(strips.filter((p) => p.h > 2.4).map((p) => Math.round(p.h * 20) / 20));
+    for (const y of [3.45, 3.0, 2.5]) expect(tops.has(y), `tira amarrada a ${y} m`).toBe(true);
+    expect(Math.min(...strips.map((p) => p.h)), "as tiras são compridas: a maior pende ~2 m").toBeLessThanOrEqual(1.6);
+    expect(span(strips), "as tiras abrem em leque").toBeGreaterThanOrEqual(1.5);
+    // alternam claro e escuro: contra mata ou contra papel, pelo menos duas se leem
+    expect(strips.some((p) => p.tone >= 0.85) && strips.some((p) => p.tone <= 0.05)).toBe(true);
   });
 
   // Rodada 16: o jirau lia "quiosque" (piso grosso a 2,7 m, perna grossa) e virou plataforma alta e aberta: piso fino a 3,5 m, estacas
@@ -334,6 +372,33 @@ describe("silhueta dos miúdos de mata e de caça (rodada 14: laço, marca, jira
     expect(tall).toBeLessThanOrEqual(1.4);
     // nada de monólito: acima de 2,3 m só o tronco fino, de 0,6 m de largura no máximo
     expect(span(v.filter((p) => p.h > 2.3 && p.h < 3.3))).toBeLessThanOrEqual(1.2);
+  });
+
+  // Rodada 17: o crânio é massa clara com a órbita escura (borda de tinta) e a galhada são duas pás separadas por vão de céu (90).
+  it("ossada (rodada 17): crânio claro com órbita escura de ~0,4 m e duas pás de galhada com vão de 0,6 m ou mais entre elas", () => {
+    const v = verts("ossada").map((p) => ({ ...p, ...local(p) }));
+    // o crânio: papel entre 0,1 e 0,9 m do chão e à frente das costelas (u < -0,7), de lado (|w| > 0,3)
+    const skull = v.filter((p) => p.tone >= 0.85 && p.h > 0.05 && p.h < 0.95 && p.u < -0.7 && Math.abs(p.w) > 0.2);
+    expect(skull.length, "papel do crânio").toBeGreaterThan(8);
+    expect(Math.max(...skull.map((p) => p.u)) - Math.min(...skull.map((p) => p.u)), "o crânio de lado: cabeça e focinho").toBeGreaterThanOrEqual(1.8);
+    const orbit = v.filter((p) => p.tone <= 0.05 && p.h > 0.4 && p.h < 0.95 && p.u > -2 && p.u < -0.7 && Math.abs(p.w) > 0.395);
+    expect(orbit.length, "a órbita nas duas faces").toBeGreaterThanOrEqual(8);
+    expect(Math.max(...orbit.map((p) => p.h)) - Math.min(...orbit.map((p) => p.h)), "órbita alta").toBeGreaterThanOrEqual(0.35);
+    // as pás: papel entre 1,8 e 2,7 m, uma de cada lado do crânio, com vão de céu entre elas
+    const palms = v.filter((p) => p.tone >= 0.85 && p.h > 1.8 && p.h < 2.7).map((p) => p.u);
+    const left = palms.filter((u) => u < SKULL.x);
+    const right = palms.filter((u) => u >= SKULL.x);
+    expect(left.length, "pá de um lado").toBeGreaterThan(0);
+    expect(right.length, "pá do outro").toBeGreaterThan(0);
+    expect(Math.min(...right) - Math.max(...left), "vão de céu entre as pás").toBeGreaterThanOrEqual(0.6);
+    expect(Math.max(...left) - Math.min(...left), "largura do miolo da pá").toBeGreaterThanOrEqual(0.7);
+    expect(Math.max(...right) - Math.min(...right), "largura do miolo da pá").toBeGreaterThanOrEqual(0.7);
+  });
+
+  it("marca, ossada e alforje não gastam mais triângulos que na rodada 16 (52, 296 e 112)", () => {
+    expect(trisOf("marca")).toBeLessThanOrEqual(52);
+    expect(trisOf("ossada")).toBeLessThanOrEqual(296);
+    expect(trisOf("alforje")).toBeLessThanOrEqual(112);
   });
 
   // Rodada 16: de seis costelas a 0,62 m com o arco entortado (um borrão de viés) pra cinco a 0,8 m, retas, com vão de 0,58 m.

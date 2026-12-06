@@ -1347,3 +1347,50 @@ sustenta": não (Dário). "Um engenheiro sênior aprovaria": não (Kenji).
 - Pra subir: (1) aviso de golpe com cor ou forma diferente do fogo; (2) boneco pendurado com céu atrás a 30 m; (3)
   morros ao longe com contorno de morro; (4) canoa com pontas levantadas; (5) besta de noite lida como arma, sem
   pontinhos que parecem casas; (6) lobo com corpo ao lado dos olhos (42).
+
+### O que foi feito com a rodada 16
+| Quem | Ponto | O que foi feito | Estado |
+|---|---|---|---|
+| Kenji 1, Lúcia 1, Ragnar 1 | contratroca por amostra; lobo na orla (41, 63, 42) | contratroca por FIGURA INTEIRA em três passes na resolução de célula (`FIG_INIT`, `FIG_GROW` × 6, `FIG_VOTE`, com histerese e anel de tinta em volta da figura virada); a sonda que exigia zero papel foi apagada; sondas novas de 2×5, 5×5 e 20×9 contra tinta, papel e divisa. Lobo maior: 6×3 células a 30 m de frente, 10×3 de lado, 4×2 a 45 m (teste em células). No 41 o lobo de perfil é uma laje com pernas e aro de papel em cima; no 63 seguem dois olhos sem corpo legível | **parte**: a regra do Kenji fechou; o lobo na orla melhorou e não fechou |
+| Lúcia 2 | vermelho sem dono (88, 89, 96, 85, 15) | medido célula a célula: lanterna e mastro fora do alcance (corte pela profundidade do plano, não pela distância) e olhos de lobo a 48–171 m. Brasa cortada por distância de verdade (`vGlowDist`); olho com alcance próprio (45 m de dia, 140 m de noite) | feito (63 ainda tem dois olhos na orla a menos de 45 m) |
+| Lúcia 2, Marina 1, Ragnar 6 | fogo e golpe iguais (100, 99) | o aviso é a arma inteira em brasa: traço fino no eixo da arma. Fogo é bloco, golpe é traço | feito, só visto em estado forçado |
+| Lúcia | olhos em L de 2×2 (07) | olho de noite com 1 célula; centro a centro ≥ 2,1 células até 15 m | feito |
+| Lúcia 6 | trapézio pontilhado do 84 | era o tronco deitado ao sol (tom 0,93 em xadrez de Bayer): com luz, tom quase papel é papel liso (`PAPER_SNAP`, sonda com controle) | feito |
+| Lúcia 6, Marina | "[E]" tapando a peça (84, 87) | aviso numa faixa fixa no pé da tela, fora da janela do meio (`promptBox`) | feito |
+| Lúcia 6 | campo de glifo repetido > 6×6 | trilha na sombra com pontos ralos (61); o pontilhado da beira da sombra na mata (37, 31) segue | **parte** |
+| Lúcia 3 | ilha de papel solta na mata (37, 98) | não mexi | **não feito** |
+| Lúcia 4, Ragnar 5, Marina 2 e 4 | canoa, ossada, marca, forca | canoa em meia-lua com proa alta; enforcado com braços e pernas soltos; ossada com galhada em duas pás; marca num poste torto com três tiras | parte: forca e canoa a 8 m leem; canoa a 20 m é pequena; crânio da ossada borrão; marca vista num ponto só |
+| Lúcia 5, Ragnar 3 | cruzamento e grão (49, 55) | estrada com canal próprio e beiras até 70–100 m; grão começa mais cedo. O X só se aponta do 49b (visto pela estrada); do 49 antigo as estradas passam de raspão | parte |
+| Ragnar 4, Marina 3 | cume pautado (15) | chão abaixo do olho não leva curva de nível; crista de cada massa em traço | parte: sobra uma faixa de tracinhos no horizonte; as linhas não "seguem o relevo", saíram |
+| Ragnar 2, Lúcia | cortina do 22 | chão ao ar livre em dois tons a qualquer hora; estrada visível no crepúsculo | feito |
+| Marina 5 | besta de noite lida como vila | papel liso com contorno | feito |
+| Kenji 3 | FINAL com dois laços por pixel | acento num passe próprio por célula; FINAL lê uma vez | feito |
+| Kenji 4 | sondas fora do `npm test` | `tools/sonda.test.mjs` (Vite próprio; pulado sem navegador) | feito |
+| Kenji 5 | custo relativo por passe | tabela por cena no `orcamento` (gancho `onPass`, sincronizado com `readPixels`) | feito |
+| Kenji 6 | `GLOW_FAR` por distância; cauda na ortogonalidade; mip no `SHADE_EDGE` | os dois primeiros feitos; mip não | parte |
+| Kenji | `TELL` escondido gera chamada; barra de osso sem tampa; orçamento com 0,2% | `visible = false` travado em teste; tampa na ponta livre; folga 0,9% | feito |
+| Kenji 2 | MRT | não feito (mexe em todo material de marca) | **não feito** |
+| Marina | `?` colados na bússola (81) | marcadores a menos de 2 colunas se juntam (`?3`); os do 81 estão a 6–9 colunas e não mudam | parte |
+| todos | ladrilho do 71, laje do 14, barra do 44, moinho de lado (58) | não mexi | **não feito** |
+| Dário 1 | jogador de 70% com XP de 100% | XP de 70% também (`PARTIAL_XP`). Mediano, 16 sementes, 2 reforços: 16 16 16 11 11 12 12 8 10: rodada 1 com 16, rodada 9 com 10, maior queda 5 | **parte: sobe +2 na rodada 9 (regra: +1); `it.fails` com o número.** O lento com XP de 70% não fecha (16 16 7 8 7 4 2 3 1) e ficou com XP inteiro no teste |
+| Dário 2 | esfera do corpo dentro da pedra (até 1,20 m) | desvio contra a CAIXA da pedra, contando o raio da vértebra: 0,499 m no máximo, em todo quadro (`sphereInsideStone`, travado em `dragon.back`, `dragon.ring`, `dragon.rim`) | **parte: junto com golpes perdidos ≤ 3% não fecha (18 de 564 = 3,2%; `it.fails`)** |
+| Dário 3 | razão a 0,0016 do teto | 1,3213 / 1,3305; teto do teste desceu de 1,37 pra 1,35 (folga 0,0195). O 3º reforço custa 350 (era 320) | feito, de novo por preço e não por ralo novo |
+| Dário 4 | nenhuma rodada sobe mais de +1 | com 3 reforços fecha (`lineage.test` passa); com 2 reforços e 70% de XP não (a mesma subida da linha 1) | parte |
+| Dário 5 | contador ≥ 2,5× por golpe | não medido nesta rodada (último valor 2,45; piso do teste 2×). A meta antiga por VITÓRIA (4 de 16 a mais nas rodadas 8 e 9), que estava em `it.fails`, passou a fechar com a recalibragem: 16 e 24 de 64 (a rodada 8 sem folga) e virou teste normal | **não feito** (a meta nova); a antiga fechou |
+| Dário 6 | quadros de um rasante rente a uma pedra | tabela abaixo |  feito |
+
+Rasante rente à pedra 6 (rodada 7, jogador a (−4,4; −33,6)); folga da esfera negativa = dentro da pedra:
+
+| quadro | cabeça (x, y, z) m | vértebra mais perto | raio | folga da esfera (m) |
+|---|---|---|---|---|
+| 230 | (−0,95; 2,72; −29,19) | 0 | 1,50 | 4,540 |
+| 238 | (−2,44; 2,15; −31,07) | 0 | 1,50 | 2,249 |
+| 246 | (−3,93; 1,58; −32,95) | 0 | 1,50 | 0,145 |
+| 250 | (−4,76; 1,50; −33,49) | 0 | 1,50 | **−0,499** |
+| 254 | (−5,91; 1,50; −33,36) | 0 | 1,50 | −0,439 |
+| 258 | (−7,02; 1,50; −33,31) | 1 | 1,06 | 0,226 |
+| 266 | (−9,11; 1,50; −33,48) | 2 | 1,17 | 0,280 |
+| 274 | (−11,01; 1,50; −34,00) | 3 | 1,27 | 0,399 |
+| 282 | (−12,69; 1,50; −34,86) | 5 | 1,49 | 0,388 |
+
+(Tabela tirada antes do último ajuste de `tuning.ts`; a geometria do desvio não mudou depois.)

@@ -3,7 +3,7 @@ import { groundAt } from "../../lib/world/field";
 import { matas, mataPoint, RAIZ_AT, RODA_N, RODA_R, type Mata, type MataKind } from "../../lib/world/matas";
 import { hash2 } from "../../lib/world/noise";
 import { CUT_GEO_MATERIAL } from "../obra";
-import { Builder } from "../structures";
+import { BACK, Builder, FRONT, type V3 } from "../structures";
 
 /**
  * As coisas de mata (dados em `lib/world/matas.ts`): quatro silhuetas fixas, escuras com o claro que o filtro lê no escuro da
@@ -16,31 +16,57 @@ export const MATA_PALE = 0.92;
 /** Tinta pura da canoa: escura com sol e na sombra (o escuro de `MATA_DARK` ainda clareia ao sol). */
 export const MATA_INK = 0.05;
 const STALK = 0.78;
+const ENDS = FRONT | BACK; // sem tampas nas barras
 
 /** Cilindro deitado ao longo do x local: o lado grosso `rb` em +x e o fino `rt` em -x. */
 function cylX(b: Builder, rb: number, rt: number, len: number, seg: number, cx: number, cy: number, cz: number, tone: number): void {
   b.cyl(rb, rt, len, seg, cx, cy - len / 2, cz, tone, { rz: Math.PI / 2 });
 }
 
-// canoa emborcada (rodada 16): casco GROSSO de tinta, em lente torta: o dorso (a quilha) é um arco convexo de 1,9 m e a borda
-// de baixo sobe até as duas pontas, que afinam em bico a 1,55 m, sobre DOIS cavaletes baixos com um
-// vão de ~2 m entre eles. O casco era fino (0,6 m) e ficava na mata, contra os troncos ("um amontoado"). Agora é tinta lisa (sem
-// luz) contra o céu e o chão aberto (a água de dia sai tinta e come a peça): está na beira da mata olhando pra campo, de lado pra quem vem
+// canoa de casco pra cima (rodada 17): o casco emborcado lia "mesa" e "cogumelo preto" (86, 102, 103). Agora é um barco de verdade visto de
+// lado: a borda (a "amurada") é um arco de concha, baixa no meio (1,25 m) e subindo a 2,65 m nas duas pontas, que afinam em bico e passam
+// 1,6 m dos cavaletes; o fundo sobe mais tarde que a borda (expoente 3,5 contra 2), então a proa e a popa seguem grossas (0,8 m a 80% do
+// caminho) e fecham de repente no bico: a 20 m uma ponta fina some em uma célula e o casco volta a ser uma laje. O casco é uma meia-lua de tinta. O interior é papel: de lado a borda faz o traço e de cima se
+// vê o vão claro. Dois cavaletes baixos seguram o meio. Sem luz (tinta lisa de qualquer rumo).
+export const CANOA = { half: 2.6, segments: 14, sheerMid: 1.25, sheerRise: 1.4, keelMid: 0.3, sheerCurve: 2, keelCurve: 3.5, beam: 0.55, trestle: 1.0, wall: 0.12 } as const;
+
+/** Perfil do casco na fração `t` (-1 popa, 1 proa) do comprimento: topo da borda, quilha e meia-boca (m). Os três fecham em ponta em |t| = 1. */
+export function canoaPerfil(t: number): { sheer: number; keel: number; half: number } {
+  const s = Math.abs(t);
+  const sheer = CANOA.sheerMid + CANOA.sheerRise * s ** CANOA.sheerCurve;
+  const tip = CANOA.sheerMid + CANOA.sheerRise;
+  const keel = CANOA.keelMid + (tip - CANOA.keelMid) * s ** CANOA.keelCurve;
+  return { sheer, keel, half: CANOA.beam * (1 - s * s) ** 0.55 };
+}
+
 function canoa(b: Builder): void {
-  const SEG = 24;
-  const HALF = 2.3;
-  for (let k = 0; k < SEG; k++) {
-    const x = -HALF + ((k + 0.5) / SEG) * 2 * HALF;
-    const t = Math.abs(x) / HALF;
-    const lo = 0.55 + 1.0 * t ** 2.2; // a borda de baixo: baixa no meio, sobe nas pontas
-    const hi = lo + 1.35 * (1 - t * t) ** 0.9; // o dorso: arco convexo de 1,9 m que desce em bico até as pontas (1,55 m)
-    const wid = 1.15 * (1 - t ** 3) ** 0.7 + 0.2;
-    b.box((2 * HALF) / SEG + 0.03, hi - lo + 0.1, wid, x, lo - 0.05, 0, MATA_INK);
+  const C = CANOA;
+  const ring = (i: number): { x: number; sheer: number; keel: number; half: number; floor: number; inner: number } => {
+    const t = -1 + (2 * i) / C.segments;
+    const p = canoaPerfil(t);
+    // o piso interno nunca passa da borda: nas pontas o casco fecha em ponta maciça
+    const floor = Math.min(p.keel + 0.1, p.sheer - 0.03);
+    return { x: t * C.half, sheer: p.sheer, keel: p.keel, half: p.half, floor, inner: Math.max(p.half - C.wall, 0) };
+  };
+  for (let i = 0; i < C.segments; i++) {
+    const a = ring(i);
+    const c = ring(i + 1);
+    for (const sz of [-1, 1]) {
+      const lat: V3 = [0, 0, sz];
+      // bojo de fora, em tinta: da borda à quilha (o fundo chato embaixo não se vê e fica sem tampa)
+      b.quad([a.x, a.sheer, sz * a.half], [c.x, c.sheer, sz * c.half], [c.x, c.keel, sz * c.half * 0.55], [a.x, a.keel, sz * a.half * 0.55], MATA_INK, lat);
+      // bojo de dentro, em papel
+      b.quad([a.x, a.sheer, sz * a.inner], [c.x, c.sheer, sz * c.inner], [c.x, c.floor, sz * c.inner * 0.55], [a.x, a.floor, sz * a.inner * 0.55], MATA_PALE, [0, 0, -sz]);
+      // a borda, em tinta: a linha que desenha o perfil do barco
+      b.quad([a.x, a.sheer, sz * a.half], [c.x, c.sheer, sz * c.half], [c.x, c.sheer, sz * c.inner], [a.x, a.sheer, sz * a.inner], MATA_INK, [0, 1, 0]);
+    }
+    // o piso, em papel
+    b.quad([a.x, a.floor, -a.inner * 0.55], [c.x, c.floor, -c.inner * 0.55], [c.x, c.floor, c.inner * 0.55], [a.x, a.floor, a.inner * 0.55], MATA_PALE, [0, 1, 0]);
   }
-  // os dois cavaletes: duas pernas grossas abertas e a travessa que segura o casco
-  for (const x of [-1.15, 1.15]) {
-    for (const sz of [-1, 1]) b.bar([x, -0.2, sz * 0.8], [x, 0.85, sz * 0.4], 0.32, MATA_INK, 0);
-    b.bar([x, 0.8, -0.55], [x, 0.8, 0.55], 0.3, MATA_INK, 0);
+  // os dois cavaletes: duas pernas abertas, que se encontram sob a quilha
+  for (const x of [-C.trestle, C.trestle]) {
+    const top = canoaPerfil(x / C.half).keel;
+    for (const sz of [-1, 1]) b.bar([x, -0.15, sz * 0.8], [x, top, sz * 0.25], 0.32, MATA_INK, ENDS);
   }
 }
 

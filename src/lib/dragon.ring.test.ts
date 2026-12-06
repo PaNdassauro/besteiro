@@ -35,23 +35,28 @@ describe("o rasante não atravessa os menires do cume", () => {
       expect(nearest, "obstáculo").toBeGreaterThan(T.arenaR);
       expect(b.top).toBeGreaterThan(0);
     }
-    expect(T.ringMargin).toBeGreaterThan(0);
+    expect(Number.isFinite(T.ringInside)).toBe(true);
+    expect(T.ringInside).toBeGreaterThanOrEqual(0);
   });
 
-  it("em rasantes semeados (várias rodadas, jogador no centro, a 0,7 R e na borda) nenhum ponto da espinha cai dentro de uma pedra", () => {
+  it("em rasantes semeados (várias rodadas, jogador no centro, a 0,7 R e na borda) nenhum ponto da espinha cai dentro de uma pedra, e a esfera do corpo entra no máximo `T.ringInside` na caixa dela", () => {
     let passes = 0;
     let farthest = 0;
+    let deepest = 0;
     for (const level of [1, 5, 9]) {
       for (const seed of [1, 2, 3]) {
         for (const [px, pz] of SPOTS) {
           const r = swoopAt(level, seed, px, pz);
           passes++;
           farthest = Math.max(farthest, r.peakR);
+          deepest = Math.max(deepest, r.maxInside);
           expect(r.clash, `rodada ${level} semente ${seed} jogador (${px.toFixed(1)}, ${pz.toFixed(1)})`).toBeNull();
         }
       }
     }
     expect(passes).toBe(3 * 3 * SPOTS.length);
+    // a esfera (`spineRadius`, até 1,5 m), não só o centro da vértebra: a medida do crítico da rodada 16
+    expect(deepest, `a esfera do corpo entrou ${deepest.toFixed(3)} m na pedra`).toBeLessThanOrEqual(T.ringInside);
     // o teste só vale se o rasante realmente chega ao anel: sem o desvio ele passaria do raio das pedras
     expect(farthest).toBeGreaterThan(T.arenaR);
   }, 60000);

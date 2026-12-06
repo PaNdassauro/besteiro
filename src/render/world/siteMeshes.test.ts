@@ -39,6 +39,10 @@ describe("alcance da brasa do mundo (GLOW_FAR): de dia ponto com dono, de noite 
     expect(GLOW_FAR.tower.day).toBeGreaterThan(GLOW_FAR.piece.day);
     expect(GLOW_FAR.piece.night).toBeGreaterThan(GLOW_FAR.tower.day);
     expect(GLOW_FAR.tower.night).toBeGreaterThan(GLOW_FAR.piece.night);
+    // olho de bicho: de dia some antes de 49 m (os olhos a 49–160 m eram o vermelho sem dono dos prints 85, 96 e 15)
+    expect(GLOW_FAR.eye.day).toBeLessThan(49);
+    expect(GLOW_FAR.eye.night).toBeGreaterThan(GLOW_FAR.eye.day * 2);
+    expect(glowReach("eye", 1)).toBe(GLOW_FAR.eye.day);
   });
   it("anda de um ao outro sem saltar e não sai da faixa com o tanto de dia fora de 0..1", () => {
     let prev = glowReach("piece", 0);
@@ -52,10 +56,13 @@ describe("alcance da brasa do mundo (GLOW_FAR): de dia ponto com dono, de noite 
   });
   it("o material descarta por profundidade com o uniform do seu tipo", () => {
     const m = farGlowMaterial("piece");
-    const shader = { uniforms: {} as Record<string, { value: number }>, fragmentShader: "void main() {\n}" };
+    const shader = { uniforms: {} as Record<string, { value: number }>, vertexShader: "void main() {\n#include <project_vertex>\n}", fragmentShader: "void main() {\n}" };
     m.onBeforeCompile(shader as unknown as Parameters<typeof m.onBeforeCompile>[0], undefined as unknown as Parameters<typeof m.onBeforeCompile>[1]);
     expect(shader.fragmentShader).toContain("uniform float glowFar;");
-    expect(shader.fragmentShader).toContain("gl_FragCoord.w > glowFar) discard;");
+    // corta pela distância até o olho (varying), não pela profundidade: o alcance é o mesmo no centro e no canto da tela
+    expect(shader.vertexShader).toContain("vGlowDist = length(mvPosition.xyz);");
+    expect(shader.fragmentShader).toContain("if (vGlowDist > glowFar) discard;");
+    expect(shader.fragmentShader).not.toContain("gl_FragCoord.w");
     setGlowDay(1);
     expect(shader.uniforms.glowFar.value).toBe(GLOW_FAR.piece.day);
     setGlowDay(0);

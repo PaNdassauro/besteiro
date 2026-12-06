@@ -281,11 +281,11 @@ const SWOOP_Y = 1.5;
 const SWOOP_OVERSHOOT = 18;
 
 /**
- * Um obstáculo do anel de menires como o dragão o vê: uma cápsula em planta (o segmento (x1, z1)-(x2, z2) engordado de
- * `core`, em coordenadas do duelo) e o topo (m acima do chão do cume). Pedra é segmento de comprimento 0; o lintel do
- * portal, quando baixo, é um segmento de verdade.
+ * Um obstáculo do anel de menires como o dragão o vê, em coordenadas do duelo, com o topo (m acima do chão do cume). A pedra é a CAIXA de
+ * verdade (`box`: meia largura, meia profundidade e giro, o mesmo `yaw` de `RingStone`); o lintel do portal, quando baixo, é uma cápsula em
+ * planta: o segmento (x1, z1)-(x2, z2) engordado de `core`. Pedra sem `box` é segmento de comprimento 0.
  */
-export type RingBlock = { x1: number; z1: number; x2: number; z2: number; core: number; top: number };
+export type RingBlock = { x1: number; z1: number; x2: number; z2: number; core: number; top: number; box?: { hw: number; hd: number; yaw: number } };
 
 /** Abaixo disto (m acima do chão do cume) a pedra não barra o voo rasante (a cabeça passa a `SWOOP_Y`): o marco baixo da encosta. */
 const BLOCK_MIN_TOP = SWOOP_Y - 0.3;
@@ -306,7 +306,7 @@ export function ringBlocks(): readonly RingBlock[] {
     if (st.h < BLOCK_MIN_TOP) continue;
     const x = st.x - ring.cx;
     const z = st.z - ring.cz;
-    list.push({ x1: x, z1: z, x2: x, z2: z, core: Math.hypot(st.w, st.d) / 2, top: st.h });
+    list.push({ x1: x, z1: z, x2: x, z2: z, core: 0, top: st.h, box: { hw: st.w / 2, hd: st.d / 2, yaw: st.yaw } });
   }
   const li = ring.lintel;
   const base = li.y - ring.floor;
@@ -322,35 +322,91 @@ export function ringBlocks(): readonly RingBlock[] {
   return list;
 }
 
-/** Ponto mais próximo de (x, z) no segmento do obstáculo, e a distância até ele. */
-function nearestOnBlock(b: RingBlock, x: number, z: number): { px: number; pz: number; d: number } {
+/** O obstáculo visto de um ponto (x, z): o ponto mais próximo da SUPERFÍCIE dele, a distância de fora até ela (0 se o ponto está dentro) e a normal pra fora. */
+type Nearest = { px: number; pz: number; d: number; nx: number; nz: number };
+
+/** Caixa girada: aproxima o ponto da caixa em coordenadas locais; por dentro, sai pela face mais perto. */
+function nearestOnBox(b: RingBlock & { box: NonNullable<RingBlock["box"]> }, x: number, z: number): Nearest {
+  const { hw, hd, yaw } = b.box;
+  const c = Math.cos(yaw);
+  const s = Math.sin(yaw);
+  const dx = x - b.x1;
+  const dz = z - b.z1;
+  const lx = dx * c - dz * s;
+  const lz = dx * s + dz * c;
+  const qx = Math.min(hw, Math.max(-hw, lx));
+  const qz = Math.min(hd, Math.max(-hd, lz));
+  let nlx = lx - qx;
+  let nlz = lz - qz;
+  let d = Math.hypot(nlx, nlz);
+  let pqx = qx;
+  let pqz = qz;
+  if (d < 1e-9) {
+    // por dentro: sai pela face mais perto
+    const outX = hw - Math.abs(lx);
+    const outZ = hd - Math.abs(lz);
+    if (outX < outZ) {
+      pqx = Math.sign(lx || 1) * hw;
+      nlx = Math.sign(lx || 1);
+      nlz = 0;
+    } else {
+      pqz = Math.sign(lz || 1) * hd;
+      nlx = 0;
+      nlz = Math.sign(lz || 1);
+    }
+    d = 0;
+  } else {
+    nlx /= d;
+    nlz /= d;
+  }
+  // do local pro duelo: o inverso da rotação acima
+  return { px: b.x1 + pqx * c + pqz * s, pz: b.z1 - pqx * s + pqz * c, d, nx: nlx * c + nlz * s, nz: -nlx * s + nlz * c };
+}
+
+/** Superfície do obstáculo mais perto de (x, z): a da caixa, ou a da cápsula do lintel (o segmento engordado de `core`). */
+function nearestOnBlock(b: RingBlock, x: number, z: number): Nearest {
+  if (b.box) return nearestOnBox({ ...b, box: b.box }, x, z);
   const sx = b.x2 - b.x1;
   const sz = b.z2 - b.z1;
   const l2 = sx * sx + sz * sz;
   const u = l2 < 1e-9 ? 0 : Math.min(1, Math.max(0, ((x - b.x1) * sx + (z - b.z1) * sz) / l2));
-  const px = b.x1 + sx * u;
-  const pz = b.z1 + sz * u;
-  return { px, pz, d: Math.hypot(x - px, z - pz) };
+  const cx = b.x1 + sx * u;
+  const cz = b.z1 + sz * u;
+  const raw = Math.hypot(x - cx, z - cz);
+  // sobre o segmento a normal é indefinida: empurra pra longe do centro da arena
+  const rr = Math.max(1e-6, Math.hypot(x, z));
+  const nx = raw > 1e-6 ? (x - cx) / raw : x / rr;
+  const nz = raw > 1e-6 ? (z - cz) / raw : z / rr;
+  return { px: cx + nx * b.core, pz: cz + nz * b.core, d: Math.max(0, raw - b.core), nx, nz };
 }
 
 /**
- * Empurra o ponto `p` (a cabeça ou uma vértebra) pra fora das pedras do anel, em planta: ele fica a `T.ringMargin` m além
- * da planta da pedra. Só vale abaixo do topo dela (mais o raio do corpo `radius`): acima, passa por cima. Devolve a
- * direção da última pedra que empurrou (ou null), pra quem for tirar da velocidade o que ia pra dentro.
+ * O desvio do dragão das pedras vale? `T.ringInside` infinito o desliga (o rasante de antes do anel, a régua dos testes). Ele é a
+ * profundidade (m) com que a ESFERA de uma vértebra pode entrar na caixa da pedra, medida em planta.
+ */
+const ringAvoids = (): boolean => Number.isFinite(T.ringInside);
+
+/** Margem numérica (m) pra esfera ficar de fato a `T.ringInside` ou menos dentro da pedra, e não 0,5 + um erro de conta. */
+const RING_EPS = 1e-3;
+
+/** Folga mínima (m) do centro da vértebra de raio `radius` até a superfície da pedra: a esfera entra no máximo `T.ringInside`. */
+export const ringReach = (radius: number): number => Math.max(0, radius - T.ringInside) + RING_EPS;
+
+/**
+ * Empurra o ponto `p` (a cabeça ou uma vértebra de raio `radius`) pra fora da caixa de cada pedra do anel, em planta, até a ESFERA do corpo
+ * entrar nela no máximo `T.ringInside` (`ringReach`). Só vale abaixo do topo da pedra (mais o raio do corpo): acima, passa por cima.
+ * Devolve a normal da última pedra que empurrou (ou null), pra quem for tirar da velocidade o que ia pra dentro.
  */
 function pushOutOfRing(p: V3, radius: number): { x: number; z: number } | null {
   let pushed: { x: number; z: number } | null = null;
+  const reach = ringReach(radius);
   for (const b of ringBlocks()) {
     if (p.y - radius > b.top) continue;
     const n = nearestOnBlock(b, p.x, p.z);
-    const reach = b.core + T.ringMargin;
     if (n.d >= reach) continue;
-    // sobre o segmento a normal é indefinida: empurra pra longe do centro da arena
-    const rr = Math.max(1e-6, Math.hypot(p.x, p.z));
-    const away = n.d > 1e-6 ? { x: (p.x - n.px) / n.d, z: (p.z - n.pz) / n.d } : { x: p.x / rr, z: p.z / rr };
-    p.x = n.px + away.x * reach;
-    p.z = n.pz + away.z * reach;
-    pushed = away;
+    p.x = n.px + n.nx * reach;
+    p.z = n.pz + n.nz * reach;
+    pushed = { x: n.nx, z: n.nz };
   }
   return pushed;
 }
@@ -393,7 +449,7 @@ const RING_NEAR = 3;
 function nearRing(p: V3, radius: number): boolean {
   for (const b of ringBlocks()) {
     if (p.y - radius > b.top) continue;
-    if (nearestOnBlock(b, p.x, p.z).d < b.core + T.ringMargin + RING_NEAR) return true;
+    if (nearestOnBlock(b, p.x, p.z).d < ringReach(radius) + RING_NEAR) return true;
   }
   return false;
 }
@@ -578,16 +634,16 @@ export function stepDragon(s: State, dt: number): void {
 
   d.mouth += (mouthGoal - d.mouth) * (1 - Math.exp(-10 * dt));
   // a cabeça desvia das pedras do anel; o rasante de frente pra uma pedra termina ali (e volta pra órbita)
-  if (T.ringMargin > 0 && d.mode !== "dead" && holdHead(d) && d.mode === "swoop" && Math.hypot(d.vel.x, d.vel.z) < 0.5 * T.swoopSpeed) setMode(d, "recover");
+  if (ringAvoids() && d.mode !== "dead" && holdHead(d) && d.mode === "swoop" && Math.hypot(d.vel.x, d.vel.z) < 0.5 * T.swoopSpeed) setMode(d, "recover");
 
   // corrente: cada vértebra a SPACING da anterior, nenhuma atravessa o chão
   for (let i = 0; i < SPINE_N; i++) {
     if (i > 0) {
       const dir = norm(sub(d.spine[i], d.spine[i - 1]), v3(0, 0, -1));
       const want = add(d.spine[i - 1], scale(dir, SPACING));
-      d.spine[i] = T.ringMargin > 0 ? followNearRing(d.spine[i], want, spineRadius(i), dt) : want;
+      d.spine[i] = ringAvoids() ? followNearRing(d.spine[i], want, spineRadius(i), dt) : want;
     }
-    if (i > 0 && T.ringMargin > 0) pushOutOfRing(d.spine[i], spineRadius(i));
+    if (i > 0 && ringAvoids()) pushOutOfRing(d.spine[i], spineRadius(i));
     const floor = spineRadius(i) * 0.8;
     if (d.spine[i].y < floor) {
       d.spine[i].y = floor;
