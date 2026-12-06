@@ -88,3 +88,17 @@
   dizer quem é o jogador do teste (um bot com atraso e erro), e o teto de dano por golpe.
 - **Dois críticos pedindo o oposto (fumaça em tinta × não confundir com a copa) se resolve vendo onde a coisa
   aparece**: a pluma passa da copa, então em tinta ela recorta contra o céu. Em meio-tom, cinco de cinco não acharam.
+- **Sinal que não aparece: medir se ele chega ao fim do filtro antes de mexer na forma.** O lobo foi reprovado cinco
+  rodadas por "não ter olho de longe" e eu mexi em tamanho, escala e silhueta. Medindo (`window.__view`), o olho
+  estava lá, do tamanho certo; quem o apagava era outra regra do filtro (o aro de papel zerava o acento em volta da
+  figura). Regra: quando um elemento "não se lê", primeiro provar em que passe ele some (cena → PREP → MATCH → FINAL).
+- **Crítico que confere o próprio pedido: dar a ele o print do caso que ele citou, e não um parecido.** Três vezes
+  um item voltou como "não" porque o print da galeria não mostrava a mudança (lobo de costas, fita fora do quadro).
+- **Ajudante que afina número afina pro perfil que o teste mede.** A curva do dragão saiu calibrada só pro jogador
+  que limpou o vale; o piso de dano que consertou isso apagou a loja. Pedir sempre a medida em pelo menos dois perfis
+  (o mais fraco que termina a missão e o mais forte) e uma checagem de "o que este número torna inútil?".
+- **`gh pr edit --body-file` falha neste repositório** (GraphQL de Projects clássico): usar
+  `gh api -X PATCH repos/{owner}/{repo}/pulls/<n> -F body=@arquivo`.
+- **Print que serve de prova tem de provar que o alvo está no quadro.** O 41 ("lobos de longe") foi julgado por três
+  rodadas e os lobos estavam atrás das árvores: as manchas no campo eram moitas. Antes de mandar um print a um
+  crítico, projetar o alvo na tela (`matrixWorld` → coordenada de pixel) e conferir que não há nada na frente.

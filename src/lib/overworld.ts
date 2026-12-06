@@ -16,6 +16,7 @@ import {
   type CombatEvent,
 } from "./rpg/actors";
 import { minorReward, marcoReward, squeezeHerbs, tocaOutcome } from "./rpg/minorRewards";
+import { concludeChains } from "./rpg/chains";
 import { findReward } from "./rpg/rewards";
 import {
   addItem,
@@ -559,6 +560,7 @@ export function rewardFind(s: Overworld, find: Find): void {
   [r, s.rng] = rand(s.rng);
   giveGold(s, chestGold(r));
   pushStory(s, findReward(s.story, s.stats, find, s.found));
+  pushStory(s, concludeChains(s.story, s.found, s.minorsTaken, find.id));
   // o fôlego atual sobe junto com o máximo (senão a barra abre incompleta até regenerar)
   const gain = s.stats.maxStamina - s.player.maxStamina;
   s.player.maxStamina = s.stats.maxStamina;
@@ -696,6 +698,8 @@ function settleMinors(s: Overworld): void {
     s.events.push({ type: "toast", text: "os lobos da toca não vão mais incomodar ninguém." });
   }
   pushStory(s, squeezeHerbs(s.story));
+  // o último elo (ou o achado final) pode ser o que faltava: a cadeia fecha em qualquer ordem
+  pushStory(s, concludeChains(s.story, s.found, s.minorsTaken));
 }
 
 /** Quem da emboscada ainda está de pé. */

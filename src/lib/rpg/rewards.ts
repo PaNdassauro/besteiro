@@ -63,6 +63,7 @@ export function findReward(story: Story, stats: Stats, find: Find, found: readon
       ev.push(toast(`uma faca de contrabandista: achar o pescoço rende +${String(FACA_HEAD_MULT).replace(".", ",")}x no crítico na cabeça.`));
       break;
     case "altar": {
+      ev.push(...lore(story, "altar", find, "riscado nos sulcos:"));
       const refill = story.maxFlasks - story.items.pocao;
       if (refill > 0) grantItem(story, ev, "pocao", refill);
       ev.push(toast(refill > 0 ? "os sulcos esquentam e os frascos na bolsa se enchem." : "os sulcos esquentam. Seus frascos já estavam cheios."));

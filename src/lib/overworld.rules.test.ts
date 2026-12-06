@@ -175,7 +175,7 @@ describe("salvar não escapa da morte nem do duelo", () => {
     expect(back.player.hp).toBe(back.player.maxHp);
   });
 
-  it("regra: a Pedra acordada é o piso do virote no duelo: 24 de dano mesmo sem reforço de Bram, sem somar com ele", () => {
+  it("regra: a Pedra acordada soma 8 ao virote no duelo, por cima dos reforços de Bram (sem a Pedra, nada muda)", () => {
     const duelDamage = (acordada: boolean, bonus: number): number => {
       const s = rich(40);
       s.story.flags.pedraAcordada = acordada;
@@ -185,9 +185,9 @@ describe("salvar não escapa da morte nem do duelo", () => {
       if (!s.duel) throw new Error("sem duelo");
       return s.duel.stats.boltDamage;
     };
-    expect(duelDamage(true, 0)).toBe(24); // só a missão principal
+    expect(duelDamage(true, 0)).toBe(24); // só a missão principal: 16 + 8
     expect(duelDamage(false, 0)).toBe(16); // sem a Pedra entregue, nada muda
-    expect(duelDamage(true, 12)).toBe(28); // com os 3 reforços passa do piso: 16 + 12
+    expect(duelDamage(true, 12)).toBe(36); // os 3 reforços continuam valendo: 16 + 12 + 8
   });
 
   it("duelo vencido (o dragão ainda caindo) não é derrota: sem taxa", () => {

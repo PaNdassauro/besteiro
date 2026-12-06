@@ -41,6 +41,8 @@ export /** Até onde (m) um miúdo ou marco liga o aro de figura. */
 const CUT_RANGE = 40;
 const EYE_DAY_SHRINK = 0.65;
 /** O encolhimento de dia vale inteiro até `NEAR` metros e some em `FAR`. */
+/** Entre estas distâncias (m) os olhos do lobo deixam de seguir a cabeça e passam a encarar a câmera. */
+const EYE_FACE = { near: 10, far: 18 } as const;
 const EYE_SHRINK_NEAR = 8;
 const EYE_SHRINK_FAR = 18;
 /** Até aqui o fogo do farol tem o tamanho real; além, cresce junto com a distância (~4 células na tela). */
@@ -178,7 +180,7 @@ export class WorldView {
       finds(),
       w.sites,
       WAYMARKS,
-      minors().map((m) => ({ id: m.id, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h })),
+      minors().map((m) => ({ id: m.id, kind: m.kind, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h })),
     ); // sinal de longe de cada achado (fumaça, mastros, cruz...)
     this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.water.group, this.sky.group);
     this.scene.add(this.outdoors, ...this.sky.lights());
@@ -470,6 +472,12 @@ export class WorldView {
       const gaze = engaged ? Math.atan2(Math.sin(yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw), Math.cos(yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw)) : 0;
       b.pose.flank += (stalk - b.pose.flank) * 0.2;
       b.pose.look += (gaze - b.pose.look) * 0.3;
+      // de longe os olhos do lobo encaram quem olha, pra onde quer que o corpo aponte
+      if (a.kind === "lobo") {
+        const toP = yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw - b.pose.flank - b.pose.look;
+        const k = Math.min(1, Math.max(0, (d - EYE_FACE.near) / (EYE_FACE.far - EYE_FACE.near)));
+        b.pose.eyeTurn = Math.atan2(Math.sin(toP), Math.cos(toP)) * k;
+      }
       b.pose.time = this.clock + a.id;
       b.model.pose(b.pose);
       b.model.group.position.set(a.pos.x, a.pos.y, a.pos.z);

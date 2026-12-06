@@ -560,3 +560,59 @@ Galeria de 41 prints do commit `d817ddd`. Notas: Ragnar 7 · Lúcia 6 · Dário 
 | Dário | Com a dívida cheia a morte volta a custar só um saco de ouro | **feito**: o ouro se perde de vez. |
 
 Razão renda/gasto depois de tudo: 1,32 (selo devolvido) e 1,29 (vendido), teto 1,4.
+
+## Rodada 8 — conferência das correções da rodada 7
+
+Galeria de 41 prints do commit `a9f3279`. Notas: Ragnar 8 · Lúcia 7 · Dário 8 · Kenji 7 · Marina 7
+(rodada 7: 7, 6, 7,5, 7, 7). A arte subiu pela primeira vez desde a rodada 4. O lobo foi reprovado pelos cinco.
+
+- **Ragnar (8)**: conferiu oito alvos de pista contra `finds.ts` e os marcos: os oito combinam; os 35 apontam de 33 a
+  171 m, mediana 92 m ("pistas que mandam atravessar o mapa, não o vizinho"). Mas as três cadeias "não fecham": o fim
+  dá o mesmo prêmio de quem chega por fora e ninguém fica sabendo que a história acabou. "O vale não se mostra": sem
+  silhueta por tipo é preciso passar a menos de 18 m de um miúdo. Lobo: não. Pro "sim" em ultra denso faltam "dois ou
+  três dias": silhueta por tipo, medida do que se vê de onde se está, fecho das cadeias.
+- **Lúcia (7)**: do caminho até 8, a besta (a) e o chão ao sol (b) resolvidos; o lobo (c) não. "De dia, os quadros
+  abertos já são bonitos de verdade"; "ultra bonito, quadro a quadro, ainda não, porque mata e encosta continuam
+  chiando". Regressões minhas: de noite a besta virou "um fiapo pontilhado" e perdeu a brasa do virote (16); um
+  quadradinho salmão solto no 15. A moldura de dano segue um chuvisco de `+` (05). O que mais muda a nota: a
+  camuflagem de copa e de mancha de sol (15, 31, 39).
+- **Dário (8)**: "o que sobra é calibração, não buraco de regra". O piso de 24 da Pedra "é remendo": apaga os
+  reforços do Bram pra quem não tem virote pesado, e a fala de Odila mente pra esse jogador. O bot lento dá o mesmo
+  resultado que o mediano: o erro de esquiva é fixo, o teste não valida o aviso. A curva serrilha por espécie
+  (Cinzento 5 e 6, Negro 9 e 3).
+- **Kenji (7)**: o chão em dois tons é aplicado DEPOIS do pontilhado ordenado (as manchinhas de tinta da campina no
+  24); o anel de tinta entre o fim dos pontos (14 m) e a hachura (24 m+) ficou maior; a caixa de acerto do lobo é um
+  cilindro e o corpo desenhado tem 3–4 m; faltam `clamp`s; o céu atrás da besta usa a curva errada. Sexta rodada sem
+  medida em GPU de verdade.
+- **Marina (7)**: "o chão limpo e a arma em contorno deixaram tudo mais agradável de olhar, mas o que me confundia
+  continua igual". "Em oito rodadas eu nunca vi um lobo que parecesse lobo." O brilho "é do tamanho de uma letra".
+  O 07 (lobos à noite): "não sei o que é chuva vermelha, o que é dano e o que é lobo".
+
+### O que foi feito com a rodada 8
+| Quem | Ponto | O que foi feito |
+|---|---|---|
+| Todos | Lobo sem olho de longe (41) | **causa achada medindo, não mexendo na forma**: o olho existia, do tamanho certo (`window.__view`: 0,51 m a 32 m). Duas regras do filtro o apagavam: (1) o aro de papel zerava o acento em volta da figura, e o olho de longe é maior que a cabeça; (2) de dia a curva dura jogava a brasa na tinta e a rampa escolhia "nenhuma marca". Agora o acento escapa do aro e é bloco cheio. O olho virou cone de face única (de costas e de perto não aparece) e, além de 10–18 m, encara a câmera (`eyeTurn`): de longe é signo, não anatomia. |
+| Kenji, Dário | Caixa de acerto do lobo | **feito**: duas esferas (ombro e anca) no eixo do corpo, escaladas pelo desenho (`wolfSpheres`). A objeção do Dário ("premia a distância") fica recusada: o que se vê é o que se acerta. |
+| Lúcia | Camuflagem de mancha de sol na mata (39, 31) | **feito pelo albedo**: chão de mata fechada escuro (`FOREST_FLOOR`), segue tinta com pontos; a estrada que atravessa a mata segue papel. A linha da neve nas árvores virou linha (faixa de ~4 m, antes 18). O cume (15) segue malhado: é mata rala sobre neve. |
+| Lúcia | Besta à noite virou fiapo e perdeu a brasa (16) | **feito**: só de dia a besta sai do passe de cor (`HELD_OUT_DAY`); de noite e na cripta volta com luz. |
+| Lúcia, Marina | Moldura de dano em chuvisco de `+` (05, 07) | **feito**: faixa lisa de acento, de 1 a 3 linhas, na borda do lado do golpe (`HURT_BAND`); a cena não é mais tingida nem semeada. |
+| Lúcia | Quadradinho salmão (15) | **feito**: acento é sim ou não (`step`), sem célula meio tingida. |
+| Lúcia | Contorno da besta por cima do lobo de perto (06) | **não feito**. |
+| Kenji | Pontilhado ordenado antes do corte de dois tons | **feito** (o pontilhado não entra no chão de dia). |
+| Kenji | Anel de tinta entre os pontos e a hachura | **feito**: `GROUND_SHADE` 10–24 m, até onde a hachura entra (0,6 × `HATCH.near`). |
+| Kenji | `clamp` nas leituras por texel | **feito**: `cl()` em profundidade, normal, chão, margem e aro. |
+| Kenji | Céu atrás da besta com a curva errada | **não feito** (de dia as duas curvas são a mesma; no crepúsculo a besta já voltou ao passe de cor abaixo de 0,5). |
+| Kenji | MRT e medida em GPU de verdade | **adiado, sétima rodada**: não há GPU nesta máquina. |
+| Ragnar, Marina | "O vale não se mostra"; brilho do tamanho de uma letra | **feito**: cada tipo de miúdo levanta um sinal alto e próprio (`MINOR_SIGN`: vara com flâmula, forquilha com o saco, hastes claras, pano na pedra, estaca em T com ossos; 2,1 a 3,4 m); o brilho é um fuso de papel em pé, visível a 30 m (antes um losango a 18 m); fitas dos marcos com o dobro da largura. |
+| Ragnar | Medida do que se vê | **feito**: `visibleReport` (alcance do sinal, relevo e no máximo ~25 m de mata fechada no caminho; é um modelo, não traçado árvore a árvore): mediana 21 m, p90 36 m, 4,6% do chão sem nada à vista. Travado em 23 / 40 / 6%. Os buracos estão na serra a noroeste e listados em `tools/densidade.ts`. |
+| Ragnar | Cadeias sem fecho | **feito**: cada uma termina num objeto único (remo do irmão, anzol de osso, carta do soldado), numa nota "história concluída" e numa fala nova (Ilse, Sága, Hakon). Conclui em qualquer ordem (achado antes dos elos também), uma vez só (`rpg/chains.ts`). |
+| Ragnar | Uivo, matilha em clareira, duelo na borda do platô | **adiado**. |
+| Dário | O piso de 24 apaga o Bram | **feito**: a Pedra de Brasa SOMA 8 ao virote no duelo (`PEDRA_BOLT_BONUS`); cada reforço segue valendo +4; Odila e Bram dizem a verdade. Só a missão principal: perfeito 16/16, mediano 9/16, lento 9/16. |
+| Dário | O bot não sente o aviso | **feito em parte**: o erro de esquiva cresce quando o aviso encolhe abaixo da reação (`dodgeMissFor`, `TELL_SENSE`). Com 24 sementes nas rodadas 7–9 o lento vence 47 e o mediano 55; com 16 sementes, rodada a rodada, os dois quase empatam. |
+| Dário | Serra Cinzento × Negro | **feito**: `fireRate` do Cinzento 1,3 → 1,15, `roundDamage` 0,24 → 0,26. Mediano: 16, 16, 16, 15, 14, 13, 13, 10, 7 de 16. O teste exige a sequência não crescente rodada a rodada (folga de +1), e não mais a média móvel. |
+| Marina | Bússola amontoada; faixa do céu no crepúsculo | **não feito** (o segundo segue recusado). |
+| Todos | "Em oito rodadas nunca vi um lobo" (41) | **o print mentia, e eu não tinha conferido**: medindo onde cada lobo cai na tela, os quatro do 41 estavam atrás das árvores da orla; as "moitas" que todo mundo julgou eram moitas. As matilhas nasciam todas no miolo da mata (cobertura 0,8–1,0). Agora seis das sete moram numa clareira de orla (`PACKS`, com teste), e os prints 06, 07 e 41 miram a clareira. |
+| Ragnar | Matilha em clareira | **feito** (linha acima); a da mata do norte fica no miolo (tirá-la dali abre um vazio de 52 m na medida). |
+| Lúcia | Acento em risquinho | **feito**: célula com metade ou mais de acento é bloco cheio (`ACCENT_SOLID`): olho de lobo, tocha, brasa. |
+
+Depois da leva: 1041 testes em 31 arquivos, `tsc` e build limpos.

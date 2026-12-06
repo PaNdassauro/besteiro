@@ -69,9 +69,11 @@ export type Pose = {
   look: number;
   /** Rad: giro extra do corpo todo em y (o lobo que espreita mostra o flanco). */
   flank: number;
+  /** Rad: giro dos olhos em acento do lobo em relação à cabeça. De longe eles encaram a câmera (o lobo de costas a 30 m é uma moita; o par de brasas é o que diz "bicho"); de perto é 0 e a cabeça os esconde. */
+  eyeTurn: number;
 };
 
-export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0, look: 0, flank: 0 };
+export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0, look: 0, flank: 0, eyeTurn: 0 };
 
 /** Cor das partes que brilham (olhos dos mortos, brasa). */
 export const ACTOR_GLOW = 0xff6a18;
@@ -181,6 +183,20 @@ class Soup {
   }
 
   /** Tronco de n lados centrado em c, eixo y. */
+  /** Cone aberto (sem tampa) da ponta `apex` à base de raio `r` em `base`: de face única, por trás da base não existe. */
+  cone(apex: V, base: V, r: number, shade: number, n = 8): void {
+    const ax = new THREE.Vector3(base[0] - apex[0], base[1] - apex[1], base[2] - apex[2]).normalize();
+    const u = new THREE.Vector3().crossVectors(ax, Math.abs(ax.y) > 0.7 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0)).normalize();
+    const w = new THREE.Vector3().crossVectors(ax, u);
+    const tip = new THREE.Vector3(...apex).multiply(this.scv);
+    const inside = new THREE.Vector3(...base).multiply(this.scv);
+    const ring = Array.from({ length: n }, (_, i) => {
+      const a = (i / n) * TAU;
+      return new THREE.Vector3(...base).addScaledVector(u, Math.cos(a) * r).addScaledVector(w, Math.sin(a) * r).multiply(this.scv);
+    });
+    for (let i = 0; i < n; i++) this.emit(tip, ring[i], ring[(i + 1) % n], shade, inside);
+  }
+
   cyl(c: V, wB: number, dB: number, wT: number, dT: number, h: number, shade: number, n = 8, r?: V): void {
     this.prism(composeAt(c, r), n, wB, dB, wT, dT, -h / 2, h / 2, shade);
   }
@@ -1146,6 +1162,8 @@ const EYE_K = 0.016; // ~1,6 célula de diâmetro a qualquer distância (campo d
 const EYE_MAX = 0.5;
 /** Giro máximo da cabeça sobre o pescoço (rad). */
 const WOLF_HEAD_TURN = 1.1;
+/** Quanto o cone do olho avança pra frente, em raios: é o que sobra dele pra quem vê o lobo de lado. */
+export const EYE_LONG = 1.5;
 const EYE_SPREAD = 2; // meia-distância entre os olhos, em raios (o vão cresce junto, senão viram uma mancha só)
 
 type WolfPart = "body" | "neck" | "jaw" | "tail" | "frontU" | "frontL" | "hindU" | "hindL" | "eyes";
@@ -1208,11 +1226,10 @@ const WOLF: Record<WolfPart, (s: Soup, side: Side) => void> = {
     s.box([0, -(W_LOW_PAW - 0.025), -0.04], [0.11, 0.05, 0.18], FUR_D);
   },
   eyes: (s) => {
-    // dois olhos de raio 1 a ±EYE_SPREAD (a junta é escalada pela distância): lentilhas voltadas pra frente
-    for (const x of [-EYE_SPREAD, EYE_SPREAD]) {
-      s.cyl([x, 0, -0.25], 1, 1, 2, 2, 0.5, 1, 8, [Math.PI / 2, 0, 0]);
-      s.cyl([x, 0, 0.25], 2, 2, 1, 1, 0.5, 1, 8, [Math.PI / 2, 0, 0]);
-    }
+    // dois cones abertos de raio 1 a ±EYE_SPREAD, de ponta pra frente (a junta é escalada pela distância): de
+    // frente é um disco, de lado um triângulo, e por trás não existe (face única, sem tampa). Lobo de costas não
+    // mostra olho; a lentilha fechada mostrava
+    for (const x of [-EYE_SPREAD, EYE_SPREAD]) s.cone([x, 0, -EYE_LONG], [x, 0, 0.3], 1, 1, 8);
   },
 };
 
@@ -1465,6 +1482,8 @@ function poseWolf(j: Joints, p: Pose): void {
   // olhos em acento: crescem com a distância à câmera; apagam no corpo caído
   j.eyes.scale.setScalar(accentRadius(p.dist, EYE_BASE, EYE_K, EYE_MAX) * (1 + 0.25 * a));
   j.eyes.visible = p.dead < 0.5;
+  // de longe o par de olhos é um signo, não anatomia: vira pra quem olha (ver `eyeTurn`)
+  j.eyes.rotation.set(0, p.eyeTurn, 0);
 
   const f = 0.55 * mv;
   const h = 0.5 * mv;

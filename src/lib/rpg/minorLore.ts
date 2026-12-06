@@ -122,3 +122,22 @@ export const ERVA_TEXTS: readonly string[] = [
   "Uma erva de frasco com orvalho nas pontas. Você a guarda sem amassar.",
   "A última erva da trilha, mais amarga que as outras e a mais forte.",
 ];
+
+/**
+ * A nota "história concluída" de cada cadeia (ver `chains.ts`): amarra os três elos e o achado do fim. O texto fala
+ * de quem os leu na ordem; quem chega ao achado por fora não a recebe.
+ */
+export const FIM_NOTES: Readonly<Record<"irmao" | "pescadora" | "guarda", Note>> = {
+  irmao: {
+    title: "História concluída: o remo do irmão",
+    text: "A irmã guardou a aljava e esperou o jantar. A viajante largou o alforje no caminho e seguiu a seta até o esconderijo. O irmão ficou do lado de lá do lago, contando os dias com nós no cabo do remo, e a cova de pedras na beira é o que sobrou da conta. O remo voltou pra terra, e quem o trouxe sabe agora que ninguém precisa mais esperar.",
+  },
+  pescadora: {
+    title: "História concluída: o anzol da pescadora",
+    text: "O pescador soube que a mulher tinha ido atrás do que a rede não pegou, e que o alforje dela ficou preso na raiz. O mapa levou ao esconderijo, onde ela guardava o que o rio devolveu, e o esconderijo levou à pedra que brilha de noite. A última palavra dela estava riscada ali com um anzol de osso: era pra ele, e agora alguém a leu por ele.",
+  },
+  guarda: {
+    title: "História concluída: a carta do soldado",
+    text: "O desertor largou a farda e a aljava pra não obedecer, e o soldado que foi ver a fumaça não voltou. O alforje dele levou ao esconderijo do guarda, onde estava o mapa do que o capitão escondia: uma estátua sem rosto e uma fenda no muro. Dentro da fenda, a última ordem do Forte. A guarnição não sumiu: foi trocada, e agora a carta prova.",
+  },
+};

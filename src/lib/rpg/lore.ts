@@ -3,7 +3,7 @@
  * guarda quais o besteiro já leu (`Story.notes`) e `journalNotes` as devolve na ordem em que foram lidas.
  * O id das notas de achado é `<tipo>.<id do achado>`.
  */
-import { ALFORJE_NOTES, ALJAVA_NOTES, ESCONDERIJO_NOTES } from "./minorLore";
+import { ALFORJE_NOTES, ALJAVA_NOTES, ESCONDERIJO_NOTES, FIM_NOTES } from "./minorLore";
 
 export type Note = { title: string; text: string };
 
@@ -60,10 +60,13 @@ export const NOTES: Readonly<Record<string, Note>> = {
   },
   "cova.2": { title: "Lápide do pastor", text: "Na pedra torta: “Aqui jaz um pastor que contou ovelha até o fim. Faltou uma.”" },
   "cova.8": { title: "Lápide do peregrino", text: "Na pedra: “Peregrino sem nome. Veio rezar no pico e voltou só até aqui.”" },
-  "cova.20": { title: "Pedra do náufrago", text: "Riscado na pedra: “O lago não devolve. Eu também não devolvi o que levei.”" },
+  "cova.20": {
+    title: "Pedra do náufrago",
+    text: "Riscado na pedra: “O lago não devolve. Eu também não devolvi o que levei.” Embaixo, em carvão: “Contei os dias com nós no cabo do remo. Perdi a conta no sétimo.”",
+  },
   "ruina.9": {
     title: "Inscrição da sentinela",
-    text: "No muro caído: “Aqui a guarnição jurou guardar a estrada.” A estátua não tem rosto: o escultor nunca viu o capitão.",
+    text: "No muro caído: “Aqui a guarnição jurou guardar a estrada.” A estátua não tem rosto: o escultor nunca viu o capitão. Atrás dela, o muro tem uma fenda do tamanho de uma mão, escura e vazia.",
   },
   "ruina.21": { title: "Inscrição da atalaia", text: "Na pedra gasta: “Atalaia da Cinza. Quem acende a luz avisa o vale. Quem apaga também.”" },
   "carta.ilse": {
@@ -75,6 +78,14 @@ export const NOTES: Readonly<Record<string, Note>> = {
   ...Object.fromEntries(ALJAVA_NOTES.map((n, i): [string, Note] => [`aljava.${i}`, n])),
   ...Object.fromEntries(ALFORJE_NOTES.map((n, i): [string, Note] => [`alforje.${i}`, n])),
   ...Object.fromEntries(ESCONDERIJO_NOTES.map((n, i): [string, Note] => [`esconderijo.${i}`, n])),
+  "fim.irmao": FIM_NOTES.irmao,
+  "fim.pescadora": FIM_NOTES.pescadora,
+  "fim.guarda": FIM_NOTES.guarda,
+  // o fim das cadeias dos miúdos: as notas dos achados finais conversam com a cadeia sem depender dela
+  "altar.4": {
+    title: "Pedra da Última Palavra",
+    text: "De dia os sulcos só mostram, riscada por cima com a ponta de um anzol, uma palavra: “volte.” Quem a riscou queria ser lido por uma pessoa só.",
+  },
 };
 
 export const noteIds = (): string[] => Object.keys(NOTES);

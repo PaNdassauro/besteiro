@@ -243,7 +243,9 @@ export class PropField {
       this.dummy.updateMatrix();
       mesh.setMatrixAt(i, this.dummy.matrix);
       // neve nas alturas clareia a planta; e cada uma um tiquinho diferente da vizinha
-      const snow = Math.min(1, Math.max(0, (p.y - SNOW_LINE + 6) / 24));
+      // a linha da neve é uma linha: numa faixa de poucos metros a árvore passa de tinta a papel (subindo aos
+      // poucos, a encosta do cume era papel picado: cada pinheiro de um lado do limiar)
+      const snow = THREE.MathUtils.smoothstep((p.y - SNOW_LINE + 6) / 24, 0.3, 0.45);
       const jitter = 0.88 + 0.24 * ((p.rot * 1.37) % 1);
       this.color.setScalar(jitter * (1 + 1.3 * snow));
       mesh.setColorAt(i, this.color);

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { buildTerrain, buildTerrainTiles, coarseIndices, COARSE_STEP, TERRAIN_FAR_ENTER, TERRAIN_FAR_EXIT, TerrainLod, wantsCoarse } from "./terrainMesh";
+import { FOREST_FLOOR, groundTone, buildTerrain, buildTerrainTiles, coarseIndices, COARSE_STEP, TERRAIN_FAR_ENTER, TERRAIN_FAR_EXIT, TerrainLod, wantsCoarse } from "./terrainMesh";
 
 const tris = (g: THREE.BufferGeometry): number => (g.index ? g.index.count : g.getAttribute("position").count) / 3;
 
@@ -179,5 +179,17 @@ describe("TerrainLod", () => {
     // andar pra um canto não deixa fresta nem some com o chão: todo ladrilho mostra um dos dois
     lod.update(-400, -400);
     for (let i = 0; i < 64; i++) expect(fine[i].visible || coarse[i].visible).toBe(true);
+  });
+});
+
+describe("chão de mata fechada", () => {
+  it("é escuro o bastante pra seguir tinta ao sol (sem mancha de sol camuflando o chão); campina e estrada seguem claras", () => {
+    const tone = (forest: number, road: number): number => groundTone(40, 40, 20, 0.1, forest, road, 50, 50);
+    expect(tone(1, 50)).toBeLessThan(0.25);
+    expect(tone(0, 50)).toBeGreaterThan(0.42);
+    expect(tone(0, 50) - tone(1, 50)).toBeGreaterThan(0.25);
+    // a estrada que atravessa a mata é papel: é ela que se segue lá dentro
+    expect(tone(1, 0)).toBeGreaterThan(0.6);
+    expect(FOREST_FLOOR.from).toBeLessThan(FOREST_FLOOR.to);
   });
 });

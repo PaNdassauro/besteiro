@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { AREA_SNAP, CUT_GEO_MATERIAL, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { ACCENT_SOLID, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -154,5 +154,26 @@ describe("hachura de encosta", () => {
       expect(rows, `a ${d.toFixed(0)} m`).toBeGreaterThanOrEqual(2.5);
       expect(rows, `a ${d.toFixed(0)} m`).toBeLessThanOrEqual(6);
     }
+  });
+});
+
+describe("acento, besta e moldura de dano (rodada 8)", () => {
+  it("acento é bloco cheio a partir de metade da célula; abaixo disso só tinge a marca", () => {
+    expect(ACCENT_SOLID).toBeGreaterThanOrEqual(0.4);
+    expect(ACCENT_SOLID).toBeLessThanOrEqual(0.6);
+  });
+
+  it("a besta só sai do passe de cor com dia claro: no crepúsculo, de noite e na cripta (day 0) é desenhada com luz", () => {
+    expect(HELD_OUT_DAY).toBeGreaterThanOrEqual(0.45);
+    expect(HELD_OUT_DAY).toBeLessThan(0.75);
+  });
+
+  it("a faixa de dano tem de 1 a 3 linhas de texto: aviso na borda, não cortina", () => {
+    expect(HURT_BAND).toBeGreaterThanOrEqual(2);
+    expect(HURT_BAND).toBeLessThanOrEqual(4);
+  });
+
+  it("os pontos de sombra do chão vão até onde a hachura entra (sem anel de tinta chapada entre os dois)", () => {
+    expect(GROUND_SHADE.far).toBeCloseTo(HATCH.near * 0.6, 5);
   });
 });

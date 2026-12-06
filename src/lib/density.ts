@@ -5,6 +5,7 @@
  * - `payoffReport`: só o que PAGA (se interage e rende algo): quanto conteúdo importa;
  * - `namedReport`: só o que tem NOME e história (lugar, achado, santuário, marco e miúdo com texto próprio), sem
  *   bicho nem gente: o piso honesto de "tem algo pra ler ou achar aqui".
+ * - `visibleReport`: o que se VÊ de onde estou (placa visível: alcance, relevo, mata), não só o que existe.
  * Puro e determinístico: `tools/densidade.ts` imprime, `density.test.ts` trava.
  */
 import { createOverworld, shrines } from "./overworld";
@@ -13,7 +14,8 @@ import { npcs } from "./rpg/story";
 import { groundAt } from "./world/field";
 import { finds } from "./world/finds";
 import { HALF, PLACES, place } from "./world/layout";
-import { minors } from "./world/minor";
+import { MINOR_SIGN, minors } from "./world/minor";
+import { findSign, FIXED_SIGN, seen, type Sign } from "./world/signReach";
 import { WAYMARKS } from "./world/sites";
 import { world } from "./world/world";
 
@@ -171,4 +173,68 @@ export function namedPayoffs(): Payoff[] {
 
 export function namedReport(holeOver = 75): PayoffReport {
   return payoffReport(holeOver, namedPayoffs());
+}
+
+// ---- o que se vê --------------------------------------------------------------------------
+
+/** O sinal de cada coisa que paga: miúdo (`MINOR_SIGN`), achado por tipo, e os fixos de `signReach.ts`. */
+export function signs(): Sign[] {
+  const out: Sign[] = [];
+  for (const p of PLACES) out.push({ x: p.x, z: p.z, type: "lugar", ...FIXED_SIGN.lugar });
+  for (const f of finds()) out.push(findSign(f));
+  for (const k of shrines()) out.push({ x: k.x, z: k.z, type: "santuario", ...FIXED_SIGN.santuario });
+  for (const n of npcs()) out.push({ x: n.x, z: n.z, type: "gente", ...FIXED_SIGN.gente });
+  for (const a of createOverworld(1).combat.actors) if (a.zone === "mundo") out.push({ x: a.pos.x, z: a.pos.z, type: "bicho", ...FIXED_SIGN.bicho });
+  for (const m of WAYMARKS) out.push({ x: m.x, z: m.z, type: "marco", ...FIXED_SIGN.marco });
+  for (const m of minors()) out.push({ x: m.x, z: m.z, type: "miudo", ...MINOR_SIGN[m.kind] });
+  return out;
+}
+
+export type VisibleReport = {
+  walkableHa: number;
+  count: number;
+  /** Distância (m) até o sinal visível mais próximo; `Infinity` onde não se vê nenhum. Mediana e p90 de TODOS os pontos. */
+  median: number;
+  p90: number;
+  /** Maior distância entre os pontos onde algo se vê. */
+  max: number;
+  /** Fração dos pontos pisáveis sem nada à vista. */
+  nothing: number;
+  /** Pontos sem nada à vista ou com o mais próximo além de `holeOver` m, do pior pro melhor. */
+  holes: { x: number; z: number; d: number }[];
+};
+
+/**
+ * "O que se VÊ de onde estou": de cada ponto da mesma grade, distância ao sinal visível mais próximo (alcance do
+ * sinal, relevo e no máximo ~25 m de mata densa no caminho: um modelo, não árvore por árvore).
+ */
+export function visibleReport(holeOver = 75, list: readonly Sign[] = signs()): VisibleReport {
+  const reach = reachFromRoad();
+  const dist: number[] = [];
+  const holes: { x: number; z: number; d: number }[] = [];
+  for (let x = -HALF + DENSITY_STEP; x < HALF; x += DENSITY_STEP) {
+    for (let z = -HALF + DENSITY_STEP; z < HALF; z += DENSITY_STEP) {
+      if (!reach(x, z)) continue;
+      let d = Infinity;
+      for (const s of list) {
+        if (Math.hypot(s.x - x, s.z - z) >= d) continue;
+        const v = seen(x, z, s);
+        if (v !== null && v < d) d = v;
+      }
+      dist.push(d);
+      if (d > holeOver) holes.push({ x, z, d });
+    }
+  }
+  dist.sort((a, b) => a - b);
+  holes.sort((a, b) => b.d - a.d);
+  const seenOnly = dist.filter((d) => Number.isFinite(d));
+  return {
+    walkableHa: (dist.length * DENSITY_STEP * DENSITY_STEP) / 10000,
+    count: list.length,
+    median: quantile(dist, 0.5),
+    p90: quantile(dist, 0.9),
+    max: seenOnly.length ? seenOnly[seenOnly.length - 1] : Infinity,
+    nothing: (dist.length - seenOnly.length) / dist.length,
+    holes,
+  };
 }

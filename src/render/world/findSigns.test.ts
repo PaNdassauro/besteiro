@@ -3,7 +3,8 @@ import { describe, expect, it } from "vitest";
 import { finds, type FindKind } from "../../lib/world/finds";
 import { allSites, WAYMARKS } from "../../lib/world/sites";
 import { TONE_DAY, TONE_NIGHT } from "../obra";
-import { FindSigns, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
+import { minors, MINOR_PIECE, MINOR_SIGN } from "../../lib/world/minor";
+import { FindSigns, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -98,10 +99,27 @@ describe("sinais dos achados", () => {
     const withMarks = new FindSigns(finds(), allSites(), WAYMARKS);
     const tris = (f: FindSigns): number => (f.group.getObjectByName("signs:pale") as THREE.Mesh).geometry.getAttribute("position").count / 3;
     expect(tris(withMarks) - tris(bare)).toBe(WAYMARKS.length * 8);
+    expect(RIBBON_W).toBeGreaterThanOrEqual(1.6); // a 60 m a coluna tem ~1 m: fita mais estreita some
+  });
+
+  it("cada miúdo levanta um sinal do tipo dele até a altura prometida em MINOR_SIGN, e o brilho se vê do alcance todo", () => {
+    const all = minors().map((m) => ({ id: m.id, kind: m.kind, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h }));
+    const s2 = new FindSigns([], [], [], all);
+    expect(s2.minorInfo).toHaveLength(all.length);
+    const kinds = new Set<string>();
+    for (const i of s2.minorInfo) {
+      kinds.add(i.kind);
+      expect(i.top, `${i.kind} ${i.id}`).toBeGreaterThanOrEqual(MINOR_SIGN[i.kind].top * 0.85);
+      expect(i.top, `${i.kind} ${i.id}`).toBeLessThanOrEqual(MINOR_SIGN[i.kind].top + 1.6); // a estaca fica ao lado: em encosta o pé dela sobe
+    }
+    expect(kinds.size).toBe(5);
+    // o fuso do brilho, no fim do alcance, tem pelo menos 2 linhas de texto de altura (linha ≈ 0,032 × distância)
+    expect(2 * SPARK_TALL.k * SPARK_RANGE).toBeGreaterThanOrEqual(2 * 0.032 * SPARK_RANGE);
+    for (const k of Object.keys(MINOR_SIGN) as (keyof typeof MINOR_SIGN)[]) expect(MINOR_SIGN[k].range, k).toBeLessThanOrEqual(SPARK_RANGE + 4);
   });
 
   it("miúdo e marco brilham de perto enquanto não foram pegos ou lidos, e apagam depois", () => {
-    const m = { id: 7, x: 30, z: 30, top: 1 };
+    const m = { id: 7, kind: "aljava" as const, x: 30, z: 30, top: 1 };
     const s2 = new FindSigns([], [], [{ x: 60, z: 60 }], [m]);
     const beads = s2.group.getObjectByName("signs:glints") as THREE.InstancedMesh;
     s2.update(0, { x: 31, y: 2, z: 30 }, 1, []);

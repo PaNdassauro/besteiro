@@ -89,7 +89,26 @@ export function wolfDrawScale(dist: number): number {
   return WOLF_DRAW.near + (WOLF_DRAW.far - WOLF_DRAW.near) * t * t * (3 - 2 * t);
 }
 
-/** Altura e raio de acerto do virote contra um bicho a `dist` m do besteiro (o lobo vale o que se vê: ×`wolfDrawScale`). */
+/**
+ * Caixa de acerto do lobo: duas esferas no eixo do corpo, uma no ombro e outra na anca (na direção do yaw), as duas
+ * escaladas por `wolfDrawScale`. A ×1 o corpo desenhado tem ~2,2 m do focinho à ponta da cauda: as esferas (raio 0,6,
+ * a 0,55 m do centro pra cada lado, a 0,62 m do chão) cobrem de ponta a ponta e deixam de fora o que o desenho não tem.
+ */
+export const WOLF_BODY = { span: 0.55, y: 0.62, r: 0.6 } as const;
+
+/** As duas esferas de acerto de um lobo com os pés em `feet`, olhando pra `yaw`, a `dist` m do besteiro (ombro primeiro). */
+export function wolfSpheres(feet: V3, yaw: number, dist: number): { c: V3; r: number }[] {
+  const k = wolfDrawScale(dist);
+  const fx = -Math.sin(yaw) * WOLF_BODY.span * k;
+  const fz = -Math.cos(yaw) * WOLF_BODY.span * k;
+  const y = feet.y + WOLF_BODY.y * k;
+  return [
+    { c: v3(feet.x + fx, y, feet.z + fz), r: WOLF_BODY.r * k },
+    { c: v3(feet.x - fx, y, feet.z - fz), r: WOLF_BODY.r * k },
+  ];
+}
+
+/** Altura e raio de acerto do virote contra um bicho a `dist` m do besteiro (o lobo: só a altura do crítico e o alcance; o corpo é `wolfSpheres`). */
 export function hitBox(kind: ActorKind, dist: number): { height: number; radius: number } {
   const def = ACTOR[kind];
   const k = kind === "lobo" ? wolfDrawScale(dist) : 1;
@@ -266,14 +285,16 @@ export function spawn(c: Combat, kind: ActorKind, zone: Zone, x: number, z: numb
 
 // --- o mundo aberto povoado ------------------------------------------------------------------
 // pontos de mata (forestAt alto), longe de estrada, água e lugares
-const PACKS: readonly (readonly [number, number])[] = [
-  [-150, 20],
-  [120, 129],
-  [-57, -150],
-  [150, -255],
-  [-230, 170],
-  [90, 250],
-  [-40, -90],
+// Cada matilha mora numa clareira de orla (mata a menos de 30 m, chão aberto em volta): no miolo da mata o lobo
+// ficava atrás das árvores e só se via quando já estava em cima (`packs em clareira` no teste).
+export const PACKS: readonly (readonly [number, number])[] = [
+  [-146, 36],
+  [126, 118],
+  [-61, -140],
+  [156, -245],
+  [-209, 171],
+  [90, 250], // a mata do norte não tem clareira por perto: esta é a matilha do miolo (tirá-la dali abre um vazio de 52 m)
+  [-28, -77],
 ];
 
 /** Povoa o mundo aberto (zona "mundo"). Posições sorteadas com a semente do combate. */
@@ -334,6 +355,9 @@ export function spawnWorld(c: Combat): void {
 }
 
 // --- geometria -------------------------------------------------------------------------------
+/** O menor t entre os que tocaram (null se nenhum). */
+const firstHit = (ts: readonly (number | null)[]): number | null => ts.reduce<number | null>((m, t) => (t !== null && (m === null || t < m) ? t : m), null);
+
 /** Primeiro t em [0,1] em que o segmento a→b toca a cápsula (pés→cabeça, raio r). */
 export function segCapsule(a: V3, b: V3, feet: V3, height: number, r: number): number | null {
   const ts: number[] = [];
@@ -507,7 +531,10 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
       const box = hitBox(a.kind, hdist(a.pos.x, a.pos.z, ctx.player.pos.x, ctx.player.pos.z));
       const reach = box.height + box.radius + 1.5 + Math.hypot(next.x - s.pos.x, next.z - s.pos.z);
       if (hdist(a.pos.x, a.pos.z, s.pos.x, s.pos.z) > reach) continue;
-      const t = segCapsule(s.pos, next, a.pos, box.height, box.radius);
+      const t =
+        a.kind === "lobo"
+          ? firstHit(wolfSpheres(a.pos, a.yaw, hdist(a.pos.x, a.pos.z, ctx.player.pos.x, ctx.player.pos.z)).map((sp) => segSphere(s.pos, next, sp.c, sp.r)))
+          : segCapsule(s.pos, next, a.pos, box.height, box.radius);
       if (t !== null && (best === null || t < best)) {
         best = t;
         target = a;

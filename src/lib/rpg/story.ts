@@ -19,7 +19,7 @@ import { NOTES } from "./lore";
 // ---------------------------------------------------------------------------------------------
 // itens
 
-export type ItemId = "virote" | "pocao" | "pele" | "minerio" | "selo" | "carta" | "pedraBrasa" | "moeda";
+export type ItemId = "virote" | "pocao" | "pele" | "minerio" | "selo" | "carta" | "pedraBrasa" | "moeda" | "remo" | "anzol" | "cartaSoldado";
 
 export const ITEMS: Record<ItemId, { name: string; desc: string }> = {
   virote: { name: "Virote", desc: "Munição da besta. A aljava só leva o que cabe." },
@@ -30,9 +30,16 @@ export const ITEMS: Record<ItemId, { name: string; desc: string }> = {
   carta: { name: "Carta de Ilse", desc: "Dobrada três vezes, lacrada com cera de peixe. Para Hakon, na torre." },
   pedraBrasa: { name: "Pedra de Brasa", desc: "Morna ao toque, mesmo no frio. Odila diz que ela escolhe a mão." },
   moeda: { name: "Moeda antiga", desc: "Cunhada antes da guarnição. Sága e Dago pagam por ela." },
+  // objetos de história (fim das três cadeias dos miúdos, ver `chains.ts`): sem preço, ninguém compra
+  remo: { name: "Remo do irmão", desc: "Pá gasta e um cabo cheio de nós, um por dia de espera. Não vale nada pra ninguém além de quem o perdeu." },
+  anzol: { name: "Anzol de osso", desc: "Da pescadora do rio. Tem uma palavra entalhada que só se lê com a luz da pedra. Não pesca mais, mas guarda." },
+  cartaSoldado: { name: "Carta do soldado", desc: "A última ordem do Forte, dobrada em quatro e guardada num muro. Hakon conhece a letra do capitão." },
 };
 
 const ITEM_IDS = Object.keys(ITEMS) as ItemId[];
+
+/** Marca (em `story.flags`) de cada cadeia de miúdos concluída: libera a fala nova de Ilse, Sága ou Hakon. */
+export const CHAIN_FLAG = { irmao: "fim.irmao", pescadora: "fim.pescadora", guarda: "fim.guarda" } as const;
 
 // ---------------------------------------------------------------------------------------------
 // estado
@@ -77,7 +84,7 @@ export type Story = {
 export function createStory(): Story {
   return {
     gold: 10,
-    items: { virote: 30, pocao: 2, pele: 0, minerio: 0, selo: 0, carta: 0, pedraBrasa: 0, moeda: 0 },
+    items: { virote: 30, pocao: 2, pele: 0, minerio: 0, selo: 0, carta: 0, pedraBrasa: 0, moeda: 0, remo: 0, anzol: 0, cartaSoldado: 0 },
     maxBolts: 40,
     boltBonus: 0,
     quests: {
@@ -316,16 +323,14 @@ const PELES_QUIVER_BONUS = 20;
 export const BOLT_BONUS_STEP = 4;
 export const BESTA_MAX = 3;
 /**
- * REGRA "A PEDRA ACORDADA É O PISO DO VIROTE": com a Pedra de Brasa entregue a Odila (`flags.pedraAcordada`), o virote
- * não fere o dragão com menos de 24 de dano no duelo, mesmo sem nenhum reforço de Bram. Não soma: quem já passa de 24
- * (reforços, vantagens) não ganha nada, então só levanta o piso de quem fez só a missão principal.
+ * REGRA "A PEDRA ACORDADA SOMA 8 AO VIROTE NO DUELO": com a Pedra de Brasa entregue a Odila (`flags.pedraAcordada`), o
+ * virote do duelo ganha um bônus fixo de dano, por cima de tudo: vantagens e os reforços de Bram continuam valendo
+ * cada um (sem reforço o besteiro de base fere com 20, com os três com 32).
  */
-export const PEDRA_BOLT_FLOOR = 24;
-/** Dano de base do virote (vantagens + reforço de Bram) levado ao piso da Pedra, se ela foi acordada. */
-export const duelBoltDamage = (boltDamage: number, boltBonus: number, pedraAcordada: boolean): number => {
-  const total = boltDamage + boltBonus;
-  return pedraAcordada ? Math.max(PEDRA_BOLT_FLOOR, total) : total;
-};
+export const PEDRA_BOLT_BONUS = 8;
+/** Dano de base do virote no duelo: vantagens + reforço de Bram, mais o bônus da Pedra se ela foi acordada. */
+export const duelBoltDamage = (boltDamage: number, boltBonus: number, pedraAcordada: boolean): number =>
+  boltDamage + boltBonus + (pedraAcordada ? PEDRA_BOLT_BONUS : 0);
 const BESTA_ORE = 3;
 /** Preço em ouro de cada rodada de reforço da besta (o minério vem à parte). */
 export const BESTA_PRICES: readonly number[] = [100, 220, 320];
@@ -774,7 +779,7 @@ const ODILA: TalkTree = {
       ],
     },
     acordou: {
-      say: "Pronto. Acordou. Agora o seu virote fere o que só ardia: dragão. O Rubro está no cume do Pico da Cinza, a noroeste da encruzilhada. Mas subir sem reforçar a besta é pedir pra morrer: passe em Bram antes. Volte inteiro, que não tenho paciência pra velório.",
+      say: "Pronto. Acordou. Agora o seu virote fere o que só ardia: dragão, oito de dano a mais. O Rubro está no cume do Pico da Cinza, a noroeste da encruzilhada. Os reforços de Bram somam por cima, e subir sem eles é pedir pra morrer. Volte inteiro.",
       opts: [SAIR],
     },
     subir: {
@@ -893,7 +898,7 @@ const BRAM: TalkTree = {
         const n = bestaDone(s);
         if (n >= BESTA_MAX) return "Não tem mais o que apertar naquela besta. Se eu apertar, quebra, e aí a culpa é minha.";
         if (n === 0) {
-          return `A sua besta tem corda boa e braço fraco. Reforço o arco por ${BESTA_ORE} minérios e ${bestaPrice(s)} de ouro. Dá pra repetir, mas o preço sobe. Quem sobe o Pico sem isso volta em saco.`;
+          return `A sua besta tem corda boa e braço fraco. Reforço o arco por ${BESTA_ORE} minérios e ${bestaPrice(s)} de ouro. Dá pra repetir, mas o preço sobe. Cada reforço soma quatro de dano, e a pedra de Odila soma por cima. Quem sobe sem isso volta em saco.`;
         }
         return `Mais uma rodada? O arco já aguenta mais do que o seu braço merece. Agora são ${BESTA_ORE} minérios e ${bestaPrice(s)} de ouro.`;
       },
@@ -1000,11 +1005,17 @@ const SAGA: TalkTree = {
         { label: "o Forte Quebrado", next: "forte" },
         { label: "o Túmulo", next: "tumulo" },
         { label: "o resto da vila", next: "vila" },
+        // só com a cadeia da pescadora fechada (`chains.ts`)
+        { label: "o anzol de osso", show: (s) => s.flags[CHAIN_FLAG.pescadora] === true, next: "anzol" },
         H_SAGA.option,
         voltar("ola"),
       ],
     },
     ...H_SAGA.nodes,
+    anzol: {
+      say: "Esse anzol era dela. Vinha toda sexta e pagava a cerveja em peixe, e eu fingia que não gostava. Dizia que ia escrever uma coisa pro marido, mas não tinha coragem de entregar. Pelo visto escreveu em pedra. Guarde, besteiro. Fiado eu cobro; isso eu só empresto.",
+      opts: [voltar()],
+    },
     forte: {
       say: "Bandidos jogando dados e brigando por causa dos dados. De longe dá pena. De perto dá flecha. Meu conselho: de longe, e com besta.",
       opts: [voltar()],
@@ -1142,11 +1153,17 @@ const ILSE: TalkTree = {
         { label: "o lago", next: "lago" },
         { label: "o Hakon", next: "hakon" },
         { label: "o dragão", next: "dragao" },
+        // só com a cadeia do irmão fechada (`chains.ts`)
+        { label: "o remo de cabo com nós", show: (s) => s.flags[CHAIN_FLAG.irmao] === true, next: "remo" },
         H_ILSE.option,
         voltar(ENTRY),
       ],
     },
     ...H_ILSE.nodes,
+    remo: {
+      say: "Esse cabo com nós... Uma viajante passou pela minha banca perguntando se o lago devolvia. Eu disse que não. Ela riu e disse que o irmão tinha prometido contar os dias. Guarde o remo: remo que voltou pra terra não pede mais água. E obrigada por ter ido até lá.",
+      opts: [voltar()],
+    },
     lago: {
       say: "O Lago Espelho nunca congela inteiro. Dizem que tem algo no fundo. Eu digo que é peixe grande, e peixe grande já come bastante de mim.",
       opts: [voltar()],
@@ -1224,11 +1241,17 @@ const HAKON: TalkTree = {
         { label: "o Forte Quebrado", next: "forte" },
         { label: "a Ilse", next: "ilse" },
         { label: "a estrada", next: "estrada" },
+        // só com a cadeia do guarda fechada (`chains.ts`)
+        { label: "a carta do soldado", show: (s) => s.flags[CHAIN_FLAG.guarda] === true, next: "cartaSoldado" },
         H_HAKON.option,
         voltar(ENTRY),
       ],
     },
     ...H_HAKON.nodes,
+    cartaSoldado: {
+      say: "Letra de capitão: reconheço o traço. Mandou um soldado ver a fumaça e escondeu a ordem no muro da sentinela. Eu achava que a guarnição tinha sumido. Foi trocada. Guarde a carta, mas não a leia alto perto do forte.",
+      opts: [voltar()],
+    },
     forte: {
       say: "Fumaça no Forte Quebrado toda noite. Bandido jogando dados e brigando. O chefe fica na torre do meio. É fácil de ver. Difícil é ficar vivo perto.",
       opts: [voltar()],
@@ -1458,7 +1481,7 @@ const count = z.number().int().min(0);
 const storySchema = z
   .object({
     gold: count,
-    items: z.object({ virote: count, pocao: count, pele: count, minerio: count, selo: count, carta: count, pedraBrasa: count, moeda: count.default(0) }),
+    items: z.object({ virote: count, pocao: count, pele: count, minerio: count, selo: count, carta: count, pedraBrasa: count, moeda: count.default(0), remo: count.default(0), anzol: count.default(0), cartaSoldado: count.default(0) }),
     maxBolts: z.number().int().min(1),
     boltBonus: count,
     quests: z.object({

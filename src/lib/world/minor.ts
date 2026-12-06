@@ -26,6 +26,19 @@ export const MINOR_PIECE: Readonly<Record<MinorKind, { piece: StructureKind; w: 
   toca: { piece: "den", w: 2.2, d: 2.2, h: 0.9 },
 };
 
+/**
+ * O sinal que cada tipo levanta acima do mato, pra se achar de vista e não de tropeço: `top` é a altura (m acima
+ * do chão) e `range` de quão longe ele se lê (m). O desenho mora em `render/world/findSigns.ts`; a medida "o que
+ * se vê de onde estou" (`density.ts`) usa os mesmos números.
+ */
+export const MINOR_SIGN: Readonly<Record<MinorKind, { top: number; range: number }>> = {
+  aljava: { top: 3.4, range: 32 }, // vara com flâmula
+  alforje: { top: 3, range: 30 }, // forquilha com o saco pendurado
+  erva: { top: 2.1, range: 24 }, // hastes claras
+  pedra: { top: 2.6, range: 30 }, // a pedra com um pano amarrado
+  toca: { top: 2.8, range: 30 }, // estaca em T com ossos
+};
+
 /** O que o aviso do HUD chama cada tipo. */
 export const MINOR_LABEL: Readonly<Record<MinorKind, string>> = {
   aljava: "revirar a aljava esquecida",

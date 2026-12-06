@@ -4,6 +4,9 @@ import { hash2, noise2, smoothstep } from "../../lib/world/noise";
 import { heightAt, SNOW_LINE } from "../../lib/world/terrain";
 import { canvasTexture } from "../textures";
 
+/** Chão de mata fechada: quanto o albedo cai (`drop`) entre as coberturas `from` e `to` do campo de mata. */
+export const FOREST_FLOOR = { drop: 0.22, from: 0.45, to: 0.75 } as const;
+
 /**
  * Albedo do chão num ponto (cinza 0..1): capim, chão de mata, rocha nas encostas, neve no alto,
  * terra batida nas estradas e nos lugares, lama na beira d'água.
@@ -11,6 +14,9 @@ import { canvasTexture } from "../textures";
 export function groundTone(x: number, z: number, h: number, slope: number, forest: number, road: number, water: number, place: number): number {
   const n = noise2(x / 9, z / 9, 41) * 0.5 + noise2(x / 2.5, z / 2.5, 42) * 0.25;
   let v = 0.5 + 0.08 * n - 0.14 * forest; // capim, mais escuro na mata
+  // mata fechada: chão escuro o bastante pra seguir tinta mesmo onde o sol fura a copa. A mancha de sol na
+  // serapilheira era camuflagem (papel picado sobre tinta), e escondia o que estava no chão
+  v -= FOREST_FLOOR.drop * smoothstep(FOREST_FLOOR.from, FOREST_FLOOR.to, forest);
   v = THREE.MathUtils.lerp(v, 0.3 + 0.1 * n, smoothstep(0.55, 1.0, slope)); // rocha: escura com estrias
   if (slope > 0.55) v += 0.12 * Math.sign(Math.sin(h * 1.7 + n * 3)); // estratos
   v = THREE.MathUtils.lerp(v, 0.64 + 0.06 * n, smoothstep(10, 2, place) * 0.7); // chão batido dos lugares

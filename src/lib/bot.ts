@@ -1,4 +1,5 @@
 import type { State } from "./game";
+import { shortestTell } from "./dragon";
 import { bodyCenter, eyePos, type Input } from "./player";
 import { T } from "./tuning";
 import { add, dist, rand, scale, sub } from "./vec";
@@ -89,6 +90,20 @@ export const MEDIAN_BOT: BotSkill = { reaction: 0.25, dodgeMiss: 0.2, aimError: 
  */
 export const SLOW_BOT: BotSkill = { ...MEDIAN_BOT, reaction: 0.4 };
 
+/**
+ * Como o erro de esquiva sente o aviso do dragão: `margin` é a folga (s) que o jogador precisa além da reação; `slope`,
+ * quanto o erro cresce por segundo de aviso que falta; `cap`, o teto (mesmo sem aviso nenhum o bot acerta o resto).
+ */
+export const TELL_SENSE = { margin: 0.2, slope: 4, cap: 0.6 } as const;
+
+/**
+ * Chance de ignorar uma esquiva dado o aviso que o dragão dá (s): `dodgeMiss` de base, mais o que falta de janela quando o
+ * aviso é mais curto que a reação do bot (+ `TELL_SENSE.margin`). Quem reage rápido não sente o aviso encurtar; o lento sente.
+ */
+export function dodgeMissFor(skill: BotSkill, tellSeconds: number): number {
+  return Math.min(TELL_SENSE.cap, skill.dodgeMiss + Math.max(0, skill.reaction + TELL_SENSE.margin - tellSeconds) * TELL_SENSE.slope);
+}
+
 /** Quanto dura a esquiva ignorada (s): depois disso o bot tenta de novo se o perigo continua. */
 const MISS_WINDOW = 0.5;
 const AIM_SLICE = 0.4;
@@ -130,7 +145,7 @@ export function makeBot(skill: BotSkill, seed: number): (s: State) => Input {
       } else break;
     }
     if (drop > 0) history.splice(0, drop);
-    if (seen.dash && !prevDash && roll() < skill.dodgeMiss) ignoreUntil = s.time + MISS_WINDOW;
+    if (seen.dash && !prevDash && roll() < dodgeMissFor(skill, shortestTell(s.dragon))) ignoreUntil = s.time + MISS_WINDOW;
     prevDash = seen.dash;
     const dash = seen.dash && s.time >= ignoreUntil;
     if (seen.jump && !prevJump && roll() < skill.dodgeMiss) ignoreJumpUntil = s.time + MISS_WINDOW;

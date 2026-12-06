@@ -36,7 +36,7 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     ouro, emboscada, renascimento (`respawnsAt`), pistas (`hintedFinds`), salvar/carregar (`SaveSchema`, zod).
   - `rpg/story.ts` — itens, loja, XP e níveis, missões (diário), diálogo em árvore (`startTalk`, `viewTalk`,
     `chooseTalk`), pistas por personagem, notas. `rpg/rewards.ts` prêmio por tipo de achado, `rpg/lore.ts` textos
-    das notas, `rpg/actors.ts` inimigos e combate (IA, virotes, flechas), `rpg/map.ts` o mapa em ASCII.
+    das notas, `rpg/actors.ts` inimigos e combate (IA, virotes, flechas; as matilhas moram em clareiras de orla, `PACKS`, e o virote acerta o lobo em duas esferas na escala do desenho), `rpg/map.ts` o mapa em ASCII.
   - `world/` — o vale: `terrain.ts` + `field.ts` (relevo, água, mata, estrada em grade de 2 m), `layout.ts`
     (lugares e estradas), `scatter.ts` (~54 mil props), `sites.ts` + `types.ts` (construções, e os marcos de beira
     de vale que tapam os buracos da medida de densidade), `finds.ts`
@@ -48,11 +48,18 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     miúdo; até 200 m), e três cadeias de três (aljava → alforje → esconderijo) terminam num achado. Aljava: 2 virotes;
     erva: três enchem um frasco e as que sobram viram frasco assim que a bolsa tem lugar; toca: desfecho fixo por id (fuga,
     lobos, esconderijo ou ninho). A toca de lobo só vira pega quando os lobos que acordou morrem (`awakeDens`, fora do save).
+    Quem chega ao achado final TENDO pegado os três elos conclui a cadeia (`rpg/chains.ts`: objeto único sem preço, nota
+    "História concluída" e uma fala nova de Ilse, Sága ou Hakon, marcada em `story.flags["fim.*"]`); sem os elos, ou com o
+    achado já revirado antes, é o prêmio normal.
   - `density.ts` — quão cheio é o vale, em número (`npx -y tsx tools/densidade.ts`): chão pisável, mato por
     hectare e a distância de cada ponto à coisa mais próxima, de dois jeitos: cenário (`densityReport`, tudo o que
     existe) e o que PAGA (`payoffReport`: lugar, achado, santuário, gente, bicho, marco, miúdo). `density.test.ts` trava
     "médio porém ultra denso" nos três (o que paga: mediana ≤ 23 m, p90 ≤ 33 m, máxima ≤ 47 m; `namedReport`, só o que
     tem nome e história, sem bicho nem gente: mediana ≤ 24 m, p90 ≤ 37 m, máxima ≤ 63 m).
+    `visibleReport` mede o que se VÊ de onde estou: distância ao sinal visível mais próximo (alcance e topo de cada sinal em
+    `world/signReach.ts` e `MINOR_SIGN`; raio do olho a 1,7 m sem bater no relevo e com no máximo ~25 m de mata densa, um
+    modelo e não árvore por árvore). Travado: mediana ≤ 23 m, p90 ≤ 40 m, ≤ 6% do chão sem nada à vista. Mexeu na altura de
+    um sinal em `findSigns.ts`? Suba também em `signReach.ts` (um teste compara).
   - `midgame.ts` — o `?mid`: um jogo pelo meio que passa pelos prêmios e pela experiência de verdade.
   - `game.ts`, `dragon.ts`, `player.ts`, `upgrades.ts`, `tuning.ts` — o duelo do dragão e o besteiro (herdados
     da arena; `upgrades.ts` e `tuning.ts` valem pros dois modos; a arena usa `T.arenaHpScale` na vida do dragão).
@@ -68,21 +75,22 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     tinta recortada por contorno, chão em papel), de noite é larga. Sem xadrez de polaridade nem mistura de glifos
     vizinhos. **Hachura** (`HATCH`): de dia e só de longe (entra entre ~24 e ~56 m), o relevo que cai na tinta
     ganha curvas de nível em papel, presas ao mundo, com passo em potência de 2 pela distância (`contourStep`);
-    de perto (até 8–14 m) o chão em sombra é pontilhado de papel preso ao mundo (`GROUND_SHADE`), e árvore,
-    pedra e casa (tinta) se soltam dele. De dia o chão tem só dois tons (`groundFlat`): ao sol, papel liso. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
+    de perto (até 10–24 m, onde a hachura entra) o chão em sombra é pontilhado de papel preso ao mundo (`GROUND_SHADE`), e árvore,
+    pedra e casa (tinta) se soltam dele. De dia o chão tem só dois tons (`groundFlat`): ao sol, papel liso (e sem pontilhado ordenado antes do corte). O chão de mata fechada é escuro no albedo (`FOREST_FLOOR` em `world/terrainMesh.ts`): segue tinta mesmo onde o sol fura a copa; a estrada que a atravessa segue papel. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
     entorno de 5 × 3 células é quase todo de um tom vai junto. **Longe em dois tons**: entre `calmNear` e `calmFar`
     o meio-tom some; o céu é sempre dois tons lisos. **Teatro de sombras** (`PUPPET`): de dia, gente e bicho além
     de 2–4 m são silhueta de tinta com aro de papel (o risco do recorte fica, o de dentro some). De dia a água é
-    tinta com brilhos de papel. A besta fica fora do passe de cor (a `SILHOUETTE_LAYER` só entra no de geometria):
-    é só contorno, e por dentro se vê o mundo. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
+    tinta com brilhos de papel. De dia (`HELD_OUT_DAY`) a besta fica fora do passe de cor (a `SILHOUETTE_LAYER` só entra no de geometria):
+    é só contorno, e por dentro se vê o mundo; de noite e na cripta volta a ser desenhada com luz (e a brasa do virote com ela). **O acento tem um dono só**: o que brilha e o golpe armado. Acento é sim ou não e é bloco cheio (amostra de acento vira papel no PREP, senão a curva dura do dia o apagava; o aro de papel não o zera). A moldura de dano é uma faixa lisa de acento na borda da tela, do lado do golpe (`HURT_BAND`), sem tingir a cena. O alfa do passe de geometria marca a classe de cada
     malha: 0,25 água (tom liso, traços e margem), 0,42 miúdos e marcos (aro de papel, guardam o miolo; `cut` no site, `CUT_GEO_MATERIAL`, opaco), 0,5 gente e bicho (aro de papel e, de dia, silhueta), 0,6 inimigo em combate e
     dragão (aro em acento), 0,7 a besta (só silhueta), 0,85 o relevo (leva hachura), 1 o resto. Os cortes entre as classes saem das constantes
     (`GEO_CUTS`); material de marca é `transparent` + `NoBlending` + `forceSinglePass`, senão a marca some calada.
   - `worldView.ts` — a cena: relevo em ladrilhos, `world/propField.ts` (props instanciadas por pedaço, com
     modelo distante), `world/siteMeshes.ts`, `world/findSigns.ts` (o sinal de cada achado: fumaça, mastro,
     menir…; fumaça e lona são malhas sem luz, senão a luz as estraga: poste listrado, lona preta na sombra; o brilho
-    de "tem o que pegar" é papel com contorno e só de perto, nunca acento), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
-    `actorModels.ts` (gente e bicho articulados; o lobo é desenhado maior que a regra e cresce com a distância, `WOLF_DRAW`), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
+    de "tem o que pegar" é um fuso de papel em pé, visível a 30 m, nunca acento: `SPARK_RANGE`, `SPARK_TALL`; cada miúdo levanta
+    um sinal alto do tipo dele, com as alturas de `MINOR_SIGN`: vara com flâmula, forquilha com saco, hastes claras, pano na pedra, estaca em T), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
+    `actorModels.ts` (gente e bicho articulados; o lobo é desenhado maior que a regra e cresce com a distância, `WOLF_DRAW`; os olhos são cones de face única, que de longe encaram a câmera: `eyeTurn`), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
     não entram no mapa de sombra (ele só se refaz por foco, sol ou cena: `shadowGate.ts`); cada um tem um disco no
     chão, numa instanciada só.
 - `src/worldMain.ts` — entrada do mundo: teclas, laço, HUD e painéis em DOM (presos à grade de células por

@@ -86,7 +86,13 @@ export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
  * pontilhado preso ao chão, irregular, e não uma grade certinha na frente da tela. Some entre `near` e `far`
  * metros; a parede do vale ao longe é massa de tinta, e mais longe ainda leva hachura.
  */
-export const GROUND_SHADE = { tone: 0.12, fill: 0.25, near: 8, far: 14 } as const;
+export const GROUND_SHADE = { tone: 0.12, fill: 0.25, near: 10, far: 24 } as const;
+/** Acima deste `day` a besta sai do passe de cor (só contorno, o mundo por dentro); abaixo, volta a ser desenhada com luz. */
+/** Fração de amostras de acento a partir da qual a célula sai como bloco cheio de acento (abaixo, só a marca é tingida). */
+export const ACCENT_SOLID = 0.5;
+export const HELD_OUT_DAY = 0.5;
+/** Largura máxima (linhas de texto) da faixa de dano na borda da tela, no golpe mais forte; some afinando até 1. */
+export const HURT_BAND = 3;
 
 /**
  * Teatro de sombras: de dia, gente e bicho além de `far` metros são silhueta de tinta lisa com aro de papel;
@@ -304,6 +310,7 @@ uniform float hatchDash;
 uniform float skyLo; // o céu usa sempre a curva dura, e depois vira dois tons lisos
 uniform float skyHi;
 uniform float puppet; // 0 sem teatro de sombras .. 1 dia claro
+uniform float heldOut; // 1 = a besta ficou fora do passe de cor (de dia): o miolo dela é o mundo, em dois tons
 uniform float puppetNear; // até aqui a figura tem detalhe; depois de puppetFar é silhueta
 uniform float puppetFar;
 uniform float waterInk; // 1 = a água é tinta com brilhos de papel também de dia (papel liso de dia lia como areia)
@@ -311,13 +318,17 @@ uniform mat3 camRot; // rotação da câmera (espaço da câmera → mundo)
 uniform vec3 camPos;
 uniform vec2 tanFov; // tangente do meio ângulo de visão (x, y)
 
+// leitura fora do alvo é indefinida no GLSL ES 3: toda leitura por texel do passe de geometria prende na borda
+ivec2 cl(ivec2 p) {
+  return clamp(p, ivec2(0), textureSize(tDepth, 0) - 1);
+}
 float invDepth(ivec2 p) {
-  float z = texelFetch(tDepth, p, 0).r;
+  float z = texelFetch(tDepth, cl(p), 0).r;
   float ndc = z * 2.0 - 1.0;
   return (clip.y + clip.x - ndc * (clip.y - clip.x)) / (2.0 * clip.x * clip.y);
 }
 vec3 nrm(ivec2 p) {
-  vec3 n = texelFetch(tNormal, p, 0).rgb;
+  vec3 n = texelFetch(tNormal, cl(p), 0).rgb;
   return dot(n, n) < 0.01 ? vec3(0.0) : normalize(n * 2.0 - 1.0);
 }
 float bayer4(ivec2 p) {
@@ -335,11 +346,11 @@ bool waterAt(ivec2 q) {
 }
 // o vizinho (o) de um ponto de água (q) é margem? geometria comum ou céu, e não um poste ou bicho na frente da água
 bool shoreAt(ivec2 o, ivec2 q) {
-  float a = texelFetch(tNormal, o, 0).a;
+  float a = texelFetch(tNormal, cl(o), 0).a;
   return a > ${cut(GEO_CUTS.heldHi)} && invDepth(o) <= invDepth(q) * 1.25;
 }
 bool groundAt(ivec2 q) {
-  float a = texelFetch(tNormal, q, 0).a;
+  float a = texelFetch(tNormal, cl(q), 0).a;
   return a > ${cut(GEO_CUTS.heldHi)} && a < ${cut(GEO_CUTS.groundHi)};
 }
 // o ponto do mundo visto no texel q (w = 1 / profundidade)
@@ -363,10 +374,10 @@ float haloAt(ivec2 q, float w) {
     for (int k = 1; k <= 2; k++) {
       ivec2 o = q + ivec2(d * vec2(${SUB_X}.0, ${SUB_Y}.0) * float(k));
       if (mark(o) < 0.5 || invDepth(o) <= w * 1.04) continue;
-      if (k == 1 && texelFetch(tNormal, o, 0).a > ${cut(GEO_CUTS.hostileLo)}) return 2.0;
+      if (k == 1 && texelFetch(tNormal, cl(o), 0).a > ${cut(GEO_CUTS.hostileLo)}) return 2.0;
       if (!dark) found = 1.0;
       // no escuro: um passo só, e só se a figura mesma é escura; osso claro já se destaca sozinho
-      else if (k == 1 && dot(texelFetch(tScene, o, 0).rgb, vec3(0.299, 0.587, 0.114)) * exposure < 0.3) found = 1.0;
+      else if (k == 1 && dot(texelFetch(tScene, cl(o), 0).rgb, vec3(0.299, 0.587, 0.114)) * exposure < 0.3) found = 1.0;
     }
   }
   return found;
@@ -416,13 +427,19 @@ void main() {
   // preto é preto e branco é branco: o pontilhado só vive no meio, e some com a distância
   float mid = step(black, v) * step(v, 1.0 - black);
   float calm = 1.0 - smoothstep(calmNear, calmFar, dist);
-  v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm, 0.0, 1.0);
+  bool gnd = groundAt(q);
+  // no chão em dois tons o pontilhado ordenado não entra: senão o meio-tom vira tabuleiro de 0 e 1 por amostra, e
+  // cada 0 ganha ponto de sombra e hachura (as manchinhas de tinta soltas na campina)
+  v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm * (1.0 - groundFlat * float(gnd)), 0.0, 1.0);
   // ao longe o meio-tom acaba: a curva aperta até virar dois tons lisos (a serra na névoa do crepúsculo era uma
   // parede de marcas que se lia como "céu em grade")
   float wide = mix(0.5, 0.03, smoothstep(calmNear, calmFar, dist));
   if (!sky) v = clamp((v - 0.5) / (2.0 * wide) + 0.5, 0.0, 1.0);
   if (v < black) v = 0.0;
   if (v > 1.0 - black) v = 1.0;
+  // o que brilha é bloco cheio de acento: com a curva dura do dia a brasa escura caía na tinta, a rampa escolhia
+  // "nenhuma marca" e o acento sumia (o olho do lobo de dia existia e não se via)
+  if (accent > 0.5) v = 1.0;
   // teatro de sombras: de dia, gente e bicho a mais de uns passos são silhueta de tinta lisa, sem risco por
   // dentro (o aro de papel os solta do fundo; olho e golpe armado seguem em acento). Com as quinas das 13 peças
   // do lobo desenhadas, ele era um borrão de colchetes: três rodadas de "atirando em manchas"
@@ -435,13 +452,12 @@ void main() {
   // a besta não entra no passe de cor: o miolo é o mundo atrás dela, em dois tons lisos, e o contorno sai da
   // profundidade. (Tinta fixa era a maior massa preta da tela; papel fixo, a maior mancha clara na sombra; lendo o
   // fundo em 8 pontos, piscava.)
-  if (held > 0.5) v = step(0.5, v);
+  if (held > 0.5 && heldOut > 0.5) v = step(0.5, v);
   // de perto e de dia, o escuro guarda um grão (a besta, silhueta chapada, fica de fora)
   v = max(v, nearFloor * (1.0 - smoothstep(calmNear * 0.5, calmNear * 1.4, dist)) * (1.0 - held));
 
   // chão de dia em dois tons: ao sol é papel liso, na sombra é tinta (com pontos de perto e hachura de longe).
   // O meio-tom no chão era o campo de ":" e "+" que não deixava a estrada e a campina serem papel
-  bool gnd = groundAt(q);
   if (groundFlat > 0.01 && gnd) v = mix(v, step(0.5, v), groundFlat);
 
   float line = 0.0;
@@ -525,7 +541,8 @@ void main() {
     if (shoreAt(q + ivec2(0, 2), q) || shoreAt(q + ivec2(0, -2), q) || shoreAt(q + ivec2(2, 0), q) || shoreAt(q + ivec2(-2, 0), q)) line = 1.0;
   }
   bool ringed = false;
-  if (halo > 0.5 && held < 0.5 && mark(q) < 0.5) {
+  // (o que já é acento fica: o olho do lobo de longe é maior que a cabeça, cai no aro, e o aro o apagava)
+  if (halo > 0.5 && held < 0.5 && mark(q) < 0.5 && accent < 0.5) {
     float ring = haloAt(q, invDepth(q));
     if (ring > 0.5) {
       ringed = true;
@@ -684,27 +701,28 @@ void main() {
   vec4 cs = texelFetch(tCells, ivec2(cell), 0);
   float idx = floor(cs.r * 255.0 + 0.5);
   float m = glyph(idx, cu);
-  vec3 fg = mix(paper, accentColor, smoothstep(0.15, 0.45, cs.g));
+  // acento é sim ou não: a célula meio tingida saía num salmão que não é nenhuma das três cores
+  vec3 fg = mix(paper, accentColor, step(0.25, cs.g));
   // moldura: perigo e foco pulsam no acento; o dano acende a borda (tela inteira em acento apaga o desenho)
   vec2 q = vUv - 0.5;
   float rim = smoothstep(0.3, 0.78, length(q * vec2(1.0, 1.25)));
   fg = mix(fg, accentColor, rim * danger * (0.55 + 0.45 * sin(time * 7.0)));
   fg = mix(fg, accentColor, rim * focus * 0.7);
-  // o dano fica nos cantos e nas bordas: no meio da tela é onde está quem bateu
-  vec2 qe = q * vec2(1.0, 1.25);
-  // com direção, a moldura é uma faixa só, do lado de onde veio o golpe (em volta inteira ninguém lia o lado)
+  // o dano é uma faixa lisa de acento na borda da tela, do lado de onde veio o golpe (sem lado, a moldura toda).
+  // Tingir as marcas e semear cruzes na tinta era uma chuva vermelha por cima da cena: não se lia lado nem inimigo
   bool sided = dot(hurtDir, hurtDir) > 0.01;
-  float side = sided ? smoothstep(0.35, 0.9, dot(normalize(qe + 1e-5), hurtDir)) : 1.0;
-  float hurtAmt = hurt * 0.85 * side * smoothstep(sided ? 0.3 : 0.5, 0.86, length(qe));
-  fg = mix(fg, accentColor, hurtAmt);
-  // no escuro quase não há marca pra tingir: ali a moldura do dano semeia cruzes em acento nas células de tinta
-  float seed = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-  if (cs.a <= 0.5 && seed < hurtAmt * (sided ? 1.6 : 0.9)) {
-    m = max(m, glyph(${SHAPE_GLYPHS.indexOf("+")}.0, cu));
-    fg = accentColor;
-  }
+  // distância à borda em linhas de texto (a coluna tem meia linha de largura)
+  float ex = (hurtDir.x > 0.0 ? grid.x - 1.0 - cell.x : cell.x) * 0.5;
+  float ey = hurtDir.y > 0.0 ? grid.y - 1.0 - cell.y : cell.y;
+  float anyEdge = min(min(cell.x, grid.x - 1.0 - cell.x) * 0.5, min(cell.y, grid.y - 1.0 - cell.y));
+  float bandW = floor(1.0 + hurt * ${HURT_BAND - 1}.5);
+  bool band = hurt > 0.02 && (sided ? (abs(hurtDir.x) > 0.38 && ex < bandW) || (abs(hurtDir.y) > 0.38 && ey < bandW) : anyEdge < bandW);
   // duas cores e mais nada: tinta com marca de papel, ou (célula clara) papel com marca de tinta
   vec3 col = cs.a > 0.5 ? mix(fg, ink, m) : mix(ink, fg, m);
+  // brasa é bloco: célula com metade ou mais de acento sai cheia (o risco em acento sobre tinta, fino e escuro,
+  // não se via a 30 m: o olho do lobo de longe era um "|" vermelho); abaixo disso, a marca em acento
+  if (cs.g >= ${ACCENT_SOLID.toFixed(2)}) col = accentColor;
+  if (band) col = accentColor;
   gl_FragColor = vec4(mix(col, ink, fade), 1.0);
 }`;
 
@@ -875,6 +893,7 @@ export class ObraPass {
         waterInk: { value: 1 },
         // `puppet` é reescrito a cada quadro (só de dia)
         puppet: { value: 0 },
+        heldOut: { value: 1 },
         puppetNear: { value: PUPPET.near },
         puppetFar: { value: PUPPET.far },
         camRot: { value: new THREE.Matrix3() },
@@ -1071,8 +1090,11 @@ export class ObraPass {
     renderer.setRenderTarget(this.scene);
     {
       // quem só tem silhueta (a besta na mão) fica fora da cor: o que se vê por dentro dela é o mundo
+      // (só de dia: de noite e na cripta só o contorno era um fiapo, e a brasa do virote sumia junto)
       const mask = camera.layers.mask;
-      camera.layers.disable(SILHOUETTE_LAYER);
+      const out = frame.day > HELD_OUT_DAY;
+      pu.heldOut.value = out ? 1 : 0;
+      if (out) camera.layers.disable(SILHOUETTE_LAYER);
       renderer.render(scene, camera);
       camera.layers.mask = mask;
     }

@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { MEDIAN_BOT, PERFECT_BOT, SLOW_BOT } from "./bot";
-import { ARRIVAL_FLASKS_SPENT, armorTiers, botDuel, loadoutAt, mainOnlyLoad, MAIN_ONLY_XP, measureLineage, measureLoad, valleyXp } from "./duelBot";
+import { dodgeMissFor, MEDIAN_BOT, PERFECT_BOT, SLOW_BOT, TELL_SENSE } from "./bot";
+import { ARRIVAL_FLASKS_SPENT, armorTiers, botDuel, loadoutAt, mainOnlyLoad, MAIN_ONLY_XP, measureLineage, measureLoad, measureRound, valleyXp } from "./duelBot";
 import { createDragon, damageMult, haste, strongestBlow, tellScale } from "./dragon";
 import { createOverworld } from "./overworld";
-import { duelBoltDamage, PEDRA_BOLT_FLOOR, SCALE_DEBT_MAX } from "./rpg/story";
+import { duelBoltDamage, PEDRA_BOLT_BONUS, SCALE_DEBT_MAX } from "./rpg/story";
 import { T } from "./tuning";
 import { baseStats } from "./upgrades";
 
@@ -21,13 +21,14 @@ import { baseStats } from "./upgrades";
  * Alvos (mediano e lento, perfil "vale fechado"):
  *  - rodada 1 (o clímax da missão principal): o mediano vence ao menos 14 de 16 e o lento ao menos 12 de 16; a luta
  *    do mediano dura ao menos 30 s e ele perde ao menos 25% da vida máxima em média (dano de verdade, não passeio);
- *  - a taxa de vitória cai aos poucos: nunca sobe mais de 4/16 de uma rodada pra seguinte (a espécie alterna Cinzento
- *    e Negro, o que serrilha a curva) nem cai mais de 6/16, e a MÉDIA MÓVEL de 3 rodadas só desce;
- *  - rodada 9: o mediano vence entre 1/16 e 8/16 e o lento ao menos 1/16;
+ *  - a taxa de vitória cai aos poucos: a do mediano é não crescente, com folga de +1 vitória entre vizinhas (ruído de
+ *    16 sementes), e nunca cai mais de 6/16 de uma vez; a do lento, +2 de folga. O erro de esquiva cresce quando o aviso
+ *    do dragão encolhe abaixo da reação do bot (`dodgeMissFor`), então o lento sente o aviso curto das rodadas finais;
+ *  - rodada 9: o mediano vence entre 1/16 e 8/16 e o lento ao menos 2/16;
  *  - nenhum golpe do dragão tira, sozinho, mais de 60% da vida cheia do besteiro equipado (40% nas rodadas 1 e 2);
  *  - nenhuma luta vencida passa de 150 s.
  *
- * Perfil "só a missão principal" (`mainOnlyLoad`, rodada 1): o perfeito vence sempre, o mediano vence entre 4 e 13 de 16
+ * Perfil "só a missão principal" (`mainOnlyLoad`, rodada 1): o perfeito vence sempre, o mediano vence entre 8 e 13 de 16
  * e nenhuma luta vencida passa de 110 s.
  */
 const SEEDS = Array.from({ length: 16 }, (_, i) => i + 1);
@@ -62,22 +63,47 @@ describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot medi
     expect(S[0].wins, table).toBeGreaterThanOrEqual(12);
   });
 
-  it("mediano e lento: a taxa de vitória cai aos poucos (sobe no máximo 4/16 e cai no máximo 6/16 entre rodadas) e a média móvel de 3 rodadas só desce", () => {
-    for (const [name, rows] of [["mediano", M], ["lento", S]] as const) {
-      const w = rates(rows);
-      for (let i = 1; i < ROUNDS; i++) {
-        expect(w[i] - w[i - 1], `${name}: rodada ${i + 1} sobe demais\n${table}`).toBeLessThanOrEqual(4);
-        expect(w[i - 1] - w[i], `${name}: rodada ${i + 1} cai demais\n${table}`).toBeLessThanOrEqual(6);
-      }
-      const avg = (i: number): number => (w[i] + w[i + 1] + w[i + 2]) / 3;
-      for (let i = 1; i + 2 < ROUNDS; i++) expect(avg(i), `${name}: média móvel sobe na rodada ${i + 1}\n${table}`).toBeLessThanOrEqual(avg(i - 1) + 1e-9);
+  it("mediano: a sequência de vitórias é não crescente da rodada 1 à 9, com folga de no máximo +1 vitória entre vizinhas (ruído de 16 sementes), e não cai mais de 6/16 de uma vez", () => {
+    const w = rates(M);
+    for (let i = 1; i < ROUNDS; i++) {
+      expect(w[i] - w[i - 1], `rodada ${i + 1} sobe mais que o ruído\n${table}`).toBeLessThanOrEqual(1);
+      expect(w[i - 1] - w[i], `rodada ${i + 1} cai demais\n${table}`).toBeLessThanOrEqual(6);
     }
   });
 
-  it("rodada 9: o mediano vence entre 1/16 e 8/16 e o lento ao menos 1/16 (difícil, mas não impossível)", () => {
+  it("lento: cai aos poucos (sobe no máximo 2 e cai no máximo 6 entre rodadas vizinhas)", () => {
+    const w = rates(S);
+    for (let i = 1; i < ROUNDS; i++) {
+      expect(w[i] - w[i - 1], `rodada ${i + 1} sobe demais\n${table}`).toBeLessThanOrEqual(2);
+      expect(w[i - 1] - w[i], `rodada ${i + 1} cai demais\n${table}`).toBeLessThanOrEqual(6);
+    }
+  });
+
+  it("o erro de esquiva sente o aviso: com aviso curto (menor que a reação + `TELL_SENSE.margin`) o lento erra mais que o mediano; com aviso longo os dois erram igual", () => {
+    expect(dodgeMissFor(MEDIAN_BOT, 0.8)).toBe(MEDIAN_BOT.dodgeMiss);
+    expect(dodgeMissFor(SLOW_BOT, 0.8)).toBe(SLOW_BOT.dodgeMiss);
+    expect(dodgeMissFor(SLOW_BOT, 0.5)).toBeGreaterThan(dodgeMissFor(MEDIAN_BOT, 0.5));
+    expect(dodgeMissFor(SLOW_BOT, 0.55)).toBeGreaterThan(dodgeMissFor(SLOW_BOT, 0.58)); // quanto mais curto, mais erra (antes do teto)
+    expect(dodgeMissFor(SLOW_BOT, 0)).toBe(TELL_SENSE.cap); // com teto
+    expect(dodgeMissFor(PERFECT_BOT, 0.8)).toBe(0); // (o perfeito nem passa por aqui: `makeBot` devolve o `botInput`)
+  });
+
+  it("nas rodadas de aviso curto (7 a 9, 24 sementes novas por rodada: a diferença é pequena e 16 sementes escondem) o lento vence ao menos 5 duelos a menos que o mediano, e na 9 ainda vence ao menos 2 de 16", () => {
+    const more = Array.from({ length: 24 }, (_, i) => 17 + i);
+    let median = 0;
+    let slow = 0;
+    for (const round of [7, 8, 9]) {
+      median += measureRound(round, more, BASE_XP, MEDIAN_BOT).wins;
+      slow += measureRound(round, more, BASE_XP, SLOW_BOT).wins;
+    }
+    expect(slow, `mediano ${median}/72, lento ${slow}/72\n${table}`).toBeLessThanOrEqual(median - 5);
+    expect(S[ROUNDS - 1].wins, table).toBeGreaterThanOrEqual(2);
+  });
+
+  it("rodada 9: o mediano vence entre 1/16 e 8/16 e o lento ao menos 2/16 (difícil, mas não impossível)", () => {
     expect(M[ROUNDS - 1].wins, table).toBeGreaterThanOrEqual(1);
     expect(M[ROUNDS - 1].wins, table).toBeLessThanOrEqual(8);
-    expect(S[ROUNDS - 1].wins, table).toBeGreaterThanOrEqual(1);
+    expect(S[ROUNDS - 1].wins, table).toBeGreaterThanOrEqual(2);
   });
 
   it("nenhuma luta vencida passa de 150 s (os três bots, rodadas 1 a 9)", () => {
@@ -86,23 +112,23 @@ describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot medi
     }
   });
 
-  it("regra: a Pedra acordada é o piso do virote no duelo (24 de dano, sem somar com os reforços de Bram)", () => {
-    expect(PEDRA_BOLT_FLOOR).toBe(24);
-    expect(duelBoltDamage(16, 0, true)).toBe(24); // só a missão principal: o piso levanta o virote
-    expect(duelBoltDamage(16, 0, false)).toBe(16); // sem a Pedra entregue, nada muda
-    expect(duelBoltDamage(16, 12, true)).toBe(28); // quem reforçou passa do piso e não ganha mais nada
-    expect(duelBoltDamage(12, 12, true)).toBe(24);
-    // o vale fechado já passa do piso: a regra não mexe no equipamento dele
+  it("regra: a Pedra acordada soma 8 ao virote no duelo, por cima das vantagens e dos reforços de Bram (cada reforço continua valendo)", () => {
+    expect(PEDRA_BOLT_BONUS).toBe(8);
+    expect(duelBoltDamage(12, 0, true)).toBe(20); // besteiro de base, sem reforço
+    expect(duelBoltDamage(12, 12, true)).toBe(32); // com os três reforços de Bram
+    expect(duelBoltDamage(12, 0, false)).toBe(12); // sem a Pedra entregue, nada muda
+    // cada reforço de Bram segue valendo o mesmo com ou sem a Pedra
+    for (let n = 1; n <= 3; n++) expect(duelBoltDamage(12, 4 * n, true) - duelBoltDamage(12, 4 * (n - 1), true)).toBe(4);
     const closed = loadoutAt(1, BASE_XP);
-    expect(duelBoltDamage(closed.stats.boltDamage, closed.boltBonus, true)).toBe(closed.stats.boltDamage + closed.boltBonus);
+    expect(duelBoltDamage(closed.stats.boltDamage, closed.boltBonus, true)).toBe(closed.stats.boltDamage + closed.boltBonus + 8);
   });
 
-  it("perfil só a missão principal (sem Bram, sem Manopla, com a Pedra): perfeito vence 16/16, mediano vence entre 4 e 13 de 16, nenhuma vitória passa de 110 s", () => {
+  it("perfil só a missão principal (sem Bram, sem Manopla, com a Pedra): perfeito vence 16/16, mediano vence entre 8 e 13 de 16, nenhuma vitória passa de 110 s", () => {
     expect(MAIN.boltBonus).toBe(0);
     expect(MAIN.dmgTaken).toBe(1);
     expect(MAIN.pedra).toBe(true);
     expect(MAIN_P.wins, table).toBe(SEEDS.length);
-    expect(MAIN_M.wins, table).toBeGreaterThanOrEqual(4);
+    expect(MAIN_M.wins, table).toBeGreaterThanOrEqual(8);
     expect(MAIN_M.wins, table).toBeLessThanOrEqual(13);
     for (const m of [MAIN_P, MAIN_M, MAIN_S]) expect(m.longestWin, table).toBeLessThanOrEqual(110);
     // e é mais difícil que o vale fechado, que segue com luta de verdade

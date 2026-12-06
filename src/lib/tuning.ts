@@ -60,10 +60,11 @@ export const T = {
   // cada rodada o dragão volta mais forte. A dificuldade vem mais de pressa (intervalo entre ataques) e aviso mais
   // curto do que de vida, e NÃO do dano de um golpe (nenhum passa de 60% da vida cheia do besteiro equipado).
   // Calibrado com três bots, rodadas 1 a 9 (lineage.test.ts): o perfeito vence sempre; o mediano e o lento vencem
-  // quase sempre até a 3 e depois perdem cada vez mais (a pressa segue subindo até a 9, não trava na 5), com
-  // 3 de 16 vitórias na 9. A vida do dragão cresce pouco por rodada: a luta encurta conforme o besteiro se equipa.
+  // quase sempre até a 3 e depois vencem cada vez menos (a pressa segue subindo até a 9,
+  // não trava na 5): o mediano cai de 16 a 7 vitórias de 16, sem subir. A vida do dragão cresce pouco por rodada: a
+  // luta encurta conforme o besteiro se equipa (e a Pedra de Brasa soma +8 de dano no duelo).
   roundHp: 0.1,
-  roundDamage: 0.24,
+  roundDamage: 0.26,
   roundHaste: 0.35,
   maxHaste: 3.8, // pressa = menos tempo entre um ataque e outro (chega no teto na rodada 9)
   maxFireHaste: 1.8, // o sopro acelera só até aqui (a pressa maior vira intervalo menor entre ataques)

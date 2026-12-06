@@ -38,7 +38,7 @@ export type Species = {
 
 export const SPECIES: readonly Species[] = [
   { id: "rubro", name: "Dragão Rubro", fireRate: 1, swoopWeight: 1, tellMult: 1 },
-  { id: "cinzento", name: "Dragão Cinzento", fireRate: 1.3, swoopWeight: 1, tellMult: 1 }, // sopro mais rápido
+  { id: "cinzento", name: "Dragão Cinzento", fireRate: 1.15, swoopWeight: 1, tellMult: 1 }, // sopro mais rápido
   { id: "negro", name: "Dragão Negro", fireRate: 1, swoopWeight: 2, tellMult: 0.9 }, // investe mais, avisa menos
 ];
 
@@ -96,6 +96,15 @@ export function haste(d: Dragon): number {
 export function tellScale(d: Dragon): number {
   return Math.max(T.minTell, 1 - T.roundTell * (d.level - 1));
 }
+
+/** Segundos de aviso antes do sopro (a boca abre). */
+export const breathTellSeconds = (d: Dragon): number => 0.9 * tellScale(d);
+
+/** Segundos de aviso antes do rasante (empina e ruge): menor enfurecido e no Negro. */
+export const swoopTellSeconds = (d: Dragon): number => (d.enraged ? 0.6 : 0.8) * d.species.tellMult * tellScale(d);
+
+/** O aviso mais curto que o dragão dá agora: é com ele que o jogador conta pra esquivar. */
+export const shortestTell = (d: Dragon): number => Math.min(breathTellSeconds(d), swoopTellSeconds(d));
 
 /** Pressa do sopro (bolas de fogo por segundo): acompanha a pressa até um teto menor, pra não virar jato de fogo. */
 export function fireHaste(d: Dragon): number {
@@ -278,7 +287,7 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, hoverPoint(d, p.pos), 12, 25, dt);
       turnFace(d, toPlayer, 8, dt);
       mouthGoal = 1;
-      if (d.t > 0.9 * tellScale(d)) {
+      if (d.t > breathTellSeconds(d)) {
         d.fireCd = 0;
         setMode(d, "breath");
       }
@@ -300,7 +309,7 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, d.anchor, 6, 20, dt);
       turnFace(d, toPlayer, 8, dt);
       mouthGoal = 0.6;
-      if (d.t > (d.enraged ? 0.6 : 0.8) * d.species.tellMult * tellScale(d)) {
+      if (d.t > swoopTellSeconds(d)) {
         // trava a linha do rasante, antecipando um pouco o jogador
         const aim = v3(p.pos.x + p.vel.x * 0.35, 1.5, p.pos.z + p.vel.z * 0.35);
         const dir = norm(sub(aim, d.spine[0]));

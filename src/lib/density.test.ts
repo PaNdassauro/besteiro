@@ -1,5 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { densityReport, DENSITY_STEP, namedPayoffs, namedReport, payoffReport, payoffs, reachFromRoad, things } from "./density";
+import { densityReport, DENSITY_STEP, namedPayoffs, namedReport, payoffReport, payoffs, reachFromRoad, signs, things, visibleReport } from "./density";
+import { FIND_RANGE_TALL, FIND_TOP, findSign, seen, type Sign } from "./world/signReach";
+import { finds } from "./world/finds";
+import { SIGN_MIN_TOP } from "../render/world/findSigns";
 import { MARCO_NOTES } from "./rpg/lore";
 import { minors } from "./world/minor";
 import { WAYMARKS } from "./world/sites";
@@ -101,5 +104,49 @@ describe("mapa denso do que tem nome e história", () => {
   it("sem os miúdos o que tem nome fica muito mais longe (a mediana passa de 28 m): eles são conteúdo, não enchimento", () => {
     const semMiudos = payoffReport(75, namedPayoffs().filter((t) => t.type !== "miudo"));
     expect(semMiudos.median).toBeGreaterThan(28);
+  });
+});
+
+describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", () => {
+  const v = visibleReport();
+
+  it("um sinal por coisa que paga", () => {
+    expect(v.count).toBe(payoffs().length);
+    expect(signs()).toHaveLength(v.count);
+  });
+
+  // número real de agora, com pequena folga: mediana 21 m, p90 36 m, 4,6% do chão sem nada à vista (mata fechada e o pé da serra)
+  it("de metade do chão pisável se vê algo a menos de 23 m, de nove décimos a menos de 40 m", () => {
+    expect(v.median).toBeLessThanOrEqual(23);
+    expect(v.p90).toBeLessThanOrEqual(40);
+  });
+
+  it("onde se vê algo, nunca é mais longe que 155 m, e no máximo 6% do chão pisável não vê nada", () => {
+    expect(v.max).toBeLessThanOrEqual(155);
+    expect(v.nothing).toBeLessThanOrEqual(0.06);
+  });
+
+  it("ver é um modelo com regra: fora do alcance não se vê, em cima se vê, e topo mais alto nunca esconde", () => {
+    const s: Sign = { x: 0, z: 0, top: 6, range: 50, type: "teste" };
+    expect(seen(0, 0, s)).toBe(0);
+    expect(seen(60, 0, s)).toBeNull();
+    for (const [x, z] of [[20, 5], [-30, 15], [10, -40], [45, 0]]) {
+      const baixo = seen(x, z, { ...s, top: 1 });
+      const alto = seen(x, z, { ...s, top: 40 });
+      if (baixo !== null) expect(alto).not.toBeNull();
+    }
+  });
+
+  it("a cópia dos topos dos achados bate com a de render/world/findSigns.ts", () => {
+    expect(FIND_TOP).toEqual(SIGN_MIN_TOP);
+  });
+
+  it("achado: o topo vem do tipo, e quem solta fumaça ou tem mastro alto se vê de 200 m", () => {
+    for (const f of finds()) {
+      const sg = findSign(f);
+      expect(sg.top).toBe(FIND_TOP[f.kind]);
+      if (f.kind === "mirante") expect(sg.range).toBe(FIND_RANGE_TALL);
+      if (f.kind === "cova") expect(sg.range).toBeLessThan(FIND_RANGE_TALL);
+    }
   });
 });

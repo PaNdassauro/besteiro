@@ -40,7 +40,7 @@ export function valleyXp(kinds: readonly ActorKind[]): number {
  * (declaradas, não medidas): mata 3 lobos na estrada do Pico, os 4 mortos do túmulo e o Guardião, e entrega a Pedra a
  * Odila (+80 de XP). Não fala com Bram (nenhum reforço), não pega a Manopla, não faz missão paralela nem forja couraça
  * (ainda não matou dragão), chega ao cume com a vida cheia e um frasco a menos, como o perfil do vale fechado. O que
- * o separa do vale fechado é o equipamento: sem reforço, o dano do virote é o piso da Pedra (`PEDRA_BOLT_FLOOR`).
+ * o separa do vale fechado é o equipamento: sem reforço, o virote só tem o bônus da Pedra (`PEDRA_BOLT_BONUS`, +8 por cima das vantagens).
  */
 export const MAIN_ONLY_KILLS: readonly ActorKind[] = ["lobo", "lobo", "lobo", "morto", "morto", "morto", "morto", "guardiao"];
 export const MAIN_ONLY_XP = MAIN_ONLY_KILLS.reduce((a, k) => a + ACTOR[k].xp, 0) + 80;

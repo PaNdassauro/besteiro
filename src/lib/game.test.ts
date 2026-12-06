@@ -589,7 +589,7 @@ describe("a linhagem: cada espécie luta de um jeito", () => {
     };
     const rubro = fires(SPECIES[0]);
     const cinzento = fires(SPECIES[1]);
-    expect(cinzento).toBeGreaterThan(rubro * 1.2);
+    expect(cinzento).toBeGreaterThan(rubro * 1.1);
   });
 
   it("o Negro investe mais (o rasante sai mais vezes) e avisa menos (o aviso do rasante é mais curto)", () => {

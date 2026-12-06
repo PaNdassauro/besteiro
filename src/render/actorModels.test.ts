@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, REST, WOLF_DRAW, wolfDrawScale, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
+import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, EYE_LONG, REST, WOLF_DRAW, wolfDrawScale, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
 import { NO_OUTLINE_LAYER } from "./obra";
 
 const BUDGET: Record<ActorLook, number> = {
@@ -29,7 +29,7 @@ const POSES: Record<string, Pose> = {
   dead: { ...REST, dead: 1 },
   talk: { ...REST, talk: 1, time: 0.7 },
   hurt: { ...REST, hurt: 1 },
-  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12, look: 0.6, flank: -0.4 },
+  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12, look: 0.6, flank: -0.4, eyeTurn: 0.8 },
 };
 
 function meshes(m: ActorModel): THREE.Mesh[] {
@@ -203,7 +203,7 @@ describe.each(ACTOR_LOOKS)("%s", (look) => {
     };
     try {
       for (let i = 0; i < 1000; i++) {
-        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40, look: ((i % 9) - 4) / 4, flank: ((i % 5) - 2) / 5 });
+        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40, look: ((i % 9) - 4) / 4, flank: ((i % 5) - 2) / 5, eyeTurn: ((i % 7) - 3) / 2 });
       }
     } finally {
       THREE.BufferGeometry.prototype.setAttribute = origSet;
@@ -399,6 +399,27 @@ describe("lobo: silhueta que se lê", () => {
     expect(size(5000)).toBeLessThanOrEqual(0.5);
     m.pose({ ...REST, dead: 1 });
     expect(m.joints.eyes.visible).toBe(false);
+  });
+
+  it("o olho do lobo é um cone aberto: nenhuma face olha pra trás, e sobra face pra quem o vê de lado", () => {
+    const [eye] = meshesOf(new ActorModel("lobo"), "eyes");
+    const g = eye.geometry.index ? eye.geometry.toNonIndexed() : eye.geometry;
+    const pos = g.getAttribute("position");
+    const a = new THREE.Vector3();
+    const b = new THREE.Vector3();
+    const c = new THREE.Vector3();
+    let side = 0;
+    for (let i = 0; i < pos.count; i += 3) {
+      a.fromBufferAttribute(pos, i);
+      b.fromBufferAttribute(pos, i + 1);
+      c.fromBufferAttribute(pos, i + 2);
+      const n = b.sub(a).cross(c.sub(a)).normalize();
+      // a frente do lobo é −z: face com normal pra +z seria vista por quem está atrás dele
+      expect(n.z).toBeLessThan(0);
+      if (Math.abs(n.x) > 0.5) side++;
+    }
+    expect(side).toBeGreaterThan(0);
+    expect(EYE_LONG).toBeGreaterThanOrEqual(1); // de lado, o triângulo tem pelo menos um raio de fundo
   });
 
   it("nenhuma malha do lobo projeta sombra no mapa de sombra", () => {

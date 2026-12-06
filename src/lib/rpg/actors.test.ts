@@ -7,6 +7,7 @@ import { rand, v3, type V3 } from "../vec";
 import { groundAt, waterLevel } from "../world/field";
 import { CRYPT_ENV } from "../world/crypt";
 import { place } from "../world/layout";
+import { forestAt } from "../world/terrain";
 import { world } from "../world/world";
 import {
   ACTOR,
@@ -14,12 +15,14 @@ import {
   flankTurn,
   HIP_SPREAD,
   hitBox,
+  PACKS,
   segCapsule,
   SLAM_R,
   SLAM_WINDUP,
   spawn,
   spawnWorld,
   stepCombat,
+  WOLF_BODY,
   WOLF_DRAW,
   wolfDrawScale,
   WORLD_ARENA,
@@ -125,28 +128,53 @@ function put(r: Rig, kind: ActorKind, x: number, z: number, yaw = 0): Actor {
   return a;
 }
 
-describe("acerto do lobo acompanha o desenho (escala pela distância ao besteiro)", () => {
-  /** Um virote que passa a `off` m do eixo de um lobo a `dist` m do besteiro; devolve se acertou. */
-  const hits = (dist: number, off: number, y = 0.45): boolean => {
+describe("acerto do lobo acompanha o desenho (duas esferas, ombro e anca, escaladas pela distância ao besteiro)", () => {
+  /** Lobo de lado (yaw π/2: o corpo corre ao longo de x, focinho pro -x) a `dist` m do besteiro; um virote por ele a `x` m do centro, na altura `y`. */
+  const hitsSide = (dist: number, x: number, y: number): boolean => {
     const r = makeRig();
-    put(r, "lobo", 0, -dist);
-    bolt(r, off, y, -dist + 1);
+    put(r, "lobo", 0, -dist, Math.PI / 2);
+    bolt(r, x, y, -dist + 1);
     tick(r, 4);
     return count(r, "hit") > 0;
   };
+  const k24 = wolfDrawScale(24);
+  const k3 = wolfDrawScale(3);
 
-  it("um virote que passa a 0,7 m do eixo de um lobo a 24 m acerta (o desenho é ×2); o mesmo a 3 m do besteiro erra", () => {
-    expect(wolfDrawScale(24)).toBeCloseTo(2, 5);
-    expect(hits(24, 0.7)).toBe(true);
-    expect(hits(3, 0.7)).toBe(false);
-    // o miolo continua acertando de qualquer distância
-    expect(hits(3, 0)).toBe(true);
-    expect(hits(24, 0)).toBe(true);
+  it("a 24 m, de lado: um virote na altura do ombro e outro na da anca acertam; um palmo adiante do focinho e atrás da cauda erram", () => {
+    expect(k24).toBeCloseTo(2, 5);
+    const y = WOLF_BODY.y * k24;
+    const span = WOLF_BODY.span * k24;
+    const reach = (WOLF_BODY.span + WOLF_BODY.r) * k24; // focinho e cauda
+    expect(hitsSide(24, -span, y)).toBe(true); // ombro (focinho pro -x)
+    expect(hitsSide(24, span, y)).toBe(true); // anca
+    expect(hitsSide(24, -reach + 0.05, y)).toBe(true); // na ponta do focinho
+    expect(hitsSide(24, -(reach + 0.15), y)).toBe(false); // um palmo adiante do focinho
+    expect(hitsSide(24, reach + 0.15, y)).toBe(false); // atrás da cauda
   });
 
-  it("a altura de acerto também cresce: mirar acima da cabeça de regra, na cabeça desenhada, a 24 m acerta; a 3 m passa por cima", () => {
-    expect(hits(24, 0, 2.0)).toBe(true); // regra: 0,9 m (+0,45 de calota); desenhado a 24 m: 1,8 m (+0,9)
-    expect(hits(3, 0, 2.0)).toBe(false); // a 3 m: 1,17 m (+0,585) = 1,75 m
+  it("de perto (×1,3) a caixa segue justa: o desenho tem ~2,9 m, e meio metro além do focinho já erra", () => {
+    const y = WOLF_BODY.y * k3;
+    const reach = (WOLF_BODY.span + WOLF_BODY.r) * k3;
+    expect(hitsSide(3, 0, y)).toBe(true);
+    expect(hitsSide(3, -(reach - 0.05), y)).toBe(true);
+    expect(hitsSide(3, -(reach + 0.5), y)).toBe(false);
+    expect(hitsSide(3, reach + 0.5, y)).toBe(false);
+    // acima do lombo desenhado (2 × raio acima do centro) passa por cima
+    expect(hitsSide(3, 0, y + WOLF_BODY.r * k3 + 0.3)).toBe(false);
+  });
+
+  it("de frente a caixa é estreita (só o raio das esferas, ×escala): um virote a 1 m do eixo erra de perto e acerta a 24 m", () => {
+    const hitsFront = (dist: number, off: number): boolean => {
+      const r = makeRig();
+      put(r, "lobo", 0, -dist);
+      bolt(r, off, WOLF_BODY.y * wolfDrawScale(dist), -dist + 1);
+      tick(r, 4);
+      return count(r, "hit") > 0;
+    };
+    expect(hitsFront(3, 0)).toBe(true);
+    expect(hitsFront(24, 0)).toBe(true);
+    expect(hitsFront(3, 1)).toBe(false); // raio 0,6 × 1,3 = 0,78
+    expect(hitsFront(24, 1)).toBe(true); // raio 0,6 × 2 = 1,2
   });
 
   it("só o lobo ganha caixa maior: o bandido segue com o raio da regra, e a escala vem de WOLF_DRAW (×1,3 perto, ×2 longe, só cresce)", () => {
@@ -1201,5 +1229,20 @@ describe("lobo que espreita", () => {
     expect(flankTurn(b, 20)).toBe(-1);
     expect(flankTurn(a, ACTOR.lobo.reach + 1.2)).toBe(0);
     expect(flankTurn(a, ACTOR.lobo.reach + 2.2)).toBeCloseTo(0.5);
+  });
+});
+
+describe("matilhas", () => {
+  it("packs em clareira: o centro de seis das sete matilhas é chão aberto, com mata a menos de 30 m (o lobo se vê antes de chegar)", () => {
+    const around = (x: number, z: number, r: number): number => {
+      let sum = forestAt(x, z);
+      for (let k = 0; k < 8; k++) sum += forestAt(x + Math.cos(k * 0.785) * r, z + Math.sin(k * 0.785) * r);
+      return sum / 9;
+    };
+    expect(PACKS.length).toBe(7);
+    // seis das sete: a da mata do norte fica no miolo (não há clareira a menos de 30 m dali)
+    const open = PACKS.filter(([x, z]) => around(x, z, 10) < 0.25);
+    expect(open.length).toBe(6);
+    for (const [x, z] of open) expect(around(x, z, 28), `${x},${z} orla`).toBeGreaterThan(0.3);
   });
 });
