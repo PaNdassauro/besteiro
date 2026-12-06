@@ -30,11 +30,14 @@ export type Thing = { x: number; z: number; type: "lugar" | "achado" | "santuari
 const WALK_STEP = 2;
 export const DENSITY_STEP = 10;
 
+let reachCache: ((x: number, z: number) => boolean) | null = null;
+
 /**
  * Busca em largura a pé, a partir da Estrada do Sul, numa grade de 2 m: anda se não bate em nada e a subida
- * não é parede. Devolve se um ponto cai numa célula alcançada.
+ * não é parede. Devolve se um ponto cai numa célula alcançada. Guardada: o mundo é um só (a busca roda uma vez por processo).
  */
 export function reachFromRoad(): (x: number, z: number) => boolean {
+  if (reachCache) return reachCache;
   const w = world();
   const n = Math.floor((2 * HALF) / WALK_STEP);
   const idx = (x: number, z: number): number => Math.round((z + HALF) / WALK_STEP) * n + Math.round((x + HALF) / WALK_STEP);
@@ -55,7 +58,8 @@ export function reachFromRoad(): (x: number, z: number) => boolean {
       queue.push([nx, nz]);
     }
   }
-  return (x, z) => seen[idx(x, z)] === 1;
+  reachCache = (x, z) => seen[idx(x, z)] === 1;
+  return reachCache;
 }
 
 /** Tudo que há pra ver ou fazer no vale (fora a cripta e o mato). */
@@ -183,10 +187,10 @@ export function namedReport(holeOver = 75): PayoffReport {
 // ---- o que se vê --------------------------------------------------------------------------
 
 /**
- * Alcance (m) das pedras do cume como sinal: o portal e os menires altos a 44 m se leem no print 78; o marco baixo
- * (1,1 m) só de perto, como um miúdo.
+ * Alcance (m) das pedras do cume como sinal: os menires altos a 44 m se leem no print 78; o marco baixo (1,1 m) só de perto, como um
+ * miúdo. O portal: 36 m, a maior distância em que ele lê em print (20, 30 e 36 m leem, a 44 m não; rodada 16, antes 60 m).
  */
-export const RING_SIGN_RANGE = { portal: 60, tall: 44, low: 12 } as const;
+export const RING_SIGN_RANGE = { portal: 36, tall: 44, low: 12 } as const;
 
 /** As pedras do anel do cume: fixas, altas e a porta do duelo. Contam como "cume" (o duelo paga). */
 export function ringSigns(): Sign[] {

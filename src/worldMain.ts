@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, COMPASS_SPAN, compass, compassCaption, compassMarks, growlLine, growlMix, howlLine, howlMix, introduceNames, listRow, num, slamLine, snapCenter, snapUp, tally, targetName, wrapList, wrapText, yawTo, type Intro, type Marker, type NamedSpot } from "./lib/hud";
+import { bar, COMPASS_SPAN, compass, compassCaption, compassFocus, compassMarks, growlLine, growlMix, howlLine, howlMix, introduceNames, listRow, MARKER_LABEL, num, slamLine, snapCenter, snapUp, tally, targetName, wrapList, wrapText, yawTo, type Intro, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -725,11 +725,13 @@ function peopleIntros(): Intro[] {
 /** O que o `?` de uma marca de batedor é, pra legenda: o nome do lugar ou do achado; o marco só tem o tipo. */
 const MARK_LABEL: Readonly<Record<WaymarkKind, string>> = { moledro: "moledro", menir: "menir", ruina: "ruína", estatua: "estátua", varal: "varal", cova: "cova" };
 function scoutedName(sp: { kind: "place" | "find" | "mark"; id: string }): string {
-  if (sp.kind === "place") return PLACES.find((q) => q.id === sp.id)?.name ?? "lugar novo";
+  if (sp.kind === "place") return PLACES.find((q) => q.id === sp.id)?.name ?? MARKER_LABEL["?"];
   if (sp.kind === "find") return finds().find((f) => String(f.id) === sp.id)?.name ?? "achado";
   const m = WAYMARKS[Number(sp.id)];
   return m ? `marco (${MARK_LABEL[m.kind]})` : "marco";
 }
+/** Colunas da faixa da bússola e da legenda embaixo dela (a largura que o texto do HUD assume). */
+const COMPASS_COLS = 61;
 /** Quantos lugares já conhecidos a bússola mostra (os mais próximos). */
 const COMPASS_KNOWN = 3;
 
@@ -746,7 +748,7 @@ function drawHud(): void {
       const d = Math.hypot(pl.x - p.pos.x, pl.z - p.pos.z);
       if (d < 12) continue;
       if (game.discovered.includes(pl.id)) known.push({ d, yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), name: pl.name });
-      // lugar ainda não descoberto: sem nome (seria spoiler), a legenda diz só "lugar novo"
+      // lugar ainda não descoberto: sem nome (seria spoiler), a legenda diz só "lugar por descobrir"
       else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?", dist: d });
     }
     // lugar ou achado que uma marca de batedor revelou: `?` com o rumo certo, de qualquer distância (o lugar já em vista, acima, não repete)
@@ -772,7 +774,13 @@ function drawHud(): void {
     } else objective = journal(st).find((e) => !e.done)?.objective ?? "";
   }
   // três linhas: os rumos, os sinais (colados nas letras, "?E" parecia dúvida do jogo) e a legenda do sinal no centro
-  setText(compassEl, `<${compass(p.yaw, 61, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, 61, COMPASS_SPAN, markers)} \n ${compassCaption(p.yaw, 61, goalMark && !markers.includes(goalMark) ? [...markers, goalMark] : markers, undefined, objective)} `);
+  // a legenda pode ter uma segunda linha (o `?` por extenso); o `?` de que ela fala sai entre colchetes na faixa
+  const forCaption = goalMark && !markers.includes(goalMark) ? [...markers, goalMark] : markers;
+  const caption = compassCaption(p.yaw, COMPASS_COLS, forCaption, undefined, objective)
+    .split("\n")
+    .map((l) => ` ${l} `)
+    .join("\n");
+  setText(compassEl, `<${compass(p.yaw, COMPASS_COLS, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, COMPASS_COLS, COMPASS_SPAN, markers, compassFocus(p.yaw, forCaption, undefined, objective))} \n${caption}`);
   const where = game.zone === "cripta" ? "Túmulo de Ossofundo" : game.zone === "duelo" ? "Pico da Cinza" : game.at ? place(game.at).name : "Brumafria";
   setText(whereEl, game.zone === "cripta" ? where : `${where}\n${clockText(game.hours)} · ${dayPart(game.hours)}`);
 

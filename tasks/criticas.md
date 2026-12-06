@@ -1227,3 +1227,38 @@ Notas: Ragnar 9 · Lúcia 8,5 · Dário 8 · Kenji 7,5 · Marina 9 (rodada 14: 9
   15 (vale virou papel com tracinhos, "neblina"). Piores que na gal14: 07, 15, 31, 78, totem em cruz.
 - **Pra 9,5**: totem sem cara de cruz; corpo da forca claro contra o céu; 98 com chão reconhecível; 07 de volta ao
   lobo contornado com olho grande; vale distante com forma, não chuvisco; `?` sem nome cortado e ligado a um `?`.
+
+### O que foi feito com a rodada 15
+| Quem | Ponto | O que foi feito | Estado |
+|---|---|---|---|
+| Lúcia, Marina | gaiola vermelha no lobo que arma o golpe (42, 07) | o golpe armado não pinta mais o contorno; o aviso é um ponto que brilha (olhos do lobo maiores; em gente, losango de brasa na ponta da arma, `TELL`). De noite todo inimigo é tinta com contorno de papel | feito; o aviso em gente só foi visto em estado forçado |
+| Lúcia | vermelho sem dono (33, 89, 96, 85, 22, 88) | cada um tinha dono visto de longe demais (fogueira a 66 m, lanterna a 53 m, mastros a 69–193 m). De dia a brasa do mundo só acende a até 60 m (torre 170 m); de noite, 260 m (torre 420 m) | feito |
+| Lúcia | peças ilegíveis (98, 86, 97) | canoa redesenhada e levada pra borda da mata, contra chão claro: lê. Alforje com dois sacos: lê a 8 m, pequeno no 37. Moinho: de frente vê-se o X; de lado (58) não lê | parte |
+| Lúcia, Ragnar | lobo na orla só olhos (41, 63) | contratroca decidida pela vizinhança (sem anel), mas de frente a 30 m o lobo tem 2 a 3 células | **não resolvido** |
+| Lúcia, Ragnar | tarde e relógio parado (46, 55) | grão do entardecer no chão ao sol (`DUSK_GRAIN`); relógio diz "fim de tarde" até o sol se pôr. O grão é discreto e às 16h30 quase não aparece | parte |
+| Lúcia | tracinhos soltos do ar ao longe | curvas em meio degrau (`_`, `-`), contínuas; costura por ruído lento (uma linha só) | feito |
+| Lúcia | barra do 44, ladrilho do 71, laje do 14 | nada | não feito |
+| Lúcia, Ragnar | portal a 44 m (78) | não lê; o alcance na régua foi cortado de 60 pra 36 m | régua corrigida; imagem não |
+| Ragnar | `ringSigns` "meio maquiagem" | três contagens impressas (com tudo, sem o cume, só o que paga): 15 · 16 · 43 pontos cegos | feito |
+| Ragnar | oeste coberto por coisa que rende | 31 miúdos novos (243); corte "só o que paga" sem o cume 80 → 43 (7·10·9·1·3·5·8) | feito no limite: a meta desse corte é ≤ 10 por faixa e a faixa -220..-140 tem 10 |
+| Ragnar | alforjes com alvo repetido; ossada que não aponta; árvore oca "mais mel" | nenhum alforje repete alvo; toda ossada aponta pro que falta achar a 40–150 m; árvore oca enche o fôlego | feito |
+| Ragnar | canoa, alforje, moinho, ossada, jirau | ver "peças"; jirau virou plataforma aberta com escada (lê em parte); ossada com costelas retas (perto de não ler) | parte |
+| Ragnar, Marina | totem com cara de cruz | poste com três andares de braços caídos e aro com brasa no topo | feito (91, 95) |
+| Ragnar | cruzamento invisível (49, 55) | a estrada entra no filtro como trilha larga, mas as beiras somem além de ~40 m | **não resolvido** |
+| Ragnar | cortina do 22 | nada | não feito |
+| Marina | corpo da forca | Γ com escora lê; o corpo pendurado não se distingue a 30 m | **não resolvido** |
+| Marina | chuvisco no vale ao longe | curvas contínuas do ar ao longe | feito |
+| Marina | `?` com nome cortado e sem ligação com um `?` | `[?]` em foco, linha própria com nome inteiro, distância e lado pra virar | feito; três `?` colados na borda do 81 |
+| Dário | mel fora do modelo (1,509 / 1,567 contra 1,37) | mel no modelo; só 6 colmeias curam, 5 de vida: 1,3642 / 1,3684, teto intocado | feito |
+| Dário | vértebra anda 2,32 m num quadro | 0,38 m de lado e 0,42 m de altura. A causa era a queda vertical da cabeça, não o empurrão das pedras | feito |
+| Dário | de costas numa pedra: 4,1% de golpes perdidos | 14 em 566 (2,5%) | feito |
+| Dário | vão do anel por visada: 79° | 38,0° (pedras baixas erguidas) | feito |
+| Dário | ouro antes do dragão com 70% dos achados | paga 2 dos 3 reforços com folga de 194 e 276 | feito |
+| Dário | (decorrência) curva com a besta de 2 reforços | mediana 16 16 16 16 13 12 10 14 6: sobe na 8, cai 8 na 9 (teto 6) | **não atingido**, dois `it.fails` |
+| Dário | contador ≥ 2× em cada rodada de 5 a 9 | ≥ 2,45 em 64 sementes (`holdFloor` 0,4) | feito |
+| Kenji | `toneOf` sem saber do `FAR_AIR` | sabe; sonda do cubo a 60 m contra encosta a 220 m | feito |
+| Kenji | contratroca por amostra dá anel | decidida pela vizinhança (6 de 8); sonda 20 × 9 células | feito |
+| Kenji | costura do `FAR_AIR` | sonda a 118/140/162 m: 0,1% · 0,0% · 0,2% de trocas | feito |
+| Kenji | sondas fracas | toda sonda nova exige 10 a 90% de papel no quadro e roda um controle sem a coisa medida | feito nas novas |
+| Kenji | esparadrapo do `beforeEach` | dragão e linhagem partidos em `it`s com medida em cache; mundo e densidade seguem como estavam | parte |
+| Kenji | cauda do lobo cisalha | nada | não feito |

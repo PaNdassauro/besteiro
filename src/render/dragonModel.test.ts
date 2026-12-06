@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { beforeAll, describe, expect, it } from "vitest";
 import { createDragon, radiusAt, spineAt, SPINE_N } from "../lib/dragon";
 import { accentRadius, bodyRadius, DragonModel, SNAP_FLASH, snapGain, spineInto, wingPose, wingPoseInto } from "./dragonModel";
-import { FIGURE_GEO_MATERIAL, HOSTILE_GEO_MATERIAL } from "./obra";
+import { HOSTILE_GEO_MATERIAL } from "./obra";
 
 // o ambiente é node: o DragonModel pinta texturas num canvas, então basta um contexto 2d de mentira
 beforeAll(() => {
@@ -87,7 +87,7 @@ describe("sem alocação por quadro", () => {
 });
 
 describe("aro do dragão", () => {
-  it("é de papel enquanto ele voa e vira acento só com o golpe armado (aviso ou golpe); volta quando o golpe passa", () => {
+  it("é figura hostil em todos os modos (nunca troca de classe no meio do duelo)", () => {
     const d = createDragon(1);
     const model = new DragonModel();
     const marked: THREE.Mesh[] = [];
@@ -97,18 +97,12 @@ describe("aro do dragão", () => {
     });
     expect(marked.length).toBeGreaterThan(0);
     const all = (mat: THREE.Material): boolean => marked.every((m) => m.userData.geoMaterial === mat);
-    d.mode = "circle";
-    model.update(d, 0, 1 / 60);
-    expect(all(FIGURE_GEO_MATERIAL)).toBe(true);
-    for (const mode of ["breathTell", "breath", "swoopTell", "swoop", "slamDive"] as const) {
+    // rodada 16: o dragão é figura hostil o tempo todo (o aro em acento do golpe armado saiu; a classe só diz ao
+    // filtro que de noite ele é tinta com contorno em papel, e trocar de classe a cada golpe o fazia piscar)
+    for (const mode of ["circle", "breathTell", "breath", "swoopTell", "swoop", "slamDive", "slamLanded", "recover"] as const) {
       d.mode = mode;
       model.update(d, 0, 1 / 60);
       expect(all(HOSTILE_GEO_MATERIAL)).toBe(true);
-    }
-    for (const mode of ["slamLanded", "recover", "circle"] as const) {
-      d.mode = mode;
-      model.update(d, 0, 1 / 60);
-      expect(all(FIGURE_GEO_MATERIAL)).toBe(true);
     }
   });
 });

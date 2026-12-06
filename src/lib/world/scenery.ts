@@ -18,7 +18,7 @@ export type SceneryKind = "moinho" | "forca" | "cruzeiro";
  * raspados no poste), a toca nos escombros do moinho.
  */
 export const SCENERY_KIND: Readonly<Record<SceneryKind, { top: number; width: number; mass: number; label: string; foot: "pedra" | "toca" }>> = {
-  moinho: { top: 12.8, width: 8, mass: 4, label: "moinho quebrado", foot: "toca" }, // torre esguia (base de 4 m) com telhado em cone e quatro pás em X de painel cheio (1,8 × 7,3 m): de frente o X tem ~11,6 m, a ~45° ~8 m
+  moinho: { top: 14.6, width: 8, mass: 4, label: "moinho quebrado", foot: "toca" }, // torre tronco-cônica (base de 4,2 m) com telhado em cone e quatro pás em X de chapa cheia (2 × 8,4 m, rodada 16): de frente o X tem ~13 m, de lado ~2 m
   forca: { top: 8, width: 4.8, mass: 2.6, label: "forca de gibão", foot: "pedra" }, // Γ: um poste grosso de 8 m, braço de 4 m pra um lado só, mão-francesa curta e a gaiola maciça (1 × 1,6 m) numa corda
   cruzeiro: { top: 6.5, width: 3, mass: 3, label: "cruzeiro de pedra", foot: "pedra" }, // cruz latina: fuste de 0,7 m, braços de 3 m × 0,6 m a 2/3 da altura, três degraus de 3,5 m
 };

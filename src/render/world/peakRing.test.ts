@@ -56,7 +56,7 @@ describe("a borda do cume: a malha", () => {
     }
   });
 
-  it("o marco baixo mostra ~1 m acima do próprio chão, mesmo na encosta (a pedra é enterrada até o pé mais baixo)", () => {
+  it("o marco baixo mostra a altura declarada (`rise`: de ~1 m até o nível do cume) acima do próprio chão, mesmo na encosta (a pedra é enterrada até o pé mais baixo)", () => {
     for (const s of r.stones.filter((q) => q.low)) {
       const v = around(s.x, s.z, 2).filter((p) => Math.hypot(p.x - s.x, p.z - s.z) <= 2);
       expect(Math.max(...v.map((p) => p.y)) - s.ground, "altura sobre o chão do centro").toBeCloseTo(s.rise, 1);

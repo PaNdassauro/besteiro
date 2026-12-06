@@ -20,10 +20,11 @@ import {
 } from "./rpg/story";
 import { createStory } from "./rpg/story";
 import { T } from "./tuning";
+import { PARTIAL_BESTA, PARTIAL_POTION_SHARE, PARTIAL_SHARE } from "./economy.testkit";
 import { crypt } from "./world/crypt";
 import { finds } from "./world/finds";
-import { minors } from "./world/minor";
-import { ALJAVA_BOLTS, CARNE_HEAL, ERVAS_PER_FLASK, ESCONDERIJO_GOLD, FUGA_GOLD, MARCOS_FLASKS, tocaOutcome } from "./rpg/minorRewards";
+import { minors, type MinorKind } from "./world/minor";
+import { ALJAVA_BOLTS, CARNE_HEAL, COLMEIAS_DE_PALHA, ERVAS_PER_FLASK, ESCONDERIJO_GOLD, FUGA_GOLD, MARCOS_FLASKS, MEL_HEAL, minorReward, tocaOutcome } from "./rpg/minorRewards";
 
 /** Ouro médio que um tipo de inimigo solta (média de muitas sementes da tabela real). */
 function avgDrop(kind: string): number {
@@ -89,6 +90,45 @@ function levelHeal(): number {
 }
 
 /**
+ * Onde o modelo conta a cura de cada TIPO de achado miúdo (um `Record` sobre `MinorKind`: tipo novo não compila sem escolher):
+ *  - "renda": a cura entra como valor em ouro na renda (a carne da toca vale a fração de poção ao preço da loja);
+ *  - "pocoes": a cura entra como poção que se deixa de comprar (o mel, `MINOR_HEAL_POTIONS`, abate de `POTIONS_BOUGHT`);
+ *  - "nenhuma": o tipo não cura vida, e o teste abaixo falha se um achado dele devolver um efeito `heal`.
+ */
+const HEAL_MODEL: Readonly<Record<MinorKind, "renda" | "pocoes" | "nenhuma">> = {
+  aljava: "nenhuma",
+  erva: "nenhuma",
+  alforje: "nenhuma",
+  pedra: "nenhuma",
+  toca: "renda",
+  laco: "nenhuma",
+  marca: "nenhuma",
+  jirau: "nenhuma",
+  colmeia: "pocoes",
+  ossada: "nenhuma",
+};
+
+/**
+ * Toda cura de vida que os achados miúdos do mundo REAL dão, medida rodando a regra de verdade (`minorReward`, com a vida
+ * quase no zero pra que a cura valha) em cada um dos `minors()`: a lista sai dos dados, não de um número escrito à mão.
+ */
+const MINOR_HEALS: readonly { kind: MinorKind; id: number; hp: number }[] = (() => {
+  const all = minors();
+  const out: { kind: MinorKind; id: number; hp: number }[] = [];
+  for (const m of all) {
+    const { effect } = minorReward(createStory(), m, all, { found: [], marksRead: [], minorsTaken: [], hp: 1, maxHp: 100 });
+    if (effect?.type === "heal") out.push({ kind: m.kind, id: m.id, hp: effect.hp });
+  }
+  return out;
+})();
+
+/** Vida total que os achados miúdos curam, dos tipos que o modelo conta como `modelo` ("renda" ou "pocoes"). */
+const healHp = (modelo: "renda" | "pocoes"): number => MINOR_HEALS.filter((h) => HEAL_MODEL[h.kind] === modelo).reduce((a, h) => a + h.hp, 0);
+
+/** Poções que o mel e afins deixam de comprar: a vida que curam ÷ a cura de uma poção (valor esperado, fracionário). */
+const MINOR_HEAL_POTIONS = healHp("pocoes") / T.flaskHeal;
+
+/**
  * Poções que uma partida inteira COMPRA, saídas do modelo de `rpg/potionModel.ts`. Orçado: o dano do duelo do
  * dragão (`DUEL_DAMAGE_BUDGET`). Pela regra: a cura dos níveis e a bolsa de cada visita ao santuário (3 de base, o
  * frasco extra e o +1 dos 12 marcos, cada visita enche um a mais). Suposto: os golpes que um mediano leva dos inimigos
@@ -100,7 +140,8 @@ const BAG = bagSize(loadoutAt(DRAGON_ROUNDS_PLAYED, valleyXp(createOverworld().c
 const LEVEL_HEAL = levelHeal();
 const LOOT_POTIONS = lootPotions(GROUPS);
 // fracionário de propósito: é um valor esperado, e arredondar uma poção inteira (20 a 30 de ouro) valia mais que a folga do teto
-const POTIONS_BOUGHT = potionsBought(GROUPS, { days: GAME_DAYS_LIVED, bag: BAG, lootPotions: LOOT_POTIONS, levelHeal: LEVEL_HEAL, extraDamage: DUEL_DAMAGE_BUDGET });
+// a cura de nível e a dos achados miúdos (o mel) são a mesma coisa pro modelo: vida de graça que abate poção
+const POTIONS_BOUGHT = potionsBought(GROUPS, { days: GAME_DAYS_LIVED, bag: BAG, lootPotions: LOOT_POTIONS, levelHeal: LEVEL_HEAL + MINOR_HEAL_POTIONS, extraDamage: DUEL_DAMAGE_BUDGET });
 
 type SealPath = "devolver" | "vender";
 
@@ -122,7 +163,7 @@ function income(path: SealPath): { total: number; parts: Record<string, number>;
   const tocas = miudos.filter((m) => m.kind === "toca").map(tocaOutcome);
   // fuga: ordem par é pele (ouro); ordem ímpar é carne, que vale a cura (fração de poção ao preço da loja) ou, com a vida cheia, o ouro: conta o maior
   const fugas = tocas.filter((o) => o === "fuga").length;
-  const carnes = Math.floor(fugas / 2);
+  const carnes = MINOR_HEALS.filter((h) => HEAL_MODEL[h.kind] === "renda").length; // as carnes saem da regra, não de `fugas / 2`
   const carneValor = Math.max(FUGA_GOLD, (CARNE_HEAL / T.flaskHeal) * potionPrice);
   const tocaGold = (fugas - carnes) * FUGA_GOLD + carnes * carneValor + tocas.filter((o) => o === "esconderijo").length * ESCONDERIJO_GOLD;
   const parts = {
@@ -144,15 +185,16 @@ function income(path: SealPath): { total: number; parts: Record<string, number>;
  * `income` soma, menos o que só chega depois (o prêmio do covil, `dragao`, e a missão da linhagem, que paga na volta) e menos o que
  * não é ouro (os frascos que ervas e marcos deixam de comprar). Sem a matilha que renasce, que é fazenda e não caminho principal.
  */
-function goldBeforeFirstDragon(path: SealPath): { total: number; parts: Record<string, number> } {
+function goldBeforeFirstDragon(path: SealPath, share = 1): { total: number; parts: Record<string, number> } {
   const inc = income(path);
+  // `share`: a fração dos achados e dos abates do vale que o jogador faz (as missões pagam inteiras: são o caminho principal)
   const parts = {
     missoes: inc.parts.missoes - QUEST_GOLD.linhagem,
-    achados: inc.parts.achados,
-    baus: inc.parts.baus,
-    moedas: inc.parts.moedas,
-    abates: inc.parts.abates,
-    tocas: inc.tocaGold,
+    achados: inc.parts.achados * share,
+    baus: inc.parts.baus * share,
+    moedas: inc.parts.moedas * share,
+    abates: inc.parts.abates * share,
+    tocas: inc.tocaGold * share,
   };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts };
 }
@@ -180,8 +222,10 @@ function sinks(path: SealPath): { total: number; parts: Record<string, number> }
  * dois lados: poção fracionária (valor esperado não se arredonda), renda e dano contam os MESMOS `DRAGON_ROUNDS_PLAYED`
  * dragões, e o dano é o orçamento fixo `DUEL_DAMAGE_BUDGET` (330), não uma medida do dragão. As recompensas ficam como o
  * design as fixou (o primeiro dragão paga 120, `dragonGold`; só ele paga ouro), e a folga vem de um preço: o minério custa o
- * mesmo que a poção (`ORE_PRICE`), não 18 (e o teste lia 18 escrito à mão em vez do preço do jogo). Medido: 1,345 (devolver) e
- * 1,343 (vender), a ~2% do teto, e não mais a 0,3% dele. Se passar de 1,37 é mudança de verdade, não arredondamento.
+ * mesmo que a poção (`ORE_PRICE`), não 18 (e o teste lia 18 escrito à mão em vez do preço do jogo). Rodada 16: o mel (cura de
+ * achado miúdo) entrou no modelo como poção que se deixa de comprar (`MINOR_HEAL_POTIONS`); com as 6 colmeias de palha a 10 de vida
+ * a razão ia a 1,384 e 1,395, então `MEL_HEAL` caiu pra 5. Medido: 1,364 (devolver) e 1,368 (vender). Se passar de 1,37 é mudança de
+ * verdade, não arredondamento.
  */
 const LIMIT = 1.37;
 const PATHS: readonly SealPath[] = ["devolver", "vender"];
@@ -207,6 +251,37 @@ describe("economia do ouro", () => {
     expect(have.total, `tem ${JSON.stringify(have.parts)} contra ${need} (reforços ${out.reforcos}, minério ${out.minerio})`).toBeGreaterThanOrEqual(need);
   });
 
+  // Jogador que NÃO limpa o vale (crítica da rodada 15, Dário): faz `PARTIAL_SHARE` dos achados e dos abates e, antes do primeiro dragão, já
+  // comprou `PARTIAL_POTION_SHARE` das poções que a partida inteira compra. O ouro que sobra paga a besta que couber (reforços de Bram e o
+  // minério que o saque, também a `PARTIAL_SHARE`, não cobre); `affordableBesta` é quantos reforços ele fecha. A curva da linhagem com essa
+  // besta está em `lineage.besta.test.ts` (que lê `PARTIAL_BESTA`).
+  const ORE_PER_BESTA_STEP = 3; // minério por reforço (`BESTA_ORE` em `story.ts`, que não o exporta: o 9 do modelo é BESTA_MAX × isto)
+  const affordableBesta = (path: SealPath): { besta: number; have: number; spare: number } => {
+    const potionPrice = path === "vender" ? POTION_PRICE_ANGRY : POTION_PRICE_FRIEND;
+    const free = path === "devolver" ? 2 : 0;
+    const potions = Math.max(0, POTIONS_BOUGHT - free) * potionPrice * PARTIAL_POTION_SHARE;
+    const have = goldBeforeFirstDragon(path, PARTIAL_SHARE).total - potions;
+    const orePerSaque = createOverworld().combat.actors.filter((a) => a.kind === "morto").length * 0.2 * PARTIAL_SHARE;
+    let besta = 0;
+    let cost = 0;
+    for (let k = 1; k <= BESTA_MAX; k++) {
+      const next = BESTA_PRICES.slice(0, k).reduce((a, b) => a + b, 0) + Math.max(0, k * ORE_PER_BESTA_STEP - orePerSaque) * ORE_PRICE;
+      if (next > have) break;
+      besta = k;
+      cost = next;
+    }
+    return { besta, have, spare: have - cost };
+  };
+
+  it.each(PATHS)("selo: %s. quem faz 70% dos achados e dos abates e já comprou metade das poções paga os reforços da besta de PARTIAL_BESTA e não os três (a folga de cada caso fica na mensagem)", (path) => {
+    const r = affordableBesta(path);
+    const msg = `ouro ${r.have.toFixed(1)}, folga depois da besta ${r.spare.toFixed(1)}; a besta ${r.besta} (do modelo) contra ${PARTIAL_BESTA} (de \`economy.testkit.ts\`)`;
+    // o ouro paga ao menos a besta que a curva da linhagem (`lineage.besta.test.ts`) supõe, e os três reforços NÃO fecham: o modelo não os promete a quem não limpa tudo
+    expect(r.besta, msg).toBe(PARTIAL_BESTA);
+    expect(r.besta, msg).toBeLessThan(BESTA_MAX);
+    expect(r.spare, msg).toBeGreaterThanOrEqual(0);
+  });
+
   it("a matilha que renasce entra na conta (com teto), e virote não é gasto obrigatório", () => {
     const inc = income("vender");
     expect(inc.parts.matilha).toBeGreaterThan(0);
@@ -220,6 +295,37 @@ describe("economia do ouro", () => {
     expect(inc.parts.miudos).toBeGreaterThan(0);
     expect(inc.parts.marcos).toBeGreaterThan(0);
     expect((inc.parts.miudos + inc.parts.marcos) / inc.total).toBeLessThan(0.1);
+  });
+
+  it("toda cura de achado miúdo do mundo real está no modelo: o tipo que cura tem lugar na conta, e o que 'não cura' de fato não devolve heal", () => {
+    expect(MINOR_HEALS.length, "o mundo tem achado que cura").toBeGreaterThan(0);
+    for (const h of MINOR_HEALS) expect(HEAL_MODEL[h.kind], `${h.kind}#${h.id} cura ${h.hp} de vida e o modelo não conta`).not.toBe("nenhuma");
+    // o que o modelo conta é exatamente o que a regra cura: a carne (renda) e o mel (poções), sem sobra
+    expect(healHp("renda") + healHp("pocoes")).toBe(MINOR_HEALS.reduce((a, h) => a + h.hp, 0));
+    expect(healHp("renda")).toBe(MINOR_HEALS.filter((h) => h.kind === "toca").length * CARNE_HEAL);
+  });
+
+  it("o mel: só as colmeias de palha (as seis originais, ids antes dos 50 da rodada 15) curam, e todas as árvores ocas novas dão fôlego e XP, nunca vida", () => {
+    const all = minors();
+    const colmeias = all.filter((m) => m.kind === "colmeia");
+    // as originais são as `COLMEIAS_DE_PALHA` primeiras do tipo, todas de antes da rodada 15 (id < 162); as outras são novas
+    expect(colmeias.filter((m) => m.id < 162)).toHaveLength(COLMEIAS_DE_PALHA);
+    expect(colmeias.filter((m) => m.id >= 162).length).toBeGreaterThanOrEqual(17);
+    const curam = MINOR_HEALS.filter((h) => h.kind === "colmeia");
+    expect(curam).toHaveLength(COLMEIAS_DE_PALHA);
+    for (const h of curam) {
+      expect(h.id, "só as originais curam").toBeLessThan(162);
+      expect(h.hp).toBe(MEL_HEAL);
+    }
+    for (const m of colmeias.filter((c) => !curam.some((h) => h.id === c.id))) {
+      const s = createStory();
+      const { effect, events } = minorReward(s, m, all, { found: [], marksRead: [], minorsTaken: [], hp: 1, maxHp: 100 });
+      expect(effect, `colmeia#${m.id}`).toEqual({ type: "stamina" });
+      expect(s.xp, `colmeia#${m.id} dá XP`).toBeGreaterThan(0);
+      expect(JSON.stringify(events), `colmeia#${m.id} não promete vida`).not.toMatch(/de vida/);
+    }
+    // e a cura do mel é o que abate poção: 6 × MEL_HEAL ÷ cura da poção
+    expect(MINOR_HEAL_POTIONS).toBeCloseTo((COLMEIAS_DE_PALHA * MEL_HEAL) / T.flaskHeal, 10);
   });
 
   it("virote de miúdo não sobra: as aljavas somam 2 virotes cada, bem abaixo dos 6 de antes e perto de uma aljava cheia", () => {
@@ -242,7 +348,7 @@ describe("economia do ouro", () => {
     // o santuário (dias vividos, T não conta; bolsa com o frasco extra e o +1 dos marcos) cobre uma parte real, mas não a maioria
     expect(shrinePotions(GAME_DAYS_LIVED, BAG), `bolsa ${BAG}`).toBeLessThan(semSantuario * 0.6);
     // e tudo o que vem de graça (santuário, cura de nível, saque) deixa de cobrir a partida inteira: sobra poção a comprar
-    const free = shrinePotions(GAME_DAYS_LIVED, BAG) + LEVEL_HEAL + LOOT_POTIONS;
+    const free = shrinePotions(GAME_DAYS_LIVED, BAG) + LEVEL_HEAL + MINOR_HEAL_POTIONS + LOOT_POTIONS;
     expect(free, `de graça ${free.toFixed(1)} de ${semSantuario}`).toBeLessThan(semSantuario * 0.85);
     // subir de nível não cura tudo: a cura de nível (só a vida máxima que a vantagem soma) pesa pouco (cura cheia pagaria ~5 poções)
     expect(LEVEL_HEAL, `nível cura ${LEVEL_HEAL.toFixed(2)} poções`).toBeLessThan(semSantuario * 0.1);

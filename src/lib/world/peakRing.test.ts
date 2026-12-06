@@ -3,7 +3,7 @@ import { T } from "../tuning";
 import { ColliderGrid } from "./collide";
 import { groundAt, waterLevel } from "./field";
 import { peakTrail, place } from "./layout";
-import { CUME_PILLARS, LEAN_MAX, LINTEL_H, LOW_H, PORTAL_BACK, PORTAL_D, PORTAL_H, PORTAL_HALF, PORTAL_LEG_H, PORTAL_LINTEL_H, PORTAL_W, RING_ENTRANCE, RING_GAP, RING_LOOSE, RING_MAX_GAP, RING_MAX_SLOPE, RING_STONES, STONE_H, peakRing, ringShapes, type RingStone } from "./peakRing";
+import { CUME_PILLARS, LEAN_MAX, LINTEL_H, LOW_CREST, LOW_H, PORTAL_BACK, PORTAL_D, PORTAL_H, PORTAL_HALF, PORTAL_LEG_H, PORTAL_LINTEL_H, PORTAL_W, RING_ENTRANCE, RING_GAP, RING_LOOSE, RING_MAX_GAP, RING_MAX_SLOPE, RING_STONES, STONE_H, peakRing, ringShapes, type RingStone } from "./peakRing";
 import { world } from "./world";
 
 const r = peakRing();
@@ -122,13 +122,15 @@ describe("a borda do cume (círculo de menires em volta da arena do dragão)", (
     expect((widest * 180) / Math.PI, "o maior vão (graus)").toBeLessThanOrEqual(40);
   });
 
-  it("onde o chão é íngreme demais (a rampa da trilha corta o círculo) o marco é BAIXO, de até 1,2 m acima do próprio chão; no resto, pedra alta", () => {
+  it("onde o chão é íngreme demais (a rampa da trilha corta o círculo) o marco é BAIXO (rasa, sem inclinar, ao menos LOW_H sobre o próprio chão e LOW_CREST sobre o chão do cume); no resto, pedra alta", () => {
     const low = r.stones.filter((s) => s.low);
     expect(low.length, "há marcos baixos").toBeGreaterThanOrEqual(1);
     expect(low.length, "e são poucos").toBeLessThanOrEqual(4);
     expect(LOW_H).toBeLessThanOrEqual(1.2);
     for (const s of low) {
-      expect(s.rise, "altura sobre o próprio chão").toBeLessThanOrEqual(1.2);
+      expect(s.rise, "altura sobre o próprio chão").toBeGreaterThanOrEqual(LOW_H);
+      expect(s.h, "topo acima do chão do cume").toBeGreaterThanOrEqual(LOW_CREST - 1e-9);
+      expect(s.h, "e não passa muito disso (é marco baixo, não pilar): no máximo a altura de uma pedra alta").toBeLessThanOrEqual(STONE_H[0]);
       expect(s.top - s.ground).toBeCloseTo(s.rise, 9);
       // só do lado de quem chega (antes da entrada): é lá que a trilha corta a encosta
       expect(wrap(s.angle - r.portalAngle), "do lado da chegada").toBeLessThan(0);
@@ -356,5 +358,54 @@ describe("a borda do cume (círculo de menires em volta da arena do dragão)", (
       }
     }
     expect(seen).toBeGreaterThanOrEqual(3);
+  });
+
+  /**
+   * Do olho (`EYE` m acima do chão onde ele está) ao TOPO de uma pedra: a visada passa por cima do relevo? (marcha de 0,5 m, e nos
+   * últimos 1,5 m a pedra tem o seu chão). É o que a medida de 40° tem de usar: o marco cujo topo fica abaixo do chão do cume não aparece
+   * de dentro, por mais que "exista" no anel.
+   */
+  const EYE = 1.7;
+  const seesTop = (ex: number, ez: number, st: { x: number; z: number; top: number }): boolean => {
+    const ey = groundAt(ex, ez) + EYE;
+    const len = Math.hypot(st.x - ex, st.z - ez);
+    const n = Math.ceil(len / 0.5);
+    for (let k = 1; k < n; k++) {
+      const u = k / n;
+      if (len * (1 - u) < 1.5) break;
+      if (groundAt(ex + (st.x - ex) * u, ez + (st.z - ez) * u) > ey + (st.top - ey) * u) return false;
+    }
+    return true;
+  };
+  /** Maior vão (graus, em torno do centro) entre marcos do anel cujo topo se vê do olho em (ex, ez); 360 se nenhum se vê. */
+  const visibleGap = (ex: number, ez: number, marks: { x: number; z: number; top: number }[]): number => {
+    const ang = marks.filter((m) => seesTop(ex, ez, m)).map((m) => Math.atan2(m.z - r.cz, m.x - r.cx)).sort((a, b) => a - b);
+    if (ang.length === 0) return 360;
+    let widest = 0;
+    for (let i = 0; i < ang.length; i++) {
+      let g = (ang[(i + 1) % ang.length] - ang[i]) * (180 / Math.PI);
+      if (g <= 0) g += 360;
+      widest = Math.max(widest, g);
+    }
+    return widest;
+  };
+
+  it("com visada: do centro do cume e a 0,7 do raio da arena (8 rumos) nenhum vão passa de 40° entre marcos cujo TOPO se vê acima do chão", () => {
+    const marks = ringMarks();
+    const eyes: [number, number][] = [[r.cx, r.cz]];
+    for (let k = 0; k < 8; k++) eyes.push([r.cx + Math.cos((k * Math.PI) / 4) * 0.7 * T.arenaR, r.cz + Math.sin((k * Math.PI) / 4) * 0.7 * T.arenaR]);
+    for (const [ex, ez] of eyes) {
+      const hidden = marks.filter((m) => !seesTop(ex, ez, m)).length;
+      const gap = visibleGap(ex, ez, marks);
+      expect(hidden, `olho em (${(ex - r.cx).toFixed(0)}, ${(ez - r.cz).toFixed(0)}): marcos que somem`).toBe(0);
+      expect(gap, `olho em (${(ex - r.cx).toFixed(0)}, ${(ez - r.cz).toFixed(0)}): vão visível`).toBeLessThanOrEqual((RING_MAX_GAP * 180) / Math.PI + 1e-9);
+    }
+  });
+
+  it("e a régua não é decorativa: com o marco baixo de antes (topo a LOW_H do próprio chão) dois marcos somem do centro e o vão visível passa de 70°", () => {
+    const old = ringMarks().map((m) => (m.low ? { x: m.x, z: m.z, top: m.ground + LOW_H } : m));
+    const hidden = old.filter((m) => !seesTop(r.cx, r.cz, m)).length;
+    expect(hidden, "marcos baixos que sumiam de dentro").toBeGreaterThanOrEqual(2);
+    expect(visibleGap(r.cx, r.cz, old), "vão visível de antes (graus)").toBeGreaterThan(70);
   });
 });

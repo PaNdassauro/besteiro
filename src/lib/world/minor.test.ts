@@ -3,6 +3,7 @@ import { reachFromRoad } from "../density";
 import { PEDRA_NOTES } from "../rpg/lore";
 import { groundAt, waterLevel } from "./field";
 import { HALF } from "./layout";
+import { cardinalOf, toward } from "../hud";
 import { JIRAU_NOTES } from "../rpg/minorLore";
 import { finds } from "./finds";
 import { MINOR_BESIDE_TRAIL, MINOR_BODY, MINOR_CYCLE, MINOR_PERMANENT, MINOR_PIECE, MINOR_REACH, minors, type MinorKind } from "./minor";
@@ -18,8 +19,8 @@ describe("minors(): os dados dos miúdos", () => {
     expect(list.length).toBeGreaterThanOrEqual(60);
   });
 
-  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 135 acrescentados não têm aljava (teto de virotes)", () => {
-    expect(list).toHaveLength(212); // 162 até a rodada 14; mais 50 na 15 (ids 162 a 211, ver `minor.rodada15.test.ts`)
+  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 166 acrescentados não têm aljava (teto de virotes)", () => {
+    expect(list).toHaveLength(243); // 162 até a rodada 14; mais 50 na 15 (ids 162 a 211, ver `minor.rodada15.test.ts`); mais 31 na 16 (ids 212 a 242, `minor.rodada16.test.ts`)
     expect(list.slice(0, 77).map((m) => m.kind)).toEqual(Array.from({ length: 77 }, (_, i) => MINOR_CYCLE[i % MINOR_CYCLE.length]));
     expect(list[0]).toMatchObject({ kind: "aljava", x: -60.2, z: -9 });
     expect(list[77]).toMatchObject({ kind: "pedra", x: 92, z: 200 });
@@ -82,32 +83,33 @@ describe("minors(): os dados dos miúdos", () => {
       expect(MINOR_PERMANENT.has(k) && MINOR_BESIDE_TRAIL.has(k), k).toBe(true);
     }
     expect(list.slice(0, 144).some((m) => MINOR_PERMANENT.has(m.kind))).toBe(false);
-    expect(list.slice(162).filter((m) => MINOR_PERMANENT.has(m.kind))).toHaveLength(34); // os da rodada 15: 17 árvores ocas e 17 ossadas (sem jirau novo: o jirau pede alvo e rumo no texto)
+    expect(list.slice(162, 212).filter((m) => MINOR_PERMANENT.has(m.kind))).toHaveLength(34); // os da rodada 15: 17 árvores ocas e 17 ossadas (sem jirau novo: o jirau pede alvo e rumo no texto)
+    expect(list.slice(212).filter((m) => MINOR_PERMANENT.has(m.kind))).toHaveLength(18); // os da rodada 16: 6 jiraus (com alvo e rumo), 6 árvores ocas e 6 ossadas
     expect(MINOR_BODY.jirau).toBeGreaterThan(0.5);
     expect(MINOR_BODY.colmeia).toBeGreaterThan(0.5);
   });
 
-  it("o jirau aponta pro lugar do texto: o rumo e a distância batem (70 a 220 m)", () => {
+  it("o jirau aponta pro lugar do texto: o alvo é um achado a 70 a 220 m e o texto diz o rumo certo (o ponto cardeal do vetor, calculado)", () => {
     const jiraus = list.filter((m) => m.kind === "jirau");
     expect(jiraus).toHaveLength(JIRAU_NOTES.length);
-    // rumo que o texto de cada jirau cita, na ordem
-    const rumo = ["sul", "sul", "nordeste", "nordeste", "norte", "nordeste"];
+    expect(jiraus).toHaveLength(12); // 6 da rodada 14 e 6 da 16
+    const alvos = new Set<number>();
     jiraus.forEach((m, i) => {
       const t = JIRAU_NOTES[i].target;
-      expect(t.type).toBe("achado");
+      expect(t.type, `jirau ${i}`).toBe("achado");
       const f = finds().find((q) => q.id === (t.type === "achado" ? t.id : -1));
       if (!f) throw new Error("achado sumiu");
       const d = Math.hypot(f.x - m.x, f.z - m.z);
       expect(d, `jirau ${i}`).toBeGreaterThan(70);
       expect(d, `jirau ${i}`).toBeLessThan(220);
-      // o rumo: norte é -z, leste é +x
-      const dx = f.x - m.x;
-      const dz = f.z - m.z;
-      const norte = dz < -Math.abs(dx) * 0.4;
-      const sul = dz > Math.abs(dx) * 0.4;
-      const leste = dx > Math.abs(dz) * 0.4;
-      const ok = rumo[i] === "sul" ? sul : rumo[i] === "norte" ? norte : norte && leste;
-      expect(ok, `jirau ${i} (${rumo[i]})`).toBe(true);
+      // o rumo que o texto cita é o do vetor de verdade (norte é -z, leste é +x): "ao sul", "a nordeste"…
+      const rumo = cardinalOf(f.x - m.x, f.z - m.z);
+      expect(JIRAU_NOTES[i].text.toLowerCase(), `jirau ${i} (${rumo}): ${JIRAU_NOTES[i].text}`).toContain(toward(rumo));
+      alvos.add(f.id);
     });
+    // nenhum jirau repete o alvo de outro jirau da mesma rodada (os seis da 16 apontam seis achados diferentes entre si)
+    const nova = jiraus.slice(6).map((_, i) => JSON.stringify(JIRAU_NOTES[6 + i].target));
+    expect(new Set(nova).size).toBe(nova.length);
+    expect(alvos.size).toBeGreaterThanOrEqual(10);
   });
 });

@@ -18,13 +18,13 @@ import { trailDist } from "./trails";
  * e nenhum fica a menos de 12 m de um ponto com nome nem a menos de 40 m do centro do cume (o anel de menires).
  */
 const all = minors();
-const novos = all.slice(162);
+const novos = all.slice(162, 212);
 const ctx: MinorCtx = { found: [], marksRead: [], minorsTaken: [], hp: 50, maxHp: 100 };
 
 describe("os 50 achados da rodada 15 (ids 162 a 211)", () => {
   it("são 17 árvores ocas, 17 ossadas, 9 tocas de ninho e 7 alforjes, e os ids antigos não mudaram de lugar", () => {
     expect(novos).toHaveLength(50);
-    expect(all).toHaveLength(212);
+    expect(all.length).toBeGreaterThanOrEqual(212); // a rodada 16 acrescentou os ids 212 a 242 (`minor.rodada16.test.ts`)
     const por = (k: string): number => novos.filter((m) => m.kind === k).length;
     expect([por("colmeia"), por("ossada"), por("toca"), por("alforje")]).toEqual([17, 17, 9, 7]);
     expect(all[161]).toMatchObject({ kind: "ossada", x: 240, z: -82 });
@@ -79,7 +79,8 @@ describe("os 50 achados da rodada 15 (ids 162 a 211)", () => {
       expect(s.gold, `${m.kind}#${m.id} ouro`).toBe(base.gold);
       expect(s.items.virote, `${m.kind}#${m.id} virote`).toBe(5);
       expect(s.items.pocao, `${m.kind}#${m.id} frasco`).toBe(0);
-      if (m.kind === "colmeia") expect(effect).toEqual({ type: "heal", hp: 10 });
+      // a árvore oca (a ordem 6 em diante) enche o fôlego, nunca a vida (`COLMEIAS_DE_PALHA`): "cura de vida" é só das seis de palha
+      if (m.kind === "colmeia") expect(effect, `${m.kind}#${m.id}`).toEqual({ type: "stamina" });
       else expect(effect, `${m.kind}#${m.id}`).toBeNull();
     }
   });

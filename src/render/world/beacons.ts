@@ -4,7 +4,7 @@ import { BEACON, type BeaconKind } from "../../lib/world/beacons";
 import { CUT_GEO_MATERIAL, NO_OUTLINE_LAYER } from "../obra";
 import { Builder } from "../structures";
 import { plumeDrift, plumeRise, SMOKE_DAY, SMOKE_NIGHT } from "./findSigns";
-import { GLOW_COLOR } from "./siteMeshes";
+import { farGlowMaterial } from "./siteMeshes";
 
 /**
  * Os faróis de mata: uma peça alta no miolo de cada mancha de mata densa, mais alta que a copa (o pinheiro alto tem
@@ -13,8 +13,8 @@ import { GLOW_COLOR } from "./siteMeshes";
  * acento é o que chama de longe, igual ao fogo, que as personas acharam "o único que funciona"):
  * - arvore: árvore morta em TINTA (acima da copa o fundo é o céu, papel): tronco de 1 m, seis galhos grossos (0,5 m)
  *   que abrem num leque de ~9 m acima da copa, e uma lanterna de brasa pendurada num galho;
- * - totem: poste grosso de 20 m com uma trave larga (4,4 m) no alto, chifres nas pontas e crânios pendurados em bloco
- *   cheio, a brasa no centro: um "T" com chifres em tinta contra o céu, pra ser forma e não ponto;
+ * - totem: poste grosso com três andares de braços caídos (espinha de peixe, em dois planos) e um aro duplo no alto, a brasa por
+ *   cima: em tinta contra o céu, de forma que não é cruz (rodada 16);
  * - fogo: tripé de varas de 16 m com um cesto de brasa no topo e uma COLUNA de fumaça que afina com a altura (gorda
  *   na base, fina no alto), em vez da bola que de dia lia como "um bloco preto pendurado".
  * Como os outros sinais: tons por vértice, sem luz.
@@ -92,60 +92,64 @@ function dead(b: Builder, x: number, z: number, glows: Glow[]): number {
 }
 
 /**
- * O totem acima da copa (os últimos ~5 m, de 17,5 a 23 m): uma trave larga de 4,4 m por 1 m, CRUZADA no mesmo nível por outra
- * de 4 m (de ponta pra primeira ainda se vê uma trave larga: com uma só era uma vara fina), com um galho de chifre
- * subindo de cada ponta das duas (um ramo com uma bifurcação) e três crânios pendurados de cordas curtas, blocos cheios de ~1 m,
- * a brasa no meio. De longe é um "T" com chifres, tudo em tinta contra o céu de papel: a 30 m o cacho de caveiras
- * (0,016·d de coluna = 0,5 m) sumia e o que sobrava era a brasa em cima de um pinheiro.
+ * O totem acima da copa (rodada 16), os últimos ~7 m (de 17,5 a 24,2 m; o topo subiu de 23 pra o aro ter céu em volta, o vão do aro ficar a 2 m e os andares a 1,4 m um do outro). Eram duas traves cruzadas com chifres e crânios, e as personas
+ * leram "uma cruz alta" que se confunde com o cruzeiro. Agora é TRÊS ANDARES DE BRAÇOS INCLINADOS PRA BAIXO (espinha de peixe, cada andar
+ * mais curto que o de baixo: 2,3 · 1,8 · 1,3 m de cada lado) em DOIS PLANOS CRUZADOS (lê de qualquer rumo) e, no topo, um ARO duplo
+ * (dois anéis de 3 m de diâmetro cruzados, uma esfera armilar: um anel só é uma risca de lado), com a brasa por cima. Braço que cai
+ * não faz T nem cruz, e o aro vazado é o que nenhum cruzeiro tem. Tudo em tinta contra o céu de papel, e os braços ficam a 1,1 m um do outro
+ * (vão de céu que se vê a 30 m, onde 1 m são ~17 px: com 0,9 m entre andares os braços viraram um triângulo cheio).
  */
-export const TOTEM = { barLen: 4.4, crossLen: 4, barThick: 1, barY: 20.4, top: 23, skull: [0.95, 1.1, 0.95] as const, pole: 0.5 };
+export const TOTEM = {
+  /** Vão total do andar de baixo (m): é a largura do corpo cheio (`BEACON_BODY.totem`). */
+  barLen: 4.6,
+  /** Os três andares, de baixo pra cima: altura em que o braço sai do poste, meio comprimento e quanto a ponta cai (m). */
+  tiers: [
+    { y: 17.5, half: 2.3, drop: 1.1 },
+    { y: 18.9, half: 1.8, drop: 0.9 },
+    { y: 20.2, half: 1.3, drop: 0.8 },
+  ] as const,
+  /** O aro: raio externo, grossura e altura do centro (m). O topo do aro é o topo do totem. */
+  ring: { r: 1.5, thick: 0.5, y: 22.7 },
+  arm: 0.5,
+  top: 24.2,
+  pole: 0.5,
+};
 
-/** O eixo da trave: de lado pro centro do vale, de onde mais se chega (o totem fica na beira, a trave de frente pra quem vem). Em planta, vetor unitário. */
+/** O eixo do primeiro plano de braços: de lado pro centro do vale, de onde mais se chega. Em planta, vetor unitário. */
 export function totemAxis(x: number, z: number): { ux: number; uz: number } {
   const r = Math.hypot(x, z) || 1;
   return { ux: z / r, uz: -x / r };
 }
 
-/** Totem em T com chifres: poste grosso até a trave, galhos nas pontas, crânios pendurados e a brasa no centro. */
+/** Totem de braços caídos e aro: poste grosso, três andares de braços em dois planos, o aro duplo e a brasa por cima. */
 function totem(b: Builder, x: number, z: number, glows: Glow[]): number {
   const y = groundAt(x, z);
   const { ux, uz } = totemAxis(x, z);
-  const ry = Math.atan2(-uz, ux); // o x local da caixa cai no eixo da trave
   const T = TOTEM;
-  const P = (u: number, h: number): [number, number, number] => [x + ux * u, y + h, z + uz * u]; // u ao longo da trave, h acima do chão
-  // o poste: grosso, de tinta, até a trave
-  b.cyl(T.pole, T.pole * 0.8, T.barY + 0.2, 8, x, y - 0.3, z, INK);
-  // a trave larga e, CRUZADA com ela no mesmo nível, uma segunda de 4 m: quem chega de ponta pra primeira (como no print do
-  // oeste, olhando ao longo do eixo dela) vê a segunda de frente. Com uma só era "uma vara fina, sem travessa nem chifre"
-  const Q = (w: number, h: number): [number, number, number] => [x - uz * w, y + h, z + ux * w]; // w ao longo da trave cruzada
-  const bar = P(0, T.barY - T.barThick / 2);
-  b.box(T.barLen, T.barThick, T.barThick, bar[0], bar[1], bar[2], INK, { ry });
-  b.box(T.crossLen, T.barThick, T.barThick, bar[0], bar[1], bar[2], INK, { ry: ry + Math.PI / 2 });
-  // os chifres: o galho sobe e abre das quatro pontas, com uma ponta lateral (bifurcação) cada
-  const tipH = T.barY + T.barThick / 2;
-  for (const sg of [-1, 1]) {
-    const e = T.barLen / 2 - 0.25;
-    b.bar(P(sg * e, tipH - 0.1), P(sg * (e + 0.6), T.top), 0.7, INK);
-    b.bar(P(sg * (e + 0.2), tipH + 1.3), P(sg * (e - 1.0), T.top - 0.4), 0.55, INK);
-    const c = T.crossLen / 2 - 0.25;
-    b.bar(Q(sg * c, tipH - 0.1), Q(sg * (c + 0.6), T.top - 0.6), 0.65, INK);
-    b.bar(Q(sg * (c + 0.2), tipH + 1.0), Q(sg * (c - 0.9), T.top - 1.0), 0.5, INK);
+  const P = (u: number, h: number): [number, number, number] => [x + ux * u, y + h, z + uz * u]; // u ao longo do primeiro plano
+  const Q = (w: number, h: number): [number, number, number] => [x - uz * w, y + h, z + ux * w]; // w ao longo do segundo plano
+  // o poste: grosso, de tinta, até o pé do aro
+  const ringBottom = T.ring.y - T.ring.r;
+  b.cyl(T.pole, T.pole * 0.8, ringBottom + 0.3, 8, x, y - 0.3, z, INK);
+  // os andares: quatro braços cada (dois por plano), saindo do poste e caindo pra fora
+  for (const t of T.tiers) {
+    for (const sg of [-1, 1]) {
+      b.bar(P(0, t.y), P(sg * t.half, t.y - t.drop), T.arm, INK);
+      b.bar(Q(0, t.y), Q(sg * t.half, t.y - t.drop), T.arm, INK);
+    }
   }
-  // três crânios pendurados: corda curta e um bloco cheio com a mandíbula
-  const hang = T.barY - T.barThick / 2;
-  T.skull.forEach((size, k) => {
-    const u = (k - 1) * 1.45;
-    const lo = hang - 0.35 - size; // base do crânio
-    b.bar(P(u, hang), P(u, hang - 0.4), 0.22, INK);
-    const c = P(u, lo + 0.3);
-    b.prism(size, size * 0.9, size * 0.75, size * 0.75, size * 0.75, c[0], c[1], c[2], INK, { ry });
-    const j = P(u, lo);
-    b.box(size * 0.7, 0.3, size * 0.7, j[0], j[1], j[2], INK, { ry });
-  });
-  // a brasa no centro da trave, entre os chifres
-  const basket = P(0, T.barY + T.barThick / 2);
-  b.cyl(0.65, 0.5, 0.55, 8, basket[0], basket[1], basket[2], INK);
-  glows.push({ at: [x, y + T.barY + T.barThick / 2 + 0.55, z], scale: 0.6 });
+  // o aro: dois anéis verticais cruzados (um em cada plano), de 12 barras cada
+  const rm = T.ring.r - T.ring.thick / 2; // raio do eixo da barra
+  const SEG = 12;
+  for (const at of [P, Q]) {
+    for (let k = 0; k < SEG; k++) {
+      const a0 = (k / SEG) * Math.PI * 2;
+      const a1 = ((k + 1) / SEG) * Math.PI * 2;
+      b.bar(at(Math.cos(a0) * rm, T.ring.y + Math.sin(a0) * rm), at(Math.cos(a1) * rm, T.ring.y + Math.sin(a1) * rm), T.ring.thick, INK);
+    }
+  }
+  // a brasa por cima do aro, em acento (não enche o vão do aro)
+  glows.push({ at: [x, y + T.ring.y + T.ring.r + 0.1, z], scale: 0.45 });
   return y + T.top;
 }
 
@@ -220,7 +224,7 @@ export class Beacons {
       this.animated.push(smoke);
     }
     // brasa: losangos em acento (o mesmo vocabulário das lanternas dos mastros), duas pedras empilhadas por farol
-    const embers = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }), this.glows.length * 2);
+    const embers = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), farGlowMaterial("piece"), this.glows.length * 2);
     embers.layers.set(NO_OUTLINE_LAYER);
     embers.frustumCulled = false;
     embers.name = "beacons:embers";

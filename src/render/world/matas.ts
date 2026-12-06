@@ -13,6 +13,8 @@ import { Builder } from "../structures";
  */
 export const MATA_DARK = 0.2;
 export const MATA_PALE = 0.92;
+/** Tinta pura da canoa: escura com sol e na sombra (o escuro de `MATA_DARK` ainda clareia ao sol). */
+export const MATA_INK = 0.05;
 const STALK = 0.78;
 
 /** Cilindro deitado ao longo do x local: o lado grosso `rb` em +x e o fino `rt` em -x. */
@@ -20,7 +22,29 @@ function cylX(b: Builder, rb: number, rt: number, len: number, seg: number, cx: 
   b.cyl(rb, rt, len, seg, cx, cy - len / 2, cz, tone, { rz: Math.PI / 2 });
 }
 
-const BUILD: Readonly<Record<MataKind, (b: Builder, m: Mata) => void>> = {
+// canoa emborcada (rodada 16): casco GROSSO de tinta, em lente torta: o dorso (a quilha) é um arco convexo de 1,9 m e a borda
+// de baixo sobe até as duas pontas, que afinam em bico a 1,55 m, sobre DOIS cavaletes baixos com um
+// vão de ~2 m entre eles. O casco era fino (0,6 m) e ficava na mata, contra os troncos ("um amontoado"). Agora é tinta lisa (sem
+// luz) contra o céu e o chão aberto (a água de dia sai tinta e come a peça): está na beira da mata olhando pra campo, de lado pra quem vem
+function canoa(b: Builder): void {
+  const SEG = 24;
+  const HALF = 2.3;
+  for (let k = 0; k < SEG; k++) {
+    const x = -HALF + ((k + 0.5) / SEG) * 2 * HALF;
+    const t = Math.abs(x) / HALF;
+    const lo = 0.55 + 1.0 * t ** 2.2; // a borda de baixo: baixa no meio, sobe nas pontas
+    const hi = lo + 1.35 * (1 - t * t) ** 0.9; // o dorso: arco convexo de 1,9 m que desce em bico até as pontas (1,55 m)
+    const wid = 1.15 * (1 - t ** 3) ** 0.7 + 0.2;
+    b.box((2 * HALF) / SEG + 0.03, hi - lo + 0.1, wid, x, lo - 0.05, 0, MATA_INK);
+  }
+  // os dois cavaletes: duas pernas grossas abertas e a travessa que segura o casco
+  for (const x of [-1.15, 1.15]) {
+    for (const sz of [-1, 1]) b.bar([x, -0.2, sz * 0.8], [x, 0.85, sz * 0.4], 0.32, MATA_INK, 0);
+    b.bar([x, 0.8, -0.55], [x, 0.8, 0.55], 0.3, MATA_INK, 0);
+  }
+}
+
+const BUILD: Readonly<Record<Exclude<MataKind, "canoa">, (b: Builder, m: Mata) => void>> = {
   // árvore tombada com a raiz em pé: uma roda escura de 3,3 m com as pontas das raízes saindo, o tronco deitado e cogumelos claros
   raiz(b, m) {
     // a raiz fica no chão dela (a encosta cai a seu lado): a roda sobe ou desce com o relevo sob ela
@@ -54,32 +78,6 @@ const BUILD: Readonly<Record<MataKind, (b: Builder, m: Mata) => void>> = {
       b.cyl(1.0 * sc, 0.2 * sc, 0.7 * sc, 9, px, gy + 1.6 * sc, pz, MATA_PALE);
     }
   },
-  // canoa emborcada: casco comprido (4,4 m) e baixo, com as duas pontas levantadas em bico (a borda sobe nas pontas e o dorso
-  // fica quase reto), apoiado em DOIS cavaletes baixos com vão de papel embaixo, e um remo encostado de lado. Era uma lente
-  // de camadas sobre quatro pernas finas: "um monte preto com pernas, corcova". O casco é CLARO (papel com contorno) sobre cavaletes
-  // e remo escuros: o casco escuro se fundia na tinta dos troncos de trás, e o claro se recorta contra eles
-  canoa(b) {
-    const SEG = 12;
-    const HALF = 2.2;
-    for (let k = 0; k < SEG; k++) {
-      const x = -HALF + ((k + 0.5) / SEG) * 2 * HALF;
-      const t = Math.abs(x) / HALF;
-      const lo = 0.75 + 1.0 * t ** 2; // a borda: baixa no meio, sobe nas pontas em bico (as pontas chegam a 1,75 m)
-      const hi = lo + 0.6 * (1 - t * t) ** 0.6; // o dorso da quilha
-      const wid = 1.1 * (1 - t ** 3) ** 0.7 + 0.14;
-      b.box((2 * HALF) / SEG + 0.02, hi - lo + 0.08, wid, x, lo, 0, MATA_PALE);
-    }
-    // a proa e a popa: duas pontas grossas que sobem do casco (o bico), pra a silhueta ter duas pontas de qualquer rumo
-    for (const sx of [-1, 1]) b.bar([sx * 1.95, 1.4, 0], [sx * 2.35, 2.35, 0], 0.28, MATA_DARK, 0);
-    // os dois cavaletes: duas pernas grossas em V invertido e a travessa, de ponta a ponta do casco
-    for (const x of [-1.05, 1.05]) {
-      for (const sz of [-1, 1]) b.bar([x, -0.2, sz * 0.85], [x, 0.82, sz * 0.45], 0.3, MATA_DARK, 0);
-      b.bar([x, 0.78, -0.55], [x, 0.78, 0.55], 0.28, MATA_DARK, 0);
-    }
-    // o remo, encostado de fora no casco: cabo grosso e pá larga e clara
-    b.bar([0.9, -0.1, 1.25], [0.28, 2.7, 0.7], 0.2, MATA_DARK, 0);
-    b.box(0.55, 1.0, 0.14, 0.42, 1.5, 0.82, MATA_PALE, { rx: -0.2 });
-  },
   // carvoaria abandonada: o monte escuro, as achas claras encostadas em volta (viram riscos claros no escuro) e a chaminé
   carvao(b) {
     b.cyl(2.3, 0.7, 1.9, 10, 0, -0.3, 0, MATA_DARK);
@@ -100,14 +98,28 @@ export class MataMeshes {
   constructor() {
     this.group.name = "matas";
     const b = new Builder();
-    for (const m of matas()) b.at(m.x, groundAt(m.x, m.z), m.z, m.yaw, () => BUILD[m.kind](b, m));
-    this.triangles = b.triCount;
-    if (b.triCount === 0) return;
-    const mesh = new THREE.Mesh(b.build(), new THREE.MeshLambertMaterial({ vertexColors: true }));
-    mesh.name = "matas:solid";
-    mesh.castShadow = true;
-    mesh.receiveShadow = true;
-    mesh.userData.geoMaterial = CUT_GEO_MATERIAL;
-    this.group.add(mesh);
+    const flat = new Builder();
+    for (const m of matas()) {
+      const kind = m.kind;
+      if (kind === "canoa") flat.at(m.x, groundAt(m.x, m.z), m.z, m.yaw, () => canoa(flat));
+      else b.at(m.x, groundAt(m.x, m.z), m.z, m.yaw, () => BUILD[kind](b, m));
+    }
+    this.triangles = b.triCount + flat.triCount;
+    if (b.triCount > 0) {
+      const mesh = new THREE.Mesh(b.build(), new THREE.MeshLambertMaterial({ vertexColors: true }));
+      mesh.name = "matas:solid";
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      mesh.userData.geoMaterial = CUT_GEO_MATERIAL;
+      this.group.add(mesh);
+    }
+    // a canoa sem luz: com Lambert o casco pegava meio-tom (pontilhado) conforme o lado do sol; sem luz é tinta lisa de qualquer rumo
+    if (flat.triCount > 0) {
+      const mesh = new THREE.Mesh(flat.build(), new THREE.MeshBasicMaterial({ vertexColors: true }));
+      mesh.name = "matas:canoa";
+      mesh.castShadow = true;
+      mesh.userData.geoMaterial = CUT_GEO_MATERIAL;
+      this.group.add(mesh);
+    }
   }
 }

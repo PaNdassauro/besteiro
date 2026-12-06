@@ -9,7 +9,7 @@ import {
   stepOverworld,
   type Overworld,
 } from "./overworld";
-import { CARNE_HEAL, tocaOutcome } from "./rpg/minorRewards";
+import { CARNE_HEAL, COLMEIAS_DE_PALHA, MEL_HEAL, tocaOutcome } from "./rpg/minorRewards";
 import { NO_INPUT } from "./player";
 import { MARCO_XP } from "./rpg/minorRewards";
 import { groundAt } from "./world/field";
@@ -170,6 +170,28 @@ describe("tocas e bilhetes no mundo", () => {
     t.prompt = { kind: "minor", label: "", id: m.id };
     interact(t);
     expect(t.player.hp).toBe(10 + CARNE_HEAL);
+  });
+
+  it("mel: a colmeia de palha cura um pouco; a árvore oca enche o fôlego e não mexe na vida", () => {
+    const hives = minors().filter((m) => m.kind === "colmeia");
+    expect(hives.length).toBeGreaterThan(COLMEIAS_DE_PALHA);
+    const s = createOverworld();
+    s.player.hp = 10;
+    s.player.stamina = 1;
+    s.prompt = { kind: "minor", label: "", id: hives[0].id };
+    interact(s);
+    expect(s.player.hp).toBe(10 + MEL_HEAL);
+    expect(s.player.stamina).toBe(1);
+    for (const tree of hives.slice(COLMEIAS_DE_PALHA)) {
+      const t = createOverworld();
+      t.player.hp = 10;
+      t.player.stamina = 1;
+      t.prompt = { kind: "minor", label: "", id: tree.id };
+      interact(t);
+      expect(t.player.hp).toBe(10);
+      expect(t.player.stamina).toBe(t.player.maxStamina);
+      expect(t.minorsTaken).toContain(tree.id);
+    }
   });
 
   it("o bilhete da aljava marca no mapa o alvo do texto, arredondado pra grade, e a pista some quando o lugar é resolvido", () => {

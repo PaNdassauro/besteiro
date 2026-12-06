@@ -72,30 +72,29 @@ describe("o rasante não atravessa os menires do cume", () => {
     }
   });
 
-  it("o dano dentro da arena não muda: mesmo golpe, no mesmo instante, com e sem o anel (jogador a mais de 3 m da borda: parado, correndo de lado e esquivando)", () => {
-    let hits = 0;
-    let total = 0;
-    let inside = 0;
-    for (const level of [1, 5, 9]) {
-      for (const [px, pz] of SPOTS) {
-        for (const move of MOVES) {
-          const whole = swoopAt(level, 1, px, pz, move);
-          const plain = withoutRing(() => swoopAt(level, 1, px, pz, move));
-          total++;
-          if (plain.hit) hits++;
-          // a borda (jogador a menos de 3 m do raio) tem a sua régua em `dragon.rim.test.ts`: aqui só o miolo
-          if (whole.playerR < T.arenaR - 3) {
-            inside++;
-            expect(whole.hit, `rodada ${level} jogador (${px.toFixed(1)}, ${pz.toFixed(1)}) ${JSON.stringify(move)}`).toEqual(plain.hit);
-          }
+  // uma rodada por `it` (a rodada inteira passava de 35 s numa máquina carregada); o resultado se soma no objeto de baixo
+  const damage = { hits: 0, total: 0, inside: 0 };
+  it.each([1, 5, 9])("o dano dentro da arena não muda: mesmo golpe, no mesmo instante, com e sem o anel, rodada %i (jogador a mais de 3 m da borda: parado, correndo de lado e esquivando)", (level) => {
+    for (const [px, pz] of SPOTS) {
+      for (const move of MOVES) {
+        const whole = swoopAt(level, 1, px, pz, move);
+        const plain = withoutRing(() => swoopAt(level, 1, px, pz, move));
+        damage.total++;
+        if (plain.hit) damage.hits++;
+        // a borda (jogador a menos de 3 m do raio) tem a sua régua em `dragon.rim.test.ts`: aqui só o miolo
+        if (whole.playerR < T.arenaR - 3) {
+          damage.inside++;
+          expect(whole.hit, `rodada ${level} jogador (${px.toFixed(1)}, ${pz.toFixed(1)}) ${JSON.stringify(move)}`).toEqual(plain.hit);
         }
       }
     }
-    // o teste só diz algo se há golpes e esquivas nele, e se boa parte dos rasantes ficou no miolo
-    expect(hits).toBeGreaterThan(total * 0.2);
-    expect(hits).toBeLessThan(total);
-    expect(inside).toBeGreaterThan(total * 0.3);
   }, 120000);
+
+  it("e o teste do dano diz algo: há golpes e esquivas nele, e boa parte dos rasantes ficou no miolo", () => {
+    expect(damage.hits).toBeGreaterThan(damage.total * 0.2);
+    expect(damage.hits).toBeLessThan(damage.total);
+    expect(damage.inside).toBeGreaterThan(damage.total * 0.3);
+  });
 
   it("o ponto de teste da pedra enxerga as pedras: um ponto no meio de uma delas, abaixo do topo, está dentro; um acima do topo, não", () => {
     const ring = peakRing();

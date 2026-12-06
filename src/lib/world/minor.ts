@@ -310,6 +310,41 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["alforje", 100, -256],
   ["alforje", 204, -250],
   ["alforje", -95, -225],
+  // ids 212 a 242: trinta e um achados da rodada 16, postos pelos cegos da régua SEM o cume (a régua honesta: o portal lê a 36 m, não a 60) e no corte
+  // "só o que paga ou tem nome": 6 jiraus (cada um aponta um achado e diz o rumo), 6 árvores ocas, 6 ossadas (cada uma aponta o achado ou lugar por descobrir mais
+  // perto, a 40 a 150 m), 9 tocas de ninho e 4 alforjes (cada um com um alvo que nenhum outro alforje tem). As quatro primeiras categorias moram ao pé de uma trilha que já
+  // existe (3,2 a 6,5 m do eixo); tocas e alforjes, em chão que não é mata densa. Nada de ouro, frasco, virote nem cura: só XP, nota e pista.
+  ["toca", -140, -214],
+  ["alforje", -208, -128],
+  ["alforje", -250, -248],
+  ["jirau", -220, -266],
+  ["alforje", -204, -148],
+  ["colmeia", -186, -272],
+  ["alforje", -178, -84],
+  ["jirau", -250, 188],
+  ["toca", -168, -112],
+  ["jirau", 150, -66],
+  ["colmeia", -204, -224],
+  ["jirau", -170, -74],
+  ["toca", -174, -130],
+  ["colmeia", -132, -116],
+  ["toca", -164, -226],
+  ["toca", -124, -184],
+  ["toca", -228, -194],
+  ["ossada", -72, -200],
+  ["ossada", -70, -254],
+  ["colmeia", -70, 82],
+  ["toca", -224, -140],
+  ["colmeia", -46, -192],
+  ["jirau", -42, 30],
+  ["colmeia", -24, -158],
+  ["ossada", 110, 260],
+  ["ossada", 174, -58],
+  ["jirau", 216, 36],
+  ["ossada", 234, -10],
+  ["toca", -126, -192],
+  ["ossada", 264, -110],
+  ["toca", -88, -220],
 ];
 
 let cache: Minor[] | null = null;

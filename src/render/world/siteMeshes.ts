@@ -6,6 +6,37 @@ import { buildStructure } from "../structures";
 
 /** Cor das brasas, chamas e janelas acesas: saturada de propósito, o filtro lê como acento. */
 export const GLOW_COLOR = 0xff6a18;
+/**
+ * Até onde (m da câmera) a brasa do mundo se desenha. O acento é pontuação com dono: DE DIA, uma célula vermelha a
+ * 70 m ou mais, sem o mastro, o tripé ou a cabana que a segura legível, era "vermelho sem dono" (rodadas 14 e 15;
+ * medido na 16: fogueira do eremita a 66 m, mastros de achado a 69, 138 e 193 m). De dia quem chama de longe é a
+ * forma em tinta (torre, tripé, coluna de fumaça) e a brasa acende quando se chega perto. DE NOITE é o contrário:
+ * a forma some e a luz ao longe é o chamariz. A torre de farol é a peça mais alta do vale e lê de mais longe.
+ */
+export const GLOW_FAR = { piece: { day: 60, night: 260 }, tower: { day: 170, night: 420 } } as const;
+export type GlowKind = keyof typeof GLOW_FAR;
+/** Alcance da brasa (m) pra um tanto de dia (0 noite .. 1 dia). */
+export function glowReach(kind: GlowKind, day: number): number {
+  const k = Math.min(1, Math.max(0, day));
+  return GLOW_FAR[kind].night + (GLOW_FAR[kind].day - GLOW_FAR[kind].night) * k;
+}
+// um uniform por tipo, dividido por todos os materiais daquele tipo
+const reach: Record<GlowKind, { value: number }> = { piece: { value: glowReach("piece", 1) }, tower: { value: glowReach("tower", 1) } };
+/** Chame uma vez por quadro com o tanto de dia: ajusta o alcance de toda brasa do mundo. */
+export function setGlowDay(day: number): void {
+  reach.piece.value = glowReach("piece", day);
+  reach.tower.value = glowReach("tower", day);
+}
+/** Material de brasa do mundo: não se desenha além do alcance do tipo (profundidade de vista). */
+export function farGlowMaterial(kind: GlowKind): THREE.MeshBasicMaterial {
+  const m = new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false });
+  m.onBeforeCompile = (shader) => {
+    shader.uniforms.glowFar = reach[kind];
+    shader.fragmentShader = shader.fragmentShader.replace("void main() {", "uniform float glowFar;\nvoid main() {\n  if (1.0 / gl_FragCoord.w > glowFar) discard;");
+  };
+  m.customProgramCacheKey = () => "glow-far";
+  return m;
+}
 /** Nome das malhas de brilho das pedras rúnicas (`userData.at` diz onde cada uma está). */
 export const RUNE_GLOW = "sites:rune";
 
@@ -56,14 +87,14 @@ export function buildSites(sites: readonly Site[]): THREE.Group {
   if (glow.length) {
     const merged = mergeGeometries(glow);
     if (merged) {
-      const mesh = new THREE.Mesh(merged, new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }));
+      const mesh = new THREE.Mesh(merged, farGlowMaterial("piece"));
       mesh.layers.set(NO_OUTLINE_LAYER);
       mesh.name = "sites:glow";
       group.add(mesh);
     }
   }
   for (const r of runes) {
-    const mesh = new THREE.Mesh(r.geo, new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }));
+    const mesh = new THREE.Mesh(r.geo, farGlowMaterial("piece"));
     mesh.layers.set(NO_OUTLINE_LAYER);
     mesh.name = RUNE_GLOW;
     mesh.userData.at = { x: r.x, z: r.z };

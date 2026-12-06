@@ -4,7 +4,9 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { growlLine, growlMix, GROWL_BEHIND_PAN, COMPASS_SPAN, introduceNames, slamLine, wrapText, CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
+import { growlLine, growlMix, GROWL_BEHIND_PAN, COMPASS_SPAN, introduceNames, slamLine, wrapText, CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassFocus, compassMarks, FOCUS_GLYPH, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
+import { finds } from "./world/finds";
+import { PLACES } from "./world/layout";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -415,12 +417,12 @@ describe("legenda da bússola", () => {
   it("empate no rumo: ganha o mais perto em distância", () => {
     const far: Marker = { yaw: at(5), glyph: "o", name: "Forte Quebrado", dist: 200 };
     const near: Marker = { yaw: at(5), glyph: "?", dist: 90 };
-    expect(compassCaption(0, W, [far, near]).trim()).toBe("? lugar novo · 90 m");
-    expect(compassCaption(0, W, [near, far]).trim()).toBe("? lugar novo · 90 m");
+    expect(compassCaption(0, W, [far, near]).trim()).toBe("[?] lugar por descobrir · 90 m");
+    expect(compassCaption(0, W, [near, far]).trim()).toBe("[?] lugar por descobrir · 90 m");
   });
 
   it("sem nome, usa o rótulo do tipo (o da legenda da pausa)", () => {
-    expect(compassCaption(0, W, [{ yaw: 0, glyph: "?", dist: 40 }]).trim()).toBe(`? ${MARKER_LABEL["?"]} · 40 m`);
+    expect(compassCaption(0, W, [{ yaw: 0, glyph: "?", dist: 40 }]).trim()).toBe(`[?] ${MARKER_LABEL["?"]} · 40 m`);
     expect(compassCaption(0, W, [{ yaw: 0, glyph: "$", dist: 7 }]).trim()).toBe("$ seu ouro · 7 m");
   });
 
@@ -461,8 +463,14 @@ describe("legenda da bússola", () => {
       expect(CAPTION_SIDE_WINDOW).toBeCloseTo((7 * Math.PI) / 180, 12);
       const novo: Marker = { yaw: (-3 * Math.PI) / 180, glyph: "?", dist: 126 };
       const s = compassCaption(0, W, [goal(-60, "Túmulo de Ossofundo", 214), novo]);
-      expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 214 m   ·   ? lugar novo · 126 m");
-      expect(s).toHaveLength(W);
+      // a missão com o `?` não cabem juntos em 63 colunas: o `?` desce pra linha própria, inteiro
+      const [missao, bola] = s.split("\n");
+      expect(missao.trim()).toBe("< ! Túmulo de Ossofundo · 214 m");
+      expect(bola.trim()).toBe("[?] lugar por descobrir · 126 m");
+      expect(missao).toHaveLength(W);
+      expect(bola).toHaveLength(W);
+      // com largura sobrando, as duas partes ficam na mesma linha
+      expect(compassCaption(0, 80, [goal(-60, "Túmulo de Ossofundo", 214), novo]).trim()).toBe("< ! Túmulo de Ossofundo · 214 m   ·   [?] lugar por descobrir · 126 m");
     });
 
     it("se as duas partes não cabem inteiras, só a missão", () => {
@@ -484,24 +492,30 @@ describe("legenda da bússola", () => {
     it("objetivo a poucos metros (na fala): a missão segue na legenda, não o `?` do centro", () => {
       const perto = goal(-40, "Odila", 2);
       const novo: Marker = { yaw: 0, glyph: "?", dist: 126 };
-      expect(compassCaption(0, W, [perto, novo]).trim()).toBe("< ! Odila · 2 m   ·   ? lugar novo · 126 m");
-      expect(compassCaption(0, 30, [perto, novo]).trim()).toBe("< ! Odila · 2 m");
+      expect(compassCaption(0, W, [perto, novo]).trim()).toBe("< ! Odila · 2 m   ·   [?] lugar por descobrir · 126 m");
+      // largura de 30: o `?` não cabe junto, desce pra própria linha (e aí só o nome encolhe)
+      const [missao, bola] = compassCaption(0, 30, [perto, novo]).split("\n");
+      expect(missao.trim()).toBe("< ! Odila · 2 m");
+      expect(bola.trim()).toMatch(/^\[\?\] lugar por desc.*… · 126 m$/u);
     });
 
     it("missão sem alvo no mundo: a legenda diz o texto dela, não um sinal qualquer", () => {
       const novo: Marker = { yaw: 0, glyph: "?", dist: 126 };
       const s = compassCaption(0, 45, [novo], undefined, "Fale com Odila, a anciã, no Vau do Corvo.");
-      expect(s.trim()).toBe("Fale com Odila, a anciã, no Vau do Corvo.");
-      expect(s).toHaveLength(45);
+      // a missão cabe sozinha em 45 colunas; o `?` fica na linha de baixo
+      const [missao, bola] = s.split("\n");
+      expect(missao.trim()).toBe("Fale com Odila, a anciã, no Vau do Corvo.");
+      expect(bola.trim()).toBe("[?] lugar por descobrir · 126 m");
+      expect(missao).toHaveLength(45);
       // largura sobrando: o sinal do centro vai junto, depois da missão
-      expect(compassCaption(0, 70, [novo], undefined, "Cace lobos nas matas: 3/5 peles.").trim()).toBe("Cace lobos nas matas: 3/5 peles.   ·   ? lugar novo · 126 m");
+      expect(compassCaption(0, 70, [novo], undefined, "Cace lobos nas matas: 3/5 peles.").trim()).toBe("Cace lobos nas matas: 3/5 peles.   ·   [?] lugar por descobrir · 126 m");
     });
 
     it("um `?` revelado pela marca diz o que é e a distância, depois da missão", () => {
       const rastro: Marker = { yaw: (-2 * Math.PI) / 180, glyph: "?", name: "rastro do batedor", dist: 140 };
-      expect(compassCaption(0, W, [goal(60, "Odila", 90), rastro]).trim()).toBe("! Odila · 90 m >   ·   ? rastro do batedor · 140 m");
+      expect(compassCaption(0, W, [goal(60, "Odila", 90), rastro]).trim()).toBe("! Odila · 90 m >   ·   [?] rastro do batedor · 140 m");
       // só ele e missão sem alvo
-      expect(compassCaption(0, W, [rastro], undefined, "Cace lobos.").trim()).toBe("Cace lobos.   ·   ? rastro do batedor · 140 m");
+      expect(compassCaption(0, W, [rastro], undefined, "Cace lobos.").trim()).toBe("Cace lobos.   ·   [?] rastro do batedor · 140 m");
     });
 
     describe("o `?` mais perto do centro, depois da missão", () => {
@@ -514,59 +528,77 @@ describe("legenda da bússola", () => {
 
       it("a missão vem primeiro e inteira; o `?` do centro depois, com nome, distância e a seta da virada", () => {
         const s = compassCaption(0, 80, [base, q(30, "Cabana do Eremita", 126)]);
-        expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   ? Cabana do Eremita · 126 m >");
+        expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   [?] Cabana do Eremita · 126 m >");
         expect(s).toHaveLength(80);
       });
 
       it("no centro (dentro da janela): sem seta; atrás: seta dupla", () => {
-        expect(compassCaption(0, 80, [base, q(5, "Cabana do Eremita", 126)]).trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   ? Cabana do Eremita · 126 m");
-        expect(compassCaption(0, 80, [base, q(-150, "Cabana do Eremita", 126)]).trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   << ? Cabana do Eremita · 126 m");
+        expect(compassCaption(0, 80, [base, q(5, "Cabana do Eremita", 126)]).trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   [?] Cabana do Eremita · 126 m");
+        // atrás (fora da faixa): sem `?` na faixa pra ligar, a legenda diz em palavras, na linha própria
+        const [, atras] = compassCaption(0, 80, [base, q(-150, "Cabana do Eremita", 126)]).split("\n");
+        expect(atras.trim()).toBe("[?] Cabana do Eremita · 126 m · atrás de você");
       });
 
       it("de vários `?` na faixa, o mais perto do centro (não o mais perto em metros)", () => {
         const s = compassCaption(0, 90, [base, q(-40, "Perto em metros", 20), q(20, "Perto do centro", 300), q(-55, "Na ponta", 90)]);
-        expect(s.trim()).toContain("? Perto do centro · 300 m >");
+        expect(s.trim()).toContain("[?] Perto do centro · 300 m >");
         expect(s).not.toContain("Perto em metros");
       });
 
-      it("nenhum `?` na faixa visível: o mais perto em metros, com a seta pro lado", () => {
-        // a faixa é ±67,5°: 100° e -130° estão fora dela
-        const s = compassCaption(0, 90, [base, q(100, "Longe de vista", 300), q(-130, "Atrás da esquerda", 140)]);
-        expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   << ? Atrás da esquerda · 140 m");
-        expect(compassCaption(0, 90, [base, q(100, "Longe de vista", 90), q(-130, "Atrás da esquerda", 140)]).trim()).toContain("? Longe de vista · 90 m >");
+      it("nenhum `?` na faixa visível: o mais perto em metros, e a legenda diz pra que lado virar", () => {
+        // a faixa é ±67,5°: 100° e -130° estão fora dela, então não há `?` na faixa pra ligar ao texto
+        const missao = "< ! Túmulo de Ossofundo · 131 m";
+        const [l1, l2] = compassCaption(0, 60, [base, q(100, "Longe de vista", 300), q(-130, "Atrás da esquerda", 140)]).split("\n");
+        expect(l1.trim()).toBe(missao);
+        expect(l2.trim()).toBe("[?] Atrás da esquerda · 140 m · atrás de você");
+        expect(compassCaption(0, 90, [base, q(100, "Longe de vista", 90), q(-130, "Atrás da esquerda", 140)]).trim()).toContain("[?] Longe de vista · 90 m · vire à direita");
+        expect(compassCaption(0, 90, [base, q(-100, "Longe de vista", 90)]).trim()).toContain("[?] Longe de vista · 90 m · vire à esquerda");
+      });
+
+      it("sem espaço pras palavras da virada, a seta", () => {
+        const [, l2] = compassCaption(0, 40, [base, q(100, "Longe de vista", 90)]).split("\n");
+        expect(l2.trim()).toBe("[?] Longe de vista · 90 m >");
       });
 
       it("sem nome (lugar por descobrir): o rótulo do tipo", () => {
-        expect(compassCaption(0, 80, [base, q(3, undefined, 126)]).trim()).toBe(`< ! Túmulo de Ossofundo · 131 m   ·   ? ${MARKER_LABEL["?"]} · 126 m`);
+        expect(compassCaption(0, 80, [base, q(3, undefined, 126)]).trim()).toBe(`< ! Túmulo de Ossofundo · 131 m   ·   [?] ${MARKER_LABEL["?"]} · 126 m`);
       });
 
-      it("não cabendo, o nome do `?` é abreviado com reticências e a missão fica intacta", () => {
-        const goalText = "< ! Túmulo de Ossofundo · 131 m";
-        const s = compassCaption(0, 61, [base, q(3, "Cabana do Ermitão Mudo", 126)]);
-        expect(s).toHaveLength(61);
-        expect(s.trim().startsWith(goalText + "   ·   ? ")).toBe(true);
-        expect(s.trim()).toMatch(/\? Cabana do E.*… · 126 m$/u);
-        // a abreviação pega o que sobra: nenhum caractere a menos que o necessário
-        expect(s.trim().length).toBeGreaterThanOrEqual(60);
-        expect(s.trim().length).toBeLessThanOrEqual(61);
+      it("não cabendo junto da missão, o `?` desce pra linha própria com o nome inteiro", () => {
+        const [l1, l2, l3] = compassCaption(0, 61, [base, q(3, "Cabana do Ermitão Mudo", 126)]).split("\n");
+        expect(l1.trim()).toBe("< ! Túmulo de Ossofundo · 131 m");
+        expect(l2.trim()).toBe("[?] Cabana do Ermitão Mudo · 126 m");
+        expect(l3).toBeUndefined();
+        expect(l1).toHaveLength(61);
+        expect(l2).toHaveLength(61);
       });
 
       it("a largura nunca é estourada e a missão nunca é cortada, em qualquer largura", () => {
         const marks = [base, q(3, "Cabana do Ermitão Mudo", 126)];
         for (let w = 31; w <= 90; w++) {
-          const s = compassCaption(0, w, marks);
-          expect(s).toHaveLength(w);
-          expect(s.trim().startsWith("< ! Túmulo de Ossofundo · 131 m")).toBe(true);
+          const lines = compassCaption(0, w, marks).split("\n");
+          expect(lines.length).toBeLessThanOrEqual(2);
+          for (const l of lines) expect(l).toHaveLength(w);
+          expect(lines[0].trim().startsWith("< ! Túmulo de Ossofundo · 131 m")).toBe(true);
         }
       });
 
-      it("sobrando pouco pro nome (menos de 8 letras), o `?` não entra", () => {
-        // 31 da missão + 7 do separador = 38; sobram 12 colunas e o `?` pede 10 fora o nome: 2 letras
-        expect(compassCaption(0, 50, [base, q(3, "Cabana do Eremita", 126)]).trim()).toBe("< ! Túmulo de Ossofundo · 131 m");
+      it("só abrevia o nome do `?` onde nem a linha própria o comporta (largura mínima de 20)", () => {
+        const lines = compassCaption(0, 40, [base, q(3, "Cabana do Ermitão Mudo", 126)]).split("\n");
+        expect(lines[1].trim()).toBe("[?] Cabana do Ermitão Mudo · 126 m");
+        const [, estreita] = compassCaption(0, 30, [base, q(3, "Cabana do Ermitão Mudo", 126)]).split("\n");
+        expect(estreita).toHaveLength(30);
+        expect(estreita.trim()).toMatch(/^\[\?\] Cabana do.*… · 126 m$/u);
+      });
+
+      it("sobrando menos de 8 letras do nome, o `?` não entra", () => {
+        // largura 16: a linha própria pede 12 fora o nome e sobram 3 letras: não entra
+        const s = compassCaption(0, 16, [base, q(3, "Cabana do Eremita", 126)]);
+        expect(s.split("\n")).toHaveLength(1);
       });
 
       it("missão sem alvo no mundo: o texto dela, e o `?` depois se couber", () => {
-        expect(compassCaption(0, 80, [q(30, "Cabana do Eremita", 126)], undefined, "Cace lobos nas matas.").trim()).toBe("Cace lobos nas matas.   ·   ? Cabana do Eremita · 126 m >");
+        expect(compassCaption(0, 80, [q(30, "Cabana do Eremita", 126)], undefined, "Cace lobos nas matas.").trim()).toBe("Cace lobos nas matas.   ·   [?] Cabana do Eremita · 126 m >");
       });
 
       it("sem missão nenhuma a legenda segue só com o que está no centro", () => {
@@ -575,7 +607,7 @@ describe("legenda da bússola", () => {
 
       it("o `?` ganha do `o` do centro (é o que a legenda tem de ensinar)", () => {
         const vau: Marker = { yaw: 0, glyph: "o", name: "Vau do Corvo", dist: 20 };
-        expect(compassCaption(0, 80, [base, vau, q(30, "Cabana do Eremita", 126)]).trim()).toContain("? Cabana do Eremita");
+        expect(compassCaption(0, 80, [base, vau, q(30, "Cabana do Eremita", 126)]).trim()).toContain("[?] Cabana do Eremita");
       });
     });
 
@@ -596,6 +628,126 @@ describe("legenda da bússola", () => {
       const s = compassCaption(0, W, [goal(60, "Odila", 9)]);
       expect(s).toHaveLength(W);
       expect(s.length - s.trimStart().length).toBe(Math.floor((W - s.trim().length) / 2));
+    });
+  });
+});
+
+describe("legenda da bússola: qual `?` é qual", () => {
+  const cols = 61;
+  const q = (deg: number, name: string | undefined, dist: number): Marker => ({ yaw: (-deg * Math.PI) / 180, glyph: "?", name, dist });
+  const goal = (deg: number, name: string, dist: number): Marker => ({ yaw: (-deg * Math.PI) / 180, glyph: "!", pin: true, name, dist });
+  const tumulo = goal(-60, "Túmulo de Ossofundo", 131);
+  /** Os nomes de lugares e achados do jogo, mais o rótulo do marco de batedor (`marco (estátua)`, ver worldMain). */
+  const names = [...PLACES.map((p) => p.name), ...finds().map((f) => f.name), "marco (moledro)", "marco (estátua)"];
+  const longest = names.reduce((a, b) => (b.length > a.length ? b : a));
+
+  it("o nome mais comprido do jogo está na lista (a trava abaixo vale pro pior caso)", () => {
+    expect(longest.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it("com três `?` na faixa, só o mais perto do centro sai entre colchetes, e a legenda começa com o mesmo sinal", () => {
+    const marks = [q(-40, "Perto em metros", 20), q(5, "Perto do centro", 300), q(50, "Na ponta", 90)];
+    const focus = compassFocus(0, marks, undefined, "Cace lobos.");
+    expect(focus?.name).toBe("Perto do centro");
+    const row = compassMarks(0, cols, COMPASS_SPAN, marks, focus);
+    expect(row.match(/\?/gu)).toHaveLength(3);
+    expect(row.match(/\[\?\]/gu)).toHaveLength(1);
+    // um espaço de cada lado dos colchetes
+    expect(row).toMatch(/ \[\?\] /u);
+    expect(row).toHaveLength(cols);
+    const caption = compassCaption(0, cols, marks, undefined, "Cace lobos.");
+    expect(caption.trim()).toContain(`${FOCUS_GLYPH} Perto do centro · 300 m`);
+    // a coluna do `[?]` da faixa é a do `?` simples que ele substituiria
+    expect(row.indexOf("[?]") + 1).toBe(compassMarks(0, cols, COMPASS_SPAN, [marks[1]]).indexOf("?"));
+  });
+
+  it("sem destaque pedido, a faixa fica como antes (todos simples)", () => {
+    expect(compassMarks(0, cols, COMPASS_SPAN, [q(5, undefined, 10)])).not.toContain("[");
+  });
+
+  it("o foco é sempre o `?` de que a legenda fala (missão, sem missão, ou nenhum)", () => {
+    const perto = q(2, "Perto", 100);
+    const longe = q(-50, "Longe", 40);
+    expect(compassFocus(0, [perto, longe], undefined, "Cace lobos.")).toBe(perto);
+    expect(compassFocus(0, [tumulo, longe, perto])).toBe(perto);
+    // sem missão: só o `?` dentro da janela de ±12° ganha legenda
+    expect(compassFocus(0, [perto, longe])).toBe(perto);
+    expect(compassFocus(0, [longe])).toBeNull();
+    // sem `?`: nenhum foco
+    expect(compassFocus(0, [tumulo, { yaw: 0, glyph: "o", name: "Vau", dist: 5 }])).toBeNull();
+    expect(compassFocus(0, [], undefined, "Cace lobos.")).toBeNull();
+  });
+
+  it("nenhum `?` na faixa: o foco é o mais perto em metros, que não tem sinal na faixa (a legenda diz o lado)", () => {
+    const fora = q(100, "Cabana do Carvoeiro", 435);
+    const focus = compassFocus(0, [fora, q(-130, "Outra", 900)], undefined, "Cace lobos.");
+    expect(focus).toBe(fora);
+    expect(compassMarks(0, cols, COMPASS_SPAN, [fora], focus)).not.toContain("?");
+    expect(compassCaption(0, cols, [fora], undefined, "Cace lobos.")).toContain("[?] Cabana do Carvoeiro · 435 m · vire à direita");
+  });
+
+  it("sem espaço pros colchetes (um `!` colado), o `?` fica simples mas a faixa nunca estoura", () => {
+    const pin = goal(0, "Odila", 9);
+    const colado = q(-2.2, "Ao lado", 50); // a 1 coluna do `!`
+    const row = compassMarks(0, cols, COMPASS_SPAN, [pin, colado], colado);
+    expect(row).toHaveLength(cols);
+    expect(row).toContain("!");
+    expect(row).not.toContain("[?]");
+  });
+
+  it("colchetes nunca colam em outro sinal", () => {
+    const row = compassMarks(0, cols, COMPASS_SPAN, [q(0, "A", 10), q(4.5, "B", 20), q(9, "C", 30), q(-4.5, "D", 40)], q(0, "A", 10));
+    expect(row).not.toMatch(/\][^ ]/u);
+    expect(row).not.toMatch(/[^ ]\[/u);
+  });
+
+  describe("o nome do `?` sai inteiro (largura da bússola: 61 colunas)", () => {
+    const ok = (s: string): void => {
+      const lines = s.split("\n");
+      expect(lines.length).toBeLessThanOrEqual(2);
+      for (const l of lines) expect(l).toHaveLength(cols);
+      expect(s).not.toContain("…");
+    };
+
+    it("o nome mais comprido, com missão e `?` no centro, em qualquer rumo da faixa", () => {
+      for (let deg = -67; deg <= 67; deg += 3) {
+        const s = compassCaption(0, cols, [tumulo, q(deg, longest, 435)]);
+        ok(s);
+        expect(s).toContain(`${FOCUS_GLYPH} ${longest} · 435 m`);
+        expect(s.trim().startsWith("< ! Túmulo de Ossofundo · 131 m")).toBe(true);
+      }
+    });
+
+    it("o nome mais comprido fora da faixa (a legenda diz o lado) e atrás de você", () => {
+      for (const deg of [-170, -120, -80, 80, 120, 170]) {
+        const s = compassCaption(0, cols, [tumulo, q(deg, longest, 4350)]);
+        ok(s);
+        expect(s).toContain(`${FOCUS_GLYPH} ${longest} · 4350 m`);
+      }
+    });
+
+    it("todos os nomes do jogo, com a pior distância e a pior missão", () => {
+      for (const name of names) {
+        for (const goalName of ["Acampamento dos Caçadores", "Túmulo de Ossofundo"]) {
+          ok(compassCaption(0, cols, [goal(-170, goalName, 4350), q(75, name, 4350)]));
+          ok(compassCaption(0, cols, [goal(170, goalName, 4350), q(-5, name, 4350)]));
+        }
+        ok(compassCaption(0, cols, [q(0, name, 435)], undefined, "Fale com Odila, a anciã, no Vau do Corvo."));
+        ok(compassCaption(0, cols, [q(0, name, 435)]));
+      }
+    });
+
+    it("missão + `o` no centro + três `?` na mesma legenda: a missão fica inteira e só um `?` é nomeado", () => {
+      const vau: Marker = { yaw: 0, glyph: "o", name: "Vau do Corvo", dist: 20 };
+      const s = compassCaption(0, cols, [tumulo, vau, q(-40, "A", 20), q(5, longest, 435), q(50, "C", 90)]);
+      ok(s);
+      expect(s.match(/\[\?\]/gu)).toHaveLength(1);
+      expect(s).toContain(`${FOCUS_GLYPH} ${longest}`);
+      expect(s.trim().startsWith("< ! Túmulo de Ossofundo · 131 m")).toBe(true);
+    });
+
+    it("a missão ativa em texto (sem alvo) também deixa o `?` inteiro", () => {
+      ok(compassCaption(0, cols, [q(10, longest, 435)], undefined, "Cace lobos nas matas: 3/5 peles."));
     });
   });
 });

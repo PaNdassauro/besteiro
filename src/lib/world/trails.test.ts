@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { reachFromRoad } from "../density";
 import { FIELD_STEP, field, sample } from "./field";
+import { roadDist, ROADS } from "./layout";
 import { MINOR_BESIDE_TRAIL, minors } from "./minor";
 import { FOREST_DENSE } from "./signReach";
 import { WAYMARKS } from "./sites";
-import { TRAIL_CLEAR, TRAIL_FADE, TRAIL_HALF, TRAIL_FIELD, TRAIL_SEE, trailDist, trailField, trailFieldDist, trailMeters, trails, trailSigns, TRAIL_VIAS, type TrailPt } from "./trails";
+import { pathField, ROAD_HALF, TRAIL_CLEAR, TRAIL_FADE, TRAIL_HALF, TRAIL_FIELD, TRAIL_SEE, trailDist, trailField, trailFieldDist, trailMeters, trails, trailSigns, TRAIL_VIAS, type TrailPt } from "./trails";
 import { world } from "./world";
 
 const dense = (x: number, z: number): boolean => sample(field().forest, x, z) > FOREST_DENSE;
@@ -48,7 +49,7 @@ describe("trilhas pisadas na mata", () => {
   // deixa livre em volta de um miúdo, a 6,5 m do eixo), então se chega a eles andando pela rede.
   it("jirau, árvore oca e ossada moram a 3,2 a 6,5 m do eixo de uma trilha que já existe", () => {
     const beside = minors().filter((m) => MINOR_BESIDE_TRAIL.has(m.kind));
-    expect(beside).toHaveLength(52); // 18 da rodada 14 (6 jiraus, 6 árvores ocas, 6 ossadas) + 34 da 15 (17 árvores ocas e 17 ossadas): nenhum metro de trilha novo
+    expect(beside).toHaveLength(70); // 18 da rodada 14 + 34 da 15 + 18 da 16 (6 jiraus, 6 árvores ocas, 6 ossadas): conteúdo novo, nenhum metro de trilha novo
     for (const m of beside) {
       const d = trailDist(m.x, m.z);
       expect(d, `${m.kind}#${m.id} ${m.x},${m.z}`).toBeGreaterThanOrEqual(3.2);
@@ -124,6 +125,52 @@ describe("trilhas pisadas na mata", () => {
       expect(dist(t.pts[0], chain[0]), `via ${t.target.id}`).toBeLessThanOrEqual(1);
       expect(t.joins >= 0 || !dense(end.x, end.z) || sample(field().road, end.x, end.z) <= 3, `via ${t.target.id} desemboca`).toBe(true);
     }
+  });
+
+  it("campo do filtro (pathField): a estrada entra como trilha larga, com a beira a ROAD_HALF do eixo; longe dela é o trailField", () => {
+    const p = pathField();
+    const f = trailField();
+    expect(p.n).toBe(f.n);
+    const tol = (p.step * Math.SQRT2) / 2 + p.reach / 255;
+    let axis = 0;
+    let edge = 0;
+    for (const road of ROADS) {
+      for (let i = 1; i < road.length; i++) {
+        const a = road[i - 1];
+        const b = road[i];
+        const len = dist(a, b);
+        const nx = -(b.z - a.z) / Math.max(len, 1e-6);
+        const nz = (b.x - a.x) / Math.max(len, 1e-6);
+        for (let u = 0.1; u < 1; u += 0.2) {
+          const x = a.x + (b.x - a.x) * u;
+          const z = a.z + (b.z - a.z) * u;
+          // no eixo e em todo o leito: distância 0 (pro filtro é o miolo da trilha)
+          expect(trailFieldDist(p, x, z), `eixo ${x.toFixed(0)},${z.toFixed(0)}`).toBeLessThanOrEqual(tol);
+          axis++;
+          // na beira de verdade, o campo vale a meia largura da trilha: é ali que o filtro risca
+          const ex = x + nx * ROAD_HALF;
+          const ez = z + nz * ROAD_HALF;
+          // (só onde esta é a única via por perto: em curva e cruzamento outra beira chega antes)
+          if (Math.abs(roadDist(ex, ez) - ROAD_HALF) > 0.02 || trailDist(ex, ez) < TRAIL_FIELD.reach + 1) continue;
+          expect(Math.abs(trailFieldDist(p, ex, ez) - TRAIL_HALF), `beira ${ex.toFixed(0)},${ez.toFixed(0)}`).toBeLessThanOrEqual(tol);
+          edge++;
+        }
+      }
+    }
+    expect(axis).toBeGreaterThan(50);
+    expect(edge).toBeGreaterThan(25);
+    // a estrada só ACRESCENTA: nenhum texel fica mais longe do que no campo só de trilhas, e longe dela é igual
+    let same = 0;
+    for (let k = 0; k < p.data.length; k += 131) {
+      expect(p.data[k]).toBeGreaterThanOrEqual(f.data[k]);
+      const x = p.min + (k % p.n) * p.step;
+      const z = p.min + Math.floor(k / p.n) * p.step;
+      if (roadDist(x, z) > ROAD_HALF + TRAIL_FIELD.reach) {
+        expect(p.data[k]).toBe(f.data[k]);
+        same++;
+      }
+    }
+    expect(same).toBeGreaterThan(10000);
   });
 
   it("campo de distância (o que o filtro lê pra desenhar a trilha): concorda com trailDist perto do eixo e vale 0 longe", () => {

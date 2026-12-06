@@ -13,12 +13,12 @@ import { groundAt } from "../lib/world/field";
 import { place } from "../lib/world/layout";
 import { MINOR_PIECE, minors } from "../lib/world/minor";
 import { WAYMARKS } from "../lib/world/sites";
-import { trailField } from "../lib/world/trails";
+import { pathField } from "../lib/world/trails";
 import { world } from "../lib/world/world";
 import { ActorModel, REST, WOLF_HEAD_TURN, wolfDrawScale, wolfWide, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
 import { DuelLayer } from "./duelLayer";
-import { FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, markGroundColor, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
+import { GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, markGroundColor, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
 import { newShadowInput, ShadowGate } from "./shadowGate";
 import { buildCrypt } from "./world/cryptMesh";
 import { PropField } from "./world/propField";
@@ -28,7 +28,7 @@ import { PeakRingMesh } from "./world/peakRing";
 import { peakRing } from "../lib/world/peakRing";
 import { MataMeshes } from "./world/matas";
 import { SceneryMeshes } from "./world/scenery";
-import { buildSites, GLOW_COLOR, RUNE_GLOW } from "./world/siteMeshes";
+import { buildSites, farGlowMaterial, GLOW_COLOR, RUNE_GLOW, setGlowDay } from "./world/siteMeshes";
 import { Sky } from "./world/sky";
 import { buildFarTerrain, detailTexture, TerrainLod } from "./world/terrainMesh";
 import { Water } from "./world/water";
@@ -63,7 +63,7 @@ const noShadow = (o: THREE.Object3D): void => {
 };
 
 /** `seen`: número do quadro em que o bicho foi visto (quem ficou pra trás perde o modelo). */
-type Body = { model: ActorModel; pose: Pose; seen: number; hostile: boolean };
+type Body = { model: ActorModel; pose: Pose; seen: number };
 
 /** Desenha o mundo aberto: relevo, mato, construções, gente, bichos, cripta e duelo → filtro Obra Dinn. */
 export class WorldView {
@@ -124,9 +124,8 @@ export class WorldView {
   private foeZ = 0;
   private hurtFrom: number | null = null;
   private lastHurtT = 0;
-  private geoSwap: THREE.Material = FIGURE_GEO_MATERIAL;
-  private setGeo = (o: THREE.Object3D): void => {
-    if ((o as THREE.Mesh).isMesh && o.userData.geoMaterial) o.userData.geoMaterial = this.geoSwap;
+  private setHostile = (o: THREE.Object3D): void => {
+    if ((o as THREE.Mesh).isMesh && o.userData.geoMaterial) o.userData.geoMaterial = HOSTILE_GEO_MATERIAL;
   };
   // as tochas mais próximas (rascunho: nada de ordenar cópia da lista por quadro)
   private torchDist = new Float64Array(TORCHES);
@@ -188,7 +187,7 @@ export class WorldView {
     for (const o of sites.children) if (o.name === RUNE_GLOW) this.runes.push(o);
     // o fogo de cada farol: um lume que cresce com a distância pra nunca caber em menos de umas células
     // (de longe a chama de verdade tem um pixel e perde o acento na média)
-    const beaconMat = new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false });
+    const beaconMat = farGlowMaterial("tower");
     const beaconGeo = new THREE.OctahedronGeometry(0.8);
     for (const st of w.sites) {
       if (st.kind !== "beacon") continue;
@@ -292,7 +291,7 @@ export class WorldView {
     this.lantern.position.set(0.3, 0.2, -0.2);
     this.obra.silhouetteRoot = this.bow.group;
     // a trilha pisada é desenhada no filtro, a partir do campo de distância (o tom do chão não muda)
-    const tf = trailField();
+    const tf = pathField();
     const trailTex = new THREE.DataTexture(tf.data, tf.n, tf.n, THREE.RedFormat, THREE.UnsignedByteType);
     trailTex.minFilter = THREE.LinearFilter;
     trailTex.magFilter = THREE.LinearFilter;
@@ -402,8 +401,11 @@ export class WorldView {
   private body(a: Actor): Body {
     let b = this.actors.get(a.id);
     if (!b) {
-      b = { model: new ActorModel(a.kind), pose: { ...REST }, seen: this.frameNo, hostile: false };
+      b = { model: new ActorModel(a.kind), pose: { ...REST }, seen: this.frameNo };
       b.model.group.traverse(noShadow);
+      // todo inimigo é figura hostil no passe de geometria, o tempo todo: de noite o filtro o faz tinta com contorno
+      // em papel a qualquer distância (só enquanto armava o golpe, o lobo de perto era uma laje de papel ao luar)
+      b.model.group.traverse(this.setHostile);
       this.actors.set(a.id, b);
       this.scene.add(b.model.group);
     }
@@ -459,20 +461,14 @@ export class WorldView {
       b.seen = frame;
       const def = ACTOR[a.kind];
       const engaged = a.state !== "idle" && a.state !== "wander" && a.state !== "dead" && !a.returning;
-      // o acento tem um dono só: o golpe armado (preparo, bote, mira do arqueiro). Em toda figura em combate ele
-      // comia a silhueta (um lobo a 15 m tem 3 × 4 células e virava "retângulo vermelho") e deixava de avisar
-      const hostile = a.state === "windup" || a.state === "strike" || a.state === "aim";
+      // o acento tem um dono só: o golpe armado (preparo, bote, mira do arqueiro), e é um ponto (olho, ponta da arma)
+      b.pose.armed = a.state === "windup" || a.state === "strike" || a.state === "aim" ? 1 : 0;
       // o esmagão do guardião: anel no chão que fecha até o golpe cair
       if (a.blow === "esmagao" && a.state === "windup") {
         this.slam.visible = true;
         this.slam.position.set(a.pos.x, a.pos.y + 0.06, a.pos.z);
         this.slam.scale.setScalar(a.blowR);
         this.slamFill.scale.setScalar(Math.max(0.05, a.attack));
-      }
-      if (hostile !== b.hostile) {
-        b.hostile = hostile;
-        this.geoSwap = hostile ? HOSTILE_GEO_MATERIAL : FIGURE_GEO_MATERIAL;
-        b.model.group.traverse(this.setGeo);
       }
       if (engaged && d < this.foeD) {
         this.foeD = d;
@@ -535,7 +531,7 @@ export class WorldView {
         continue;
       }
       if (!b) {
-        b = { model: new ActorModel(n.look), pose: { ...REST }, seen: 0, hostile: false };
+        b = { model: new ActorModel(n.look), pose: { ...REST }, seen: 0 };
         b.model.group.traverse(noShadow);
         this.folk.set(n.id, b);
         this.scene.add(b.model.group);
@@ -745,6 +741,8 @@ export class WorldView {
       hurtDir = Math.atan2(-dx * Math.sin(yaw) - dz * Math.cos(yaw), dx * Math.cos(yaw) - dz * Math.sin(yaw));
     }
     this.scene.updateMatrixWorld();
+    // brasa do mundo: de dia só de perto (ponto com dono), de noite de longe (a luz é o chamariz)
+    setGlowDay(dayK(s.hours));
     this.obra.render(this.renderer, this.scene, this.camera, {
       hurt: Math.min(1, p.hurtT * 2.5),
       hurtDir,

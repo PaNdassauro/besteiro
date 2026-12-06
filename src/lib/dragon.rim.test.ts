@@ -1,11 +1,6 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { MOVES, swoopAt, withoutRing } from "./dragon.swoop.testkit";
 import { T } from "./tuning";
-
-// Cada teste daqui é uma conta síncrona de dezenas de segundos. Sem devolver a vez ao laço de eventos entre um e
-// outro, o worker do vitest não responde ao processo pai por mais de 60 s e a corrida sai com erro mesmo com tudo
-// passando ("Timeout calling onTaskUpdate"). Um setTimeout antes de cada teste devolve a vez.
-beforeEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 /**
  * A borda da arena não pode ser abrigo (crítica da rodada 14, Dário). Antes, o rasante subia a 12 m ao passar do raio da
@@ -16,9 +11,10 @@ beforeEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
  * A grade é a do crítico: rodadas 3 a 9, 8 rumos, 2 sementes, 7 jeitos de mover, jogador começando a 0,7, 0,9 e 1,0 (33,5 m)
  * do raio. Perdido = golpe que o mesmo rasante, sem o anel, dava, e com o anel não dá.
  *
- * Medido (784 rasantes por largada): a 0,7 do raio 12 de 630 golpes perdidos (1,9%, todos o mesmo rumo (2,4 rad, entre duas pedras) e a
- * mesma esquiva tardia, em 6 rodadas e 2 sementes), a 0,9 nenhum de 534 (e 16 golpes que antes não havia), na borda (33,5 m) nenhum de
- * 552; a maior subida de uma vértebra num quadro foi 0,44 m. Antes: 7,0%, 9,4% e 17,2% perdidos e saltos de 7 m num quadro.
+ * Medido (rodada 16, 448 rasantes por largada na grade de rodadas 3, 5, 7 e 9, `ringMargin` 0,3): a 0,7 do raio nenhum golpe perdido de 356 (e nenhum
+ * novo), a 0,9 nenhum de 304 (e 24 que antes não havia), na borda (33,5 m) 6 de 320 (1,9%); a maior subida de uma vértebra num quadro 0,42 m e o maior
+ * salto em planta 0,38 m (`dragon.step.test.ts` trava os 0,6 m). Antes do desvio em planta (rodada 14): 7,0%, 9,4% e 17,2% perdidos e saltos de 7 m
+ * num quadro; com ele na rodada 15 (`ringMargin` 1): 2,2% a 0,7 do raio e saltos de 2,3 m (que vinham da descida da cabeça, não da pedra).
  */
 const LEVELS = [3, 4, 5, 6, 7, 8, 9];
 const SEEDS = [1, 2];
@@ -33,9 +29,13 @@ const MAX_RISE = 1;
 type Tally = { passes: number; plainHits: number; lost: number; created: number; maxRise: number; clashes: number };
 const emptyTally = (): Tally => ({ passes: 0, plainHits: 0, lost: 0, created: 0, maxRise: 0, clashes: 0 });
 
-function tallyLevel(level: number, fraction: number, into: Tally): void {
+/** Os rumos de uma metade (`half` 0 ou 1: um sim, um não): cada `it` leva meia rodada, e nenhum passa de uns 10 s. */
+const HALVES = [0, 1] as const;
+const LEVEL_HALVES = LEVELS.flatMap((level) => HALVES.map((half) => [level, half] as const));
+
+function tallyLevel(level: number, half: number, fraction: number, into: Tally): void {
   for (const seed of SEEDS) {
-    for (const a of DIRECTIONS) {
+    for (const a of DIRECTIONS.filter((_, k) => k % 2 === half)) {
       const px = Math.cos(a) * fraction * T.arenaR;
       const pz = Math.sin(a) * fraction * T.arenaR;
       for (const move of MOVES) {
@@ -54,8 +54,8 @@ function tallyLevel(level: number, fraction: number, into: Tally): void {
 
 describe.each(STARTS)("a borda da arena não é abrigo do rasante: jogador começando a %f do raio", (fraction) => {
   const tally = emptyTally();
-  it.each(LEVELS)("rodada %i", (level) => {
-    tallyLevel(level, fraction, tally);
+  it.each(LEVEL_HALVES)("rodada %i, rumos %i", (level, half) => {
+    tallyLevel(level, half, fraction, tally);
     expect(tally.passes).toBeGreaterThan(0);
   }, 240000);
 

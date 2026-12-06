@@ -77,17 +77,22 @@ const groundY = (x: number, z: number): number => sample(field().height, x, z);
 export const CANOPY_BLOCK = 12;
 
 /**
- * Onde o espalhador NUNCA põe pinheiro, mesmo com a máscara de mata em ~1: a menos disto (m) da água, da borda de um
- * lugar aplainado ou da estrada (`clear` e o corte de água da regra "pine" em `scatter.ts`; o teste de lá trava a
- * cópia). O lago e o largo do Vau têm máscara alta e nenhuma árvore: sem isto o raio "atravessava mata" por cima
- * d'água. A fila de bétulas da margem é uma árvore de espessura e não entra na conta.
+ * Onde o espalhador NUNCA põe árvore alta, mesmo com a máscara de mata em ~1: a menos disto (m) da borda de um lugar aplainado ou da
+ * estrada (`clear` das regras "pine", "pineTall" e "birch" em `scatter.ts`; o teste de lá trava a cópia). O lago e o largo do Vau têm
+ * máscara alta e nenhuma árvore: sem isto o raio "atravessava mata" por cima d'água.
  */
 export const TREE_CLEAR = 4;
 
-/** O raio passa por mata densa de verdade em (x, z)? Máscara alta E chão onde pinheiro nasce. */
+/**
+ * E da água: a árvore que mais se aproxima dela é a bétula, que nasce a partir de 3 m (o pinheiro pede 4 e o pinheiro alto 5). Era 4
+ * (a regra do pinheiro) e a régua negava mata onde a bétula existe (rodada 16, o teste de `density.test.ts` confere pinheiro, pinheiro alto e bétula).
+ */
+export const TREE_WATER_CLEAR = 3;
+
+/** O raio passa por mata densa de verdade em (x, z)? Máscara alta E chão onde alguma árvore alta nasce. */
 export function denseTrees(f: Field, x: number, z: number): boolean {
   if (sample(f.forest, x, z) <= FOREST_DENSE) return false;
-  return sample(f.water, x, z) >= TREE_CLEAR && sample(f.place, x, z) >= TREE_CLEAR && sample(f.road, x, z) >= TREE_CLEAR;
+  return sample(f.water, x, z) >= TREE_WATER_CLEAR && sample(f.place, x, z) >= TREE_CLEAR && sample(f.road, x, z) >= TREE_CLEAR;
 }
 
 /**

@@ -42,7 +42,7 @@ export const T = {
   arenaHpScale: 0.16,
   orbitR: 24,
   orbitH: 11,
-  ringMargin: 1, // folga (m) que a cabeça e o corpo do dragão guardam da planta de um menir do anel: eles desviam em planta, não sobem; 0 desliga
+  ringMargin: 0.3, // folga (m) que a cabeça e o corpo do dragão guardam do círculo que cerca a planta de um menir do anel: eles desviam em planta, não sobem; 0 desliga. Era 1: o jogador de costas numa pedra (a 1,6 m do centro dela) ficava dentro da zona e o rasante perdia 4,9% dos golpes (medido: 0,3 dá 2,5%, 0,4 dá 3,2%)
   fireSpeed: 24,
   fireDamage: 9,
   fireR: 1.0,
@@ -71,6 +71,7 @@ export const T = {
   maxHaste: 3.8, // pressa = menos tempo entre um ataque e outro (teto folgado: a rodada 9 chega a 3,0)
   maxFireHaste: 1.8, // o sopro acelera só até aqui (a pressa maior vira intervalo menor entre ataques)
   holdMax: 0.6, // espera máxima (s) depois da pose de aviso, sorteada a cada sopro e rasante: quem esquiva por contagem erra
+  holdFloor: 0.4, // fração de `holdMax` abaixo da qual a espera sorteada não cai: a espera vai de 0,4 a 1 vez `holdMax` (0,24 a 0,6 s a partir da rodada 5). Sem piso (0), um terço dos rasantes saía quase sem espera e a contagem os esquivava; com ele o contador leva ao menos o dobro dos golpes de quem reage em cada rodada de 5 a 9 (`lineage.count.test.ts`)
   holdRamp: 4, // a espera cresce de 0 (rodada 1) até `holdMax` nesta quantidade de rodadas (rodada 3 já espera 0,3 s; era 8: só chegava a 0,6 s na 9)
   roundTell: 0.03, // o aviso (sopro e rasante) encurta 3% por rodada (era 5%)...
   minTell: 0.75, // ...até 75% do original (do Negro, 0,9 × isso), ainda legível (a rodada 9 fica em 76%)

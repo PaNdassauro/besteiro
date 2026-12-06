@@ -238,7 +238,7 @@ function startAttack(s: State): void {
   d.waved = false;
   // a espera depois do aviso (só sopro e rasante), da rolagem semeada do estado: sem sorteio na rodada 1 (espera 0)
   const holdMax = holdMaxFor(d.level);
-  d.hold = pick !== "slam" && holdMax > 0 ? roll(s) * holdMax : 0;
+  d.hold = pick !== "slam" && holdMax > 0 ? (T.holdFloor + (1 - T.holdFloor) * roll(s)) * holdMax : 0;
   if (pick === "breath") setMode(d, "breathTell");
   else if (pick === "swoop") {
     d.anchor = add(d.spine[0], v3(0, 4, 0));
@@ -356,17 +356,60 @@ function pushOutOfRing(p: V3, radius: number): { x: number; z: number } | null {
 }
 
 /**
- * A cabeça não entra em pedra: sai empurrada e perde da velocidade o que ia pra dentro, então desliza rente à pedra e segue.
- * O corpo vai atrás e também sai empurrado (`pushOutOfRing` por vértebra, só em planta). NADA disso sobe: a subida em
- * corrente (cada vértebra com o seu piso a 12 m) estalava (uma vértebra saltava até 6 m num quadro) e tirava golpes de quem
- * fica colado na borda, porque o corpo que passava do raio da arena (e do jogador) já estava lá em cima. Devolve se segurou a cabeça.
+ * A cabeça não entra em pedra: sai empurrada e DESLIZA rente a ela, na tangente e sem perder a velocidade (tirar só o que ia pra
+ * dentro a deixava parada de cara numa pedra, e o rasante virava `recover` ali). O lado da volta é o que a velocidade já levava;
+ * de frente (sem lado), o da âncora; sem nenhum dos dois, o mesmo lado sempre (fixo, sem sorteio). O corpo vai atrás por
+ * `followNearRing`. NADA disso sobe: a subida em corrente (cada vértebra com o seu piso a 12 m) estalava (uma vértebra saltava
+ * até 6 m num quadro) e tirava golpes de quem fica colado na borda. Devolve se segurou a cabeça.
  */
 function holdHead(d: Dragon): boolean {
   const away = pushOutOfRing(d.spine[0], spineRadius(0));
   if (!away) return false;
   const into = d.vel.x * away.x + d.vel.z * away.z;
-  if (into < 0) d.vel = v3(d.vel.x - into * away.x, d.vel.y, d.vel.z - into * away.z);
+  if (into < 0) {
+    const tx = -away.z;
+    const tz = away.x;
+    const head = d.spine[0];
+    const along = d.vel.x * tx + d.vel.z * tz;
+    const toAnchor = (d.anchor.x - head.x) * tx + (d.anchor.z - head.z) * tz;
+    const side = Math.abs(along) > 1e-3 ? Math.sign(along) : Math.abs(toAnchor) > 1e-3 ? Math.sign(toAnchor) : 1;
+    const speed = Math.hypot(d.vel.x, d.vel.z);
+    d.vel = v3(tx * side * speed, d.vel.y, tz * side * speed);
+  }
   return true;
+}
+
+/** O rasante é encerrado depois de `SWOOP_MIN_TIME` s ou do voo estimado mais `SWOOP_SPARE` s (o que for mais): a volta por uma pedra gasta uns décimos, e o corte fixo de 2,5 s a pegava a 6 m da âncora. */
+export const SWOOP_MIN_TIME = 2.5;
+export const SWOOP_SPARE = 1;
+const swoopTimeout = (d: Dragon): number => Math.max(SWOOP_MIN_TIME, d.flight + SWOOP_SPARE);
+
+/** Velocidade máxima (m/s) de uma vértebra do corpo perto de uma pedra: 0,5 m por quadro a 120 Hz, acima dos 0,3 m da cabeça no rasante. */
+export const RING_BODY_SPEED = 60;
+/** Distância (m) além da folga da pedra em que o corpo já anda com o limite de `RING_BODY_SPEED`. */
+const RING_NEAR = 3;
+
+/** O ponto (com o raio do corpo `radius`) está perto de uma pedra que o barra: dentro da folga mais `RING_NEAR`, e abaixo do topo dela. */
+function nearRing(p: V3, radius: number): boolean {
+  for (const b of ringBlocks()) {
+    if (p.y - radius > b.top) continue;
+    if (nearestOnBlock(b, p.x, p.z).d < b.core + T.ringMargin + RING_NEAR) return true;
+  }
+  return false;
+}
+
+/**
+ * A vértebra vai pra `want` (o ponto da corrente), mas perto de uma pedra anda no máximo `RING_BODY_SPEED` por segundo: sem isso o
+ * corpo atravessado pela pedra era empurrado pro lado mais perto, e a vértebra que passava da linha do centro saltava até 2,3 m
+ * pro outro lado num quadro. Limitada, ela contorna a pedra rente à borda (o empurrão por quadro é só o que ela entrou) e alcança
+ * o ponto da corrente quando a pedra deixa. Longe das pedras o corpo segue a corrente sem limite.
+ */
+function followNearRing(from: V3, want: V3, radius: number, dt: number): V3 {
+  const max = RING_BODY_SPEED * dt;
+  const move = sub(want, from);
+  const m = len(move);
+  if (m <= max || !(nearRing(from, radius) || nearRing(want, radius))) return want;
+  return add(from, scale(move, max / m));
 }
 
 /** Nos primeiros 40% do voo o rasante ainda corrige a mira; depois a linha está travada. */
@@ -391,11 +434,20 @@ function trackSwoop(d: Dragon, p: State["player"], dt: number): void {
   d.anchor = v3(head.x + Math.cos(cur + turn) * reach, d.anchor.y, head.z + Math.sin(cur + turn) * reach);
 }
 
-/** A altura da cabeça segue a reta da descida: à altura do jogador quando passa por ele, rasante depois. */
+/**
+ * Velocidade máxima (m/s) da descida da cabeça no rasante, em altura: 0,4 m por quadro a 120 Hz. Sem ela, um rasante lançado de
+ * cima do jogador (a reta da descida é quase vertical) baixava a cabeça 9,7 m num quadro e as vértebras de trás saltavam até 2,3 m
+ * de lado. Com ela a cabeça ainda desce depressa (mais que a corrida de 36 m/s) e o corpo vem atrás sem estalar.
+ */
+export const SWOOP_DROP_SPEED = 48;
+
+/** A altura da cabeça segue a reta da descida: à altura do jogador quando passa por ele, rasante depois; a descida é limitada por `SWOOP_DROP_SPEED`. */
 function glideSwoop(d: Dragon, dt: number): number {
   const head = d.spine[0];
   const ahead = Math.hypot(d.anchor.x - head.x, d.anchor.z - head.z) - SWOOP_OVERSHOOT;
-  const y = SWOOP_Y + d.dive * Math.max(0, ahead);
+  const line = SWOOP_Y + d.dive * Math.max(0, ahead);
+  const maxDy = SWOOP_DROP_SPEED * dt;
+  const y = Math.min(head.y + maxDy, Math.max(head.y - maxDy, line));
   const vy = (y - head.y) / dt;
   head.y = y;
   return vy;
@@ -480,7 +532,7 @@ export function stepDragon(s: State, dt: number): void {
       turnFace(d, norm(v3(d.vel.x, vy, d.vel.z), d.face), 10, dt);
       mouthGoal = 0.4;
       contact(s);
-      if (dist(d.spine[0], d.anchor) < 3 || d.t > 2.5) setMode(d, "recover");
+      if (dist(d.spine[0], d.anchor) < 3 || d.t > swoopTimeout(d)) setMode(d, "recover");
       break;
     }
     case "slamDive": {
@@ -532,7 +584,8 @@ export function stepDragon(s: State, dt: number): void {
   for (let i = 0; i < SPINE_N; i++) {
     if (i > 0) {
       const dir = norm(sub(d.spine[i], d.spine[i - 1]), v3(0, 0, -1));
-      d.spine[i] = add(d.spine[i - 1], scale(dir, SPACING));
+      const want = add(d.spine[i - 1], scale(dir, SPACING));
+      d.spine[i] = T.ringMargin > 0 ? followNearRing(d.spine[i], want, spineRadius(i), dt) : want;
     }
     if (i > 0 && T.ringMargin > 0) pushOutOfRing(d.spine[i], spineRadius(i));
     const floor = spineRadius(i) * 0.8;

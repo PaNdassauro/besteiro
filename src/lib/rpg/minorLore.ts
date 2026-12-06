@@ -48,7 +48,7 @@ export const ALJAVA_NOTES: readonly PointNote[] = [
 ];
 
 /**
- * 11 histórias de viajante, na ordem dos alforjes. Os alforjes da viajante, da pescadora e do soldado são o elo do
+ * As histórias de viajante, na ordem dos alforjes (34; cada uma aponta um alvo que nenhum outro alforje tem: `minorRewards.test.ts`). Os alforjes da viajante, da pescadora e do soldado são o elo do
  * meio de uma cadeia e apontam pro esconderijo seguinte.
  */
 export const ALFORJE_NOTES: readonly PointNote[] = [
@@ -71,18 +71,23 @@ export const ALFORJE_NOTES: readonly PointNote[] = [
   { title: "Alforje do tosquiador", text: "Tosquiava ovelha de pastor em pastor e esqueceu o alforje no caminho de uma cova de pedras. No fundo, a tesoura enferrujada e o mapa da cova do pastor, com um X que ele mesmo riscou e depois cobriu.", target: achado(2) },
   { title: "Alforje do sineiro", text: "Tocava o sino do Vau e deixou de tocar no dia em que não soube pra quem. No alforje, uma corda gasta e o desenho da lápide do tropeiro sem carga, com um sino no lugar do nome.", target: marco(14) },
   { title: "Alforje do afiador", text: "Afiava faca de feira em feira e largou o alforje numa carroça que não era a dele. Dentro, a pedra de amolar e o desenho da carroça do mascate, com uma seta e a palavra “devolva”.", target: achado(7) },
-  { title: "Alforje do cantador de feira", text: "Cantava a história dos ninhos de dragão por uma moeda e nunca terminou a última estrofe. O alforje guarda a letra e um rabisco do varal do caçador de ninhos, onde ele a esquecia de propósito.", target: marco(7) },
+  { title: "Alforje do cantador de feira", text: "Cantava a história dos ninhos de dragão por uma moeda e nunca terminou a última estrofe. O alforje guarda a letra e um rabisco do totem de caveiras, onde ele a esquecia de propósito.", target: marco(20) },
   { title: "Alforje do remador", text: "Remava gente pra lá e pra cá até o dia em que o lago quis ficar com o barco. O alforje boiou até aqui, com um pedaço de mapa: a cova do náufrago, na beira.", target: achado(20) },
-  { title: "Alforje do pastor de cabras", text: "Levava as cabras pela mata pra fugir do imposto. No alforje, um queijo duro como pedra e um rabisco da toca onde o contrabandista guardava a troca, com uma cabra no lugar da cruz.", target: achado(10) },
+  { title: "Alforje do pastor de cabras", text: "Levava as cabras pela mata pra fugir do imposto. No alforje, um queijo duro como pedra e o desenho da fumaça do caçador de mata fechada, o único fogo onde ninguém cobrava passagem, com uma cabra no lugar da cruz.", target: marco(18) },
   { title: "Alforje do mensageiro da serra", text: "Subia a serra com cartas que ninguém queria receber. No alforje, uma carta sem selo e o desenho de uma cabana torta, com a chaminé riscada de fumaça e a ordem “entregar em mãos”.", target: achado(12) },
   // rodada 15: sete alforjes em chão aberto ou de mata rala, nos buracos da medida "só o que paga ou tem nome"
-  { title: "Alforje do medidor de passos", text: "Contava os passos entre os marcos do vale e perdeu a conta aqui, a meio caminho do fim do mapa. No alforje, uma corda com nós e o desenho do moledro do canto, com a última contagem riscada e refeita três vezes.", target: marco(6) },
+  { title: "Alforje do medidor de passos", text: "Contava os passos entre os marcos do vale e perdeu a conta aqui, a meio caminho do fim do mapa. No alforje, uma corda com nós e o desenho da cabana do ermitão mudo, com a contagem de um marco até a porta dele riscada e refeita três vezes.", target: achado(5) },
   { title: "Alforje do pedreiro de volta", text: "Voltava de um serviço no muro sem teto e largou o alforje na subida. Dentro, uma colher de pedreiro lascada e um croqui do muro, com a porta riscada no lugar errado, de propósito, pra enganar ladrão.", target: marco(2) },
   { title: "Alforje do apanhador de seixos", text: "Colhia seixos redondos pro moinho e tropeçou no próprio saco. Dentro, três pedras de rio e um mapa do menir do desfiladeiro, com um sulco desenhado no lugar onde ele apoiava a mão pra subir.", target: marco(13) },
-  { title: "Alforje do contador de aves", text: "Subia a colina todo fim de tarde pra contar garças e parou aqui pra tirar uma pedra da bota. No alforje, um caderno de riscos, um por ave, e o desenho do mirante da garça com a hora marcada ao lado.", target: achado(17) },
+  { title: "Alforje do contador de aves", text: "Subia a colina todo fim de tarde pra contar garças e parou aqui pra tirar uma pedra da bota. No alforje, um caderno de riscos, um por ave, e o desenho da carroça do sal tombada, onde os corvos pousavam, com a hora marcada ao lado.", target: achado(19) },
   { title: "Alforje do falcoeiro sem falcão", text: "Perdeu o falcão numa tempestade e saiu atrás dele com a luva ainda no braço. No alforje, a luva velha, um capuz de couro e o desenho do mirante do falcão, com um X onde a ave costumava pousar.", target: achado(6) },
   { title: "Alforje do lenhador de mortas", text: "Procurava a árvore descascada mais alta do vale pra fazer dela um mastro e achou o caminho torto. No alforje, um serrote sem dentes e um rabisco da árvore do desertor, com a copa seca e um nome riscado no pé.", target: marco(22) },
-  { title: "Alforje da bordadeira de bandeiras", text: "Bordava estandartes pro Forte e andou por aqui atrás de linha vermelha. No alforje, carretéis, uma agulha torta e o desenho da estátua sem nome, com a boca bordada por cima de um rosto que ela imaginou.", target: marco(5) },
+  { title: "Alforje da bordadeira de bandeiras", text: "Bordava estandartes pro Forte e andou por aqui atrás de linha vermelha. No alforje, carretéis, uma agulha torta e o desenho da pedra que brilha de noite, com um fio vermelho bordado em volta de cada sulco.", target: achado(4) },
+  // rodada 16: quatro alforjes nos buracos da régua sem o cume, cada um com um alvo que nenhum outro alforje tem (`minorRewards.test.ts` confere)
+  { title: "Alforje do salgador de peles", text: "Salgava couro pra vender no varal da serra e largou o alforje sob uma raiz, com o sal ainda úmido. Dentro, um pedaço de couro com o desenho do varal onde ele trocava pele por sal, e uma conta de dois por um.", target: marco(1) },
+  { title: "Alforje do escrivão de epitáfios", text: "Passava de menir em menir copiando o que os mortos riscavam e perdeu o alforje no caminho. Dentro, um caderno com o menir da beira oeste, as três mãos copiadas uma abaixo da outra e a quarta linha em branco.", target: marco(0) },
+  { title: "Alforje do calafate", text: "Calafetava bote de pescador e parou aqui pra comer. No alforje, estopa, piche seco e o desenho do bote encalhado rio acima, com o baú do barqueiro marcado por um prego torto.", target: achado(3) },
+  { title: "Alforje do entalhador de runas", text: "Entalhava sulcos de pedra em pedra e jurava que um deles falava. No alforje, o cinzel gasto e o desenho da pedra rúnica do vau, com um dedo traçado sobre o sulco que respondia de noite.", target: achado(14) },
 ];
 
 /**
@@ -151,6 +156,16 @@ export const TOCA_TEXTS: Readonly<Record<Exclude<TocaOutcome, "esconderijo">, re
     "A toca é de uma coruja pequena, que abre um olho, avalia você e o fecha de novo. Você toma isso por licença.",
     "Pegadas de lebre em volta da toca e pelo macio no fundo, ainda morno. Você sai com a sensação de ter chegado cedo demais.",
     "Um casal de martas: a mãe de guarda, o filhote de olhos fechados. Ela encara você por muito tempo, e você faz uma reverência torta antes de ir.",
+    // rodada 16
+    "Um ninho de pica-pau no tronco oco de uma bétula, com um filhote que já tem a cabeça vermelha. Ele grita pedindo comida, e você sai pra não ser confundido com a mãe.",
+    "Duas lebres pequenas se apertam no fundo da toca, de orelha caída. A mãe espia de longe, e você se afasta devagar, de costas.",
+    "Uma ninhada de doninhas brinca na entrada, mordendo a própria cauda. Elas não têm medo de bota nenhuma.",
+    "O ninho de um cuco fora de casa: um ovo grande demais no meio de ovos pequenos. Ninguém na toca percebeu, ou ninguém quis perceber.",
+    "Filhotes de texugo dormem em pilha sobre um colchão de folha seca. Um deles ronca, e você ri baixo e vai embora.",
+    "A toca está cheia de penas de pato, e uma cai na sua mão. Você a guarda atrás da orelha e segue.",
+    "Um casal de corujas-do-mato guarda três ovos no fundo escuro da toca. Os dois olham pra você sem piscar, e você devolve o olhar com respeito.",
+    "Pegadas minúsculas de raposa saem da toca em fila e somem na grama. Os filhotes estão aprendendo a andar, e você chegou na aula.",
+    "Um ninho de vespa de papel pende do teto da entrada, quieto como um sino. Você passa por baixo sem respirar.",
   ],
 };
 
@@ -167,8 +182,8 @@ export const ERVA_TEXTS: readonly string[] = [
 ];
 
 /**
- * 6 jiraus de caçador (os usáveis de mata, na ordem de `minors()`): subir dá a vista, que marca no mapa um lugar a ~100 m, o do
- * texto. O alvo bate com o rumo e a distância do jirau (`minor.test.ts` confere que ficam entre 70 e 220 m e o rumo do texto).
+ * 12 jiraus de caçador (os usáveis de mata, na ordem de `minors()`; 6 da rodada 14 e 6 da 16): subir dá a vista, que marca no mapa um lugar a ~100 m, o do
+ * texto. O alvo bate com o rumo e a distância do jirau (`minor.test.ts` confere que ficam entre 70 e 220 m e que o texto diz o ponto cardeal CALCULADO do vetor).
  */
 export const JIRAU_NOTES: readonly PointNote[] = [
   { title: "Jirau do pastor", text: "Do alto, ao sul, um monte baixo cercado de pedras em fileira, como ovelhas contadas: a cova do pastor. Alguém riscou o rumo na tábua do piso, com a unha.", target: achado(2) },
@@ -177,9 +192,16 @@ export const JIRAU_NOTES: readonly PointNote[] = [
   { title: "Jirau do contrabandista", text: "A nordeste, um tapume torto entre as árvores e, atrás dele, a sombra de caixotes: a toca do contrabandista. O piso está limpo de folha, como se alguém subisse todo dia.", target: achado(10) },
   { title: "Jirau da atalaia", text: "Ao norte, acima da copa, os dentes de uma torre sem teto: a atalaia velha. Quem armou o jirau queria o mesmo que a guarnição: ver quem vem antes de ser visto.", target: achado(21) },
   { title: "Jirau do mascate", text: "A nordeste, duas rodas de carroça viradas pro céu, brilhando no meio do mato: a carroça do mascate. A escada tem um degrau novo, de quem sobe e desce com pressa.", target: achado(7) },
+  // rodada 16: seis jiraus; o texto diz o rumo (`minor.test.ts` confere contra o vetor de verdade) e o alvo fica entre 70 e 220 m
+  { title: "Jirau do vigia da noite", text: "A leste, entre os troncos, uma pedra baixa cujos sulcos acendem de noite como brasa fria: a Pedra da Última Palavra. Na tábua do piso alguém riscou um tracinho por noite em que a viu brilhar, e parou no vigésimo.", target: achado(4) },
+  { title: "Jirau do lavrador de caixotes", text: "A leste, fora da trilha, o telhado de lona de uma barraca e uma pilha de caixotes: o esconderijo dos falsos caçadores. Do alto se vê que a fumaça de lá só sobe à tarde, quando ninguém devia estar cozinhando.", target: achado(16) },
+  { title: "Jirau do guarda de pedras", text: "A noroeste, na campina, um montinho de pedras na cabeceira de uma cova: a do peregrino. Alguém armou o jirau só pra vigiar essa pilha e anotou na guarda quantas pedras sumiram a cada lua.", target: achado(8) },
+  { title: "Jirau do viúvo", text: "A sudeste, na margem do rio, um bote de barriga pra cima e um baú junto: o do pescador afogado. Na tábua do piso, a marca de uma bota molhada, de quem subiu pra ver se ele voltava.", target: achado(15) },
+  { title: "Jirau do contador de gralhas", text: "A noroeste, na crista, um pano rasgado se agita num marco de pedras: o mirante da gralha. Quem armou o jirau contou a gralha pousando ali sempre na mesma hora e riscou a hora na guarda.", target: achado(1) },
+  { title: "Jirau do desenhista de garças", text: "Ao sul, num morro perto do lago, um marco e um estandarte rasgado: o mirante da garça. Dá pra ver as garças pousando uma a uma, e na guarda alguém desenhou cada uma com a perna levantada.", target: achado(17) },
 ];
 
-/** 6 árvores ocas com colmeia: o mel é o aviso curto na tela (cura; com a vida cheia, vira um pouco de XP). */
+/** 29 árvores ocas com colmeia: o mel é o aviso curto na tela (as seis de palha curam; as outras enchem o fôlego e dão um pouco de XP). */
 export const COLMEIA_TEXTS: readonly string[] = [
   "O mel escorre do tronco oco, escuro e grosso. As abelhas, de mau humor, deixam você tirar um favo.",
   "Um favo inteiro, ainda morno de sol, sai do oco da árvore. É doce a ponto de fechar a garganta.",
@@ -187,14 +209,14 @@ export const COLMEIA_TEXTS: readonly string[] = [
   "No oco, o mel é tão escuro que parece breu. Tem gosto de resina e de verão.",
   "Fumaça de palha seca acalma as abelhas, e o favo sai sem uma ferroada. O mel cola nos dedos por duas horas.",
   "Alguém já levou metade do favo e amarrou um pano de agradecimento no tronco. Você deixa a outra metade pra ele e leva uma colherada.",
-  // rodada 15: dezessete árvores ocas, ao pé de trilha (o mel cura um pouco, ou vira XP com a vida cheia)
+  // rodada 15: dezessete árvores ocas, ao pé de trilha (desde a rodada 16 enchem o fôlego, não a vida)
   "O mel escorre pela casca do tronco oco e pinga nas samambaias. Você raspa um favo com a lâmina da faca.",
   "Um enxame zumbe baixo na rachadura da árvore. Com a mão devagar, você tira um favo pequeno e deixa o resto.",
   "A rainha fez a casa dentro de um raio velho, no meio do tronco. O mel tem um gosto de fumaça que ninguém nunca explicou.",
   "Alguém marcou a árvore com três cortes de machado, o jeito antigo de dizer que o mel é de quem precisa. Você precisa um pouco.",
   "O favo está duro de tão velho, mas o miolo ainda é macio e doce. Você mastiga devagar, sem pressa e sem abelha.",
   "Duas abelhas pousam na sua mão e saem sem picar. Você toma isso por licença e tira um favo do oco.",
-  "O vento quebrou o tronco e deixou o mel à mostra, como uma ferida dourada. Cura mais do que parece.",
+  "O vento quebrou o tronco e deixou o mel à mostra, como uma ferida dourada. Dá mais fôlego do que parece.",
   "Uma teia guarda a boca do oco. Atrás dela, o mel quente e grosso e um zumbido de quem trabalha sem folga.",
   "Mel de flor de urze, escuro e quase amargo no fim. Dizem que o vale inteiro cabe numa colherada, e hoje cabe.",
   "A colmeia tem o peso de uma bota cheia quando você a puxa. O favo vem inteiro, e você divide com o mato, por educação.",
@@ -205,9 +227,16 @@ export const COLMEIA_TEXTS: readonly string[] = [
   "O favo cai no chão e racha. Você pega o pedaço maior e come em pé, com o zumbido ainda em volta dos ouvidos.",
   "Um fio de mel pende do galho como uma corda dourada. Você o enrola no dedo e lambe, e as abelhas fingem não ver.",
   "No tronco, o enxame é um relógio: sobe de manhã, desce de tarde. Você chega na hora de descer e tira um favo.",
+  // rodada 16: seis árvores ocas, também ao pé de trilha (enchem o fôlego, não a vida)
+  "A árvore oca à beira da trilha tem a rachadura cheia de cera nova. O favo sai macio, e a abelha que sobrou te acompanha por dez passos.",
+  "O tronco partido ao meio mostra o favo como um coração dourado. Você corta uma fatia fina e fecha a fenda com barro, pra não escorrer.",
+  "As abelhas estão quietas de frio, amontoadas num cacho escuro. Você tira um pedaço da borda do favo sem acordar nenhuma.",
+  "Um galho caiu sobre a colmeia e a protegeu da chuva. O mel por baixo está limpo, e a madeira cheira a incenso.",
+  "No oco, entre duas teias, o favo brilha como vidro. Você prova, e o doce vem com um fundo de casca de árvore.",
+  "Alguém deixou uma colher de pau enfiada no oco, com o cabo gasto de tantas mãos. Você a usa e a devolve ao lugar.",
 ];
 
-/** 6 ossadas de alce: só XP e a nota. */
+/** 29 ossadas de alce: a nota e XP, e o focinho do crânio aponta o achado ou lugar por descobrir mais perto (`boneReveal`, em `scout.ts`). */
 export const OSSADA_NOTES: readonly Note[] = [
   { title: "Alce do inverno longo", text: "A galhada tem catorze pontas, e uma está lascada de pancada em pedra. Quem o caçou deixou o crânio inteiro: respeito, ou medo de que ele levantasse." },
   { title: "Alce de duas mortes", text: "Duas flechas de mãos diferentes entre as costelas, de gente que nunca se encontrou. Cada caçador jurou, depois, que o alce era dele." },
@@ -233,6 +262,13 @@ export const OSSADA_NOTES: readonly Note[] = [
   { title: "A ossada e o corvo", text: "Um corvo velho vigia a galhada de um galho próximo e não sai da frente quando você chega. Alguém o deixou de guarda, e ele ainda não foi dispensado." },
   { title: "Mãe e cria", text: "Dois crânios lado a lado, um pequeno e um grande, mortos no mesmo inverno. Alguém empilhou pedras redondas em volta, sem dizer uma palavra." },
   { title: "Alce de fita azul", text: "Uma fita azul amarrada numa ponta da galhada, desbotada até quase branca. As vermelhas são de bom agouro. A azul é de quem perdeu alguém, e ninguém explica a cor." },
+  // rodada 16: seis ossadas que apontam (o focinho do crânio mostra o achado ou lugar por descobrir mais perto, a 40 a 150 m: `boneReveal` em `scout.ts`)
+  { title: "Alce de galhada torta", text: "Um lado da galhada cresceu dobrado, preso numa forquilha quando o bicho ainda era novo. Ele viveu assim, de cabeça torta, e os caçadores o respeitaram por isso." },
+  { title: "Alce do primeiro gelo", text: "O gelo pegou o bicho em pé. Os ossos ficaram na posição mesmo depois do degelo, como uma estátua que alguém esqueceu de desmontar." },
+  { title: "Crânio de três buracos", text: "Três furos limpos no osso, de três virotes de três mãos diferentes. O alce levou os três e ainda andou até aqui, e é isso que os caçadores contam quando querem calar uma discussão." },
+  { title: "O alce da linha", text: "Os ossos formam uma linha comprida no chão, como se o bicho tivesse querido atravessar o mato de uma vez. Nenhuma ponte, nenhum rio: só o mato e o fim da linha." },
+  { title: "Alce da neve funda", text: "A neve funda o prendeu e a mata fez o resto. Na primavera sobraram os ossos e um ninho de pássaro dentro do crânio, que ninguém tira." },
+  { title: "Alce de pelo claro", text: "Um tufo de pelo branco ainda preso a uma lasca de costela, raro num alce da mata. Quem passa por aqui toca de leve, pra ver se é de verdade, e é." },
 ];
 
 /**

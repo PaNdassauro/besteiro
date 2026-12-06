@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { createGame, step } from "../lib/game";
 import { NO_INPUT } from "../lib/player";
 import { DuelLayer } from "./duelLayer";
-import { FIGURE_GEO_MATERIAL, NO_OUTLINE_LAYER } from "./obra";
+import { HOSTILE_GEO_MATERIAL, NO_OUTLINE_LAYER } from "./obra";
 import { GLOW_COLOR } from "./world/siteMeshes";
 
 const DT = 1 / 120;
@@ -82,14 +82,14 @@ describe("DuelLayer", () => {
       return list;
     };
 
-    it("tem poucas malhas (corpo instanciado) e toda malha da camada 0 tem geoMaterial de figura", () => {
+    it("tem poucas malhas (corpo instanciado) e toda malha da camada 0 tem geoMaterial de figura hostil (o dragão é inimigo em todos os modos)", () => {
       const layer = new DuelLayer();
       const meshes = meshesOf(layer);
       expect(meshes.length).toBeLessThanOrEqual(50); // eram ~280 chamadas de desenho
       const inst = meshes.filter((m) => m instanceof THREE.InstancedMesh);
       expect(inst.length).toBeGreaterThanOrEqual(3); // tronco, placas e espinhos
       for (const m of meshes) {
-        if (m.layers.mask === 1) expect(m.userData.geoMaterial).toBe(FIGURE_GEO_MATERIAL);
+        if (m.layers.mask === 1) expect(m.userData.geoMaterial).toBe(HOSTILE_GEO_MATERIAL);
         else expect(m.userData.geoMaterial).toBeUndefined();
       }
     });

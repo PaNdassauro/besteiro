@@ -1,16 +1,11 @@
-import { beforeEach, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { dodgeMissFor, MEDIAN_BOT, PERFECT_BOT, SLOW_BOT, TELL_SENSE } from "./bot";
-import { ARRIVAL_FLASKS_SPENT, armorTiers, botDuel, loadoutAt, mainOnlyLoad, MAIN_ONLY_XP, measureLineage, measureLoad, measureRound, valleyXp } from "./duelBot";
+import { ARRIVAL_FLASKS_SPENT, armorTiers, botDuel, loadoutAt, mainOnlyLoad, MAIN_ONLY_XP, measureLoad, measureRound, type RoundStats, valleyXp } from "./duelBot";
 import { createDragon, damageMult, haste, strongestBlow, tellScale } from "./dragon";
 import { createOverworld } from "./overworld";
 import { duelBoltDamage, PEDRA_BOLT_BONUS, SCALE_DEBT_MAX } from "./rpg/story";
 import { T } from "./tuning";
 import { baseStats } from "./upgrades";
-
-// Cada teste daqui é uma conta síncrona de dezenas de segundos. Sem devolver a vez ao laço de eventos entre um e
-// outro, o worker do vitest não responde ao processo pai por mais de 60 s e a corrida sai com erro mesmo com tudo
-// passando ("Timeout calling onTaskUpdate"). Um setTimeout antes de cada teste devolve a vez.
-beforeEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 /**
  * A linhagem de dragões (rodadas 1 a 9), jogada por TRÊS bots da arena, uma rodada depois da outra, com o que o
@@ -41,46 +36,65 @@ const BASE_XP = valleyXp(createOverworld().combat.actors.map((a) => a.kind));
 const ROUNDS = 9;
 
 describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot mediano e bot lento", () => {
-  const P = measureLineage(ROUNDS, SEEDS, BASE_XP, PERFECT_BOT);
-  const M = measureLineage(ROUNDS, SEEDS, BASE_XP, MEDIAN_BOT);
-  const S = measureLineage(ROUNDS, SEEDS, BASE_XP, SLOW_BOT);
+  // Cada medida é um `it` (uma rodada de um bot, 16 sementes: uns segundos), não uma conta de minutos na hora de coletar os testes; as
+  // asserções de baixo leem o que as medidas guardaram. A conta é a de `measureLineage` (cada derrota esperada vira escama perdida nas rodadas seguintes).
+  const P: RoundStats[] = [];
+  const M: RoundStats[] = [];
+  const S: RoundStats[] = [];
+  const BOTS = [["perfeito", PERFECT_BOT, P], ["mediano", MEDIAN_BOT, M], ["lento", SLOW_BOT, S]] as const;
+  const deaths = new Map<string, number>(BOTS.map(([name]) => [name, 0]));
   const MAIN = mainOnlyLoad();
-  const MAIN_P = measureLoad(1, SEEDS, MAIN, PERFECT_BOT);
-  const MAIN_M = measureLoad(1, SEEDS, MAIN, MEDIAN_BOT);
-  const MAIN_S = measureLoad(1, SEEDS, MAIN, SLOW_BOT);
-  const cell = (m: (typeof P)[number]): string => `${m.wins}/${m.n} ${m.seconds.toFixed(0)}s ${(m.lifeLost * 100).toFixed(0)}%`;
-  const table =
+  const MAIN_ROWS: RoundStats[] = [];
+  const MAIN_BOTS = [PERFECT_BOT, MEDIAN_BOT, SLOW_BOT] as const;
+  const cells = BOTS.flatMap(([name]) => Array.from({ length: ROUNDS }, (_, i) => [name, i + 1] as const));
+  it.each(cells)("mede a linhagem: bot %s, rodada %i", (name, round) => {
+    const bot = BOTS.find(([n]) => n === name);
+    if (!bot) throw new Error(name);
+    const [, skill, rows] = bot;
+    const m = measureRound(round, SEEDS, BASE_XP, skill, deaths.get(name) ?? 0);
+    rows.push(m);
+    const p = m.wins / m.n;
+    deaths.set(name, (deaths.get(name) ?? 0) + (p > 0 ? (1 - p) / p : SCALE_DEBT_MAX));
+    expect(rows).toHaveLength(round);
+  }, 240000);
+  it.each([0, 1, 2])("mede o perfil só a missão principal, rodada 1: bot %i (perfeito, mediano, lento)", (i) => {
+    MAIN_ROWS.push(measureLoad(1, SEEDS, MAIN, MAIN_BOTS[i]));
+    expect(MAIN_ROWS).toHaveLength(i + 1);
+  }, 240000);
+  const [MAIN_P, MAIN_M, MAIN_S] = [0, 1, 2].map((i) => ({ get v(): RoundStats { return MAIN_ROWS[i]; } }));
+  const cell = (m: RoundStats): string => `${m.wins}/${m.n} ${m.seconds.toFixed(0)}s ${(m.lifeLost * 100).toFixed(0)}%`;
+  const table = (): string =>
     [...Array(ROUNDS).keys()].map((i) => `r${i + 1} P ${cell(P[i])} | M ${cell(M[i])} | S ${cell(S[i])}`).join("\n") +
-    `\nsó a missão principal, r1: P ${cell(MAIN_P)} (maior vitória ${MAIN_P.longestWin.toFixed(0)}s) | M ${cell(MAIN_M)} (${MAIN_M.longestWin.toFixed(0)}s) | S ${cell(MAIN_S)} (${MAIN_S.longestWin.toFixed(0)}s)`;
-  const rates = (rows: typeof M): number[] => rows.map((m) => m.wins);
+    `\nsó a missão principal, r1: P ${cell(MAIN_P.v)} (maior vitória ${MAIN_P.v.longestWin.toFixed(0)}s) | M ${cell(MAIN_M.v)} (${MAIN_M.v.longestWin.toFixed(0)}s) | S ${cell(MAIN_S.v)} (${MAIN_S.v.longestWin.toFixed(0)}s)`;
+  const rates = (rows: readonly RoundStats[]): number[] => rows.map((m) => m.wins);
 
   it("bot perfeito: vence todas as sementes em todas as rodadas de 1 a 9 (o teto; senão a linhagem é impossível)", () => {
-    P.forEach((m, i) => expect(m.wins, `rodada ${i + 1}\n${table}`).toBe(SEEDS.length));
+    P.forEach((m, i) => expect(m.wins, `rodada ${i + 1}\n${table()}`).toBe(SEEDS.length));
   });
 
   it("bot mediano, rodada 1: vence ao menos 14 de 16, a luta dura ao menos 30 s e ele perde ao menos 25% da vida máxima", () => {
-    expect(M[0].wins, table).toBeGreaterThanOrEqual(14);
-    expect(M[0].seconds, table).toBeGreaterThanOrEqual(30);
-    expect(M[0].lifeLost, table).toBeGreaterThanOrEqual(0.25);
+    expect(M[0].wins, table()).toBeGreaterThanOrEqual(14);
+    expect(M[0].seconds, table()).toBeGreaterThanOrEqual(30);
+    expect(M[0].lifeLost, table()).toBeGreaterThanOrEqual(0.25);
   });
 
   it("bot lento (reação 0,4 s), rodada 1: vence ao menos 12 de 16", () => {
-    expect(S[0].wins, table).toBeGreaterThanOrEqual(12);
+    expect(S[0].wins, table()).toBeGreaterThanOrEqual(12);
   });
 
   it("mediano: a sequência de vitórias é não crescente da rodada 1 à 9, com folga de no máximo +1 vitória entre vizinhas (ruído de 16 sementes), e não cai mais de 6/16 de uma vez", () => {
     const w = rates(M);
     for (let i = 1; i < ROUNDS; i++) {
-      expect(w[i] - w[i - 1], `rodada ${i + 1} sobe mais que o ruído\n${table}`).toBeLessThanOrEqual(1);
-      expect(w[i - 1] - w[i], `rodada ${i + 1} cai demais\n${table}`).toBeLessThanOrEqual(6);
+      expect(w[i] - w[i - 1], `rodada ${i + 1} sobe mais que o ruído\n${table()}`).toBeLessThanOrEqual(1);
+      expect(w[i - 1] - w[i], `rodada ${i + 1} cai demais\n${table()}`).toBeLessThanOrEqual(6);
     }
   });
 
   it("lento: cai aos poucos (sobe no máximo 2 e cai no máximo 6 entre rodadas vizinhas)", () => {
     const w = rates(S);
     for (let i = 1; i < ROUNDS; i++) {
-      expect(w[i] - w[i - 1], `rodada ${i + 1} sobe demais\n${table}`).toBeLessThanOrEqual(2);
-      expect(w[i - 1] - w[i], `rodada ${i + 1} cai demais\n${table}`).toBeLessThanOrEqual(6);
+      expect(w[i] - w[i - 1], `rodada ${i + 1} sobe demais\n${table()}`).toBeLessThanOrEqual(2);
+      expect(w[i - 1] - w[i], `rodada ${i + 1} cai demais\n${table()}`).toBeLessThanOrEqual(6);
     }
   });
 
@@ -96,7 +110,7 @@ describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot medi
   it("ablação do erro de esquiva: mesmo bot, mesmo resto, esquiva perfeita (0% de erro) contra 60% de erro, rodada 9: a taxa de vitória cai ao menos 4 em 16", () => {
     const perfect = measureRound(9, SEEDS, BASE_XP, { ...MEDIAN_BOT, dodgeMiss: 0 });
     const sloppy = measureRound(9, SEEDS, BASE_XP, { ...MEDIAN_BOT, dodgeMiss: 0.6 });
-    expect(perfect.wins - sloppy.wins, `esquiva perfeita ${perfect.wins}/16, 60% de erro ${sloppy.wins}/16\n${table}`).toBeGreaterThanOrEqual(4);
+    expect(perfect.wins - sloppy.wins, `esquiva perfeita ${perfect.wins}/16, 60% de erro ${sloppy.wins}/16\n${table()}`).toBeGreaterThanOrEqual(4);
   });
 
   // O aviso passou a pesar (rodada 11). Antes o rasante NUNCA acertava ninguém, nem quem ficava parado (a âncora ficava em
@@ -105,24 +119,27 @@ describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot medi
   // iniciais do voo (`dragon.ts`), e `roundDamage` 0,26 → 0,23, `roundHaste` 0,35 → 0,25 e `roundTell` 0,05 → 0,03
   // (`tools/calibra-dragao.ts`): mediano 155, lento 105 de 192. Rodada 12: espera variável depois do aviso (`holdMax`) e sopro
   // que antecipa só `fireLead` 0,2 do passo, com `roundHaste` 0,25 → 0,33: mediano 155, lento 109 de 192. Sementes 1 a 64 fixas, rodadas 7 a 9.
+  // uma medida por `it` (64 duelos de um bot numa rodada: uns 10 s), o total fica no cache de baixo
+  const SEEDS64 = Array.from({ length: 64 }, (_, i) => i + 1);
+  const shortTell = new Map<string, number>();
+  const shortCells = [7, 8, 9].flatMap((round) => ["mediano", "lento"].map((bot) => [round, bot] as const));
+  it.each(shortCells)("aviso curto: mede a rodada %i, bot %s, sementes 1 a 64", (round, bot) => {
+    shortTell.set(`${round}|${bot}`, measureRound(round, SEEDS64, BASE_XP, bot === "lento" ? SLOW_BOT : MEDIAN_BOT).wins);
+    expect(shortTell.size).toBeGreaterThan(0);
+  }, 240000);
+
   it("aviso curto: com 64 sementes fixas (1 a 64) nas rodadas 7 a 9, o lento vence ao menos 8 duelos a menos que o mediano", () => {
-    const seeds = Array.from({ length: 64 }, (_, i) => i + 1);
-    let median = 0;
-    let slow = 0;
-    for (const round of [7, 8, 9]) {
-      median += measureRound(round, seeds, BASE_XP, MEDIAN_BOT).wins;
-      slow += measureRound(round, seeds, BASE_XP, SLOW_BOT).wins;
-    }
-    expect(slow, `mediano ${median}/192, lento ${slow}/192`).toBeLessThanOrEqual(median - 8);
+    const sum = (bot: string): number => [7, 8, 9].reduce((a, round) => a + (shortTell.get(`${round}|${bot}`) ?? 0), 0);
+    expect(sum("lento"), `mediano ${sum("mediano")}/192, lento ${sum("lento")}/192`).toBeLessThanOrEqual(sum("mediano") - 8);
   });
 
   it("na rodada 9 o lento ainda vence ao menos 2 de 16", () => {
-    expect(S[ROUNDS - 1].wins, table).toBeGreaterThanOrEqual(2);
+    expect(S[ROUNDS - 1].wins, table()).toBeGreaterThanOrEqual(2);
   });
 
   it("nenhuma luta vencida passa de 150 s (os três bots, rodadas 1 a 9)", () => {
     for (const [name, rows] of [["perfeito", P], ["mediano", M], ["lento", S]] as const) {
-      rows.forEach((m, i) => expect(m.longestWin, `${name} rodada ${i + 1}\n${table}`).toBeLessThanOrEqual(150));
+      rows.forEach((m, i) => expect(m.longestWin, `${name} rodada ${i + 1}\n${table()}`).toBeLessThanOrEqual(150));
     }
   });
 
@@ -141,14 +158,14 @@ describe("a linhagem de dragões, rodadas 1 a 9: bot perfeito (o teto), bot medi
     expect(MAIN.boltBonus).toBe(0);
     expect(MAIN.dmgTaken).toBe(1);
     expect(MAIN.pedra).toBe(true);
-    expect(MAIN_P.wins, table).toBe(SEEDS.length);
-    expect(MAIN_M.wins, table).toBeGreaterThanOrEqual(8);
-    expect(MAIN_M.wins, table).toBeLessThanOrEqual(13);
-    for (const m of [MAIN_P, MAIN_M, MAIN_S]) expect(m.longestWin, table).toBeLessThanOrEqual(110);
+    expect(MAIN_P.v.wins, table()).toBe(SEEDS.length);
+    expect(MAIN_M.v.wins, table()).toBeGreaterThanOrEqual(8);
+    expect(MAIN_M.v.wins, table()).toBeLessThanOrEqual(13);
+    for (const m of [MAIN_P.v, MAIN_M.v, MAIN_S.v]) expect(m.longestWin, table()).toBeLessThanOrEqual(110);
     // e é mais difícil que o vale fechado, que segue com luta de verdade
-    expect(MAIN_M.wins, table).toBeLessThan(M[0].wins);
-    expect(MAIN_M.seconds, table).toBeGreaterThan(M[0].seconds);
-    expect(MAIN_ONLY_XP, table).toBeLessThan(BASE_XP);
+    expect(MAIN_M.v.wins, table()).toBeLessThan(M[0].wins);
+    expect(MAIN_M.v.seconds, table()).toBeGreaterThan(M[0].seconds);
+    expect(MAIN_ONLY_XP, table()).toBeLessThan(BASE_XP);
   });
 
   it("nenhum golpe do dragão mata de uma vez: de 1 a 9, o maior golpe tira no máximo 60% da vida cheia do besteiro equipado (40% nas rodadas 1 e 2)", () => {

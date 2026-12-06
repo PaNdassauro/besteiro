@@ -4,12 +4,11 @@ import { isHolding, SPINE_N, type Dragon, type DragonMode } from "../lib/dragon"
 import { kindFor } from "../lib/kinds";
 import type { V3 } from "../lib/vec";
 import { NO_OUTLINE_LAYER } from "./ascii";
-import { FIGURE_GEO_MATERIAL, HOSTILE_GEO_MATERIAL } from "./obra";
+import { HOSTILE_GEO_MATERIAL } from "./obra";
 import { scaleTexture } from "./textures";
 import { GLOW_COLOR } from "./world/siteMeshes";
 
 /** Modos em que o golpe está armado (aviso ou golpe): só neles o aro do dragão é acento. */
-const ARMED: ReadonlySet<DragonMode> = new Set<DragonMode>(["breathTell", "breath", "swoopTell", "swoop", "slamDive"]);
 /**
  * A segunda deixa, em 1 bit: enquanto ele segura a pose depois do aviso, a brasa da garganta pulsa depressa (`hold`,
  * rad/s, com esta amplitude); no instante em que solta o golpe, olhos e brasa estouram `gain` vezes por `seconds`.
@@ -304,8 +303,6 @@ export class DragonModel {
   private legRings: { ring: number; group: THREE.Group }[] = [];
   private bodyMesh: THREE.InstancedMesh;
   /** Malhas com marca de figura no passe de geometria, e se o aro delas está em acento agora. */
-  private figure: THREE.Mesh[] = [];
-  private armed = false;
   private lastMode: DragonMode | null = null;
   /** segundos que restam do estouro da segunda deixa */
   private snapLeft = 0;
@@ -349,12 +346,12 @@ export class DragonModel {
     this.wingClaws = claws;
     this.group.add(this.head, this.wingRoot);
     // no mundo aberto o dragão é figura: o filtro abre um aro de papel que o separa da serra e das nuvens
-    // (a arena antiga, com o outro filtro, ignora isso). O aro só vira acento com o golpe armado: ver `update`
+    // (a arena antiga, com o outro filtro, ignora isso). Figura hostil o tempo todo: de noite é tinta com contorno em
+    // papel; o aviso do golpe são os olhos e a brasa da garganta, não um aro em acento
     this.group.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh || m.layers.mask !== 1) return;
-      m.userData.geoMaterial = FIGURE_GEO_MATERIAL;
-      this.figure.push(m);
+      m.userData.geoMaterial = HOSTILE_GEO_MATERIAL;
     });
   }
 
@@ -567,13 +564,6 @@ export class DragonModel {
    */
   update(d: Dragon, clock: number, dt: number, cam?: THREE.Vector3): void {
     const dead = d.mode === "dead";
-    // o acento é do golpe armado: o aviso (paira de boca aberta, empina) e o golpe em si
-    const armed = ARMED.has(d.mode);
-    if (armed !== this.armed) {
-      this.armed = armed;
-      const geo = armed ? HOSTILE_GEO_MATERIAL : FIGURE_GEO_MATERIAL;
-      for (const m of this.figure) m.userData.geoMaterial = geo;
-    }
     const kind = kindFor(d.level);
     this.skin.color.set(dead ? 0x5a5a5a : d.enraged ? kind.fury : kind.color);
     this.skin.emissive.setScalar(Math.min(0.4, d.flash * 4));

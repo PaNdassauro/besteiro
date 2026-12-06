@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { minors } from "../../lib/world/minor";
 import { allSites, WAYMARKS } from "../../lib/world/sites";
 import { CUT_GEO_MATERIAL } from "../obra";
-import { buildSites, CUT_PREFIX } from "./siteMeshes";
+import { buildSites, CUT_PREFIX, farGlowMaterial, GLOW_FAR, glowReach, setGlowDay } from "./siteMeshes";
 
 describe("miúdos e marcos recortados do chão", () => {
   const sites = allSites();
@@ -28,5 +28,38 @@ describe("miúdos e marcos recortados do chão", () => {
     expect(marked.length).toBeGreaterThan(0);
     expect(marked.every((m) => m.name.startsWith(`sites:${CUT_PREFIX}`))).toBe(true);
     expect(meshes.filter((m) => m.name.startsWith(`sites:${CUT_PREFIX}`)).length).toBe(marked.length);
+  });
+});
+
+describe("alcance da brasa do mundo (GLOW_FAR): de dia ponto com dono, de noite chamariz", () => {
+  it("de dia a brasa de peça só se desenha de perto e a da torre de mais longe; de noite as duas alcançam longe", () => {
+    expect(glowReach("piece", 1)).toBe(GLOW_FAR.piece.day);
+    expect(glowReach("piece", 0)).toBe(GLOW_FAR.piece.night);
+    expect(GLOW_FAR.piece.day).toBeLessThanOrEqual(66); // a fogueira a 66 m, de dia, era vermelho sem dono (print 33)
+    expect(GLOW_FAR.tower.day).toBeGreaterThan(GLOW_FAR.piece.day);
+    expect(GLOW_FAR.piece.night).toBeGreaterThan(GLOW_FAR.tower.day);
+    expect(GLOW_FAR.tower.night).toBeGreaterThan(GLOW_FAR.piece.night);
+  });
+  it("anda de um ao outro sem saltar e não sai da faixa com o tanto de dia fora de 0..1", () => {
+    let prev = glowReach("piece", 0);
+    for (let k = 1; k <= 20; k++) {
+      const v = glowReach("piece", k / 20);
+      expect(v).toBeLessThan(prev);
+      prev = v;
+    }
+    expect(glowReach("tower", -3)).toBe(GLOW_FAR.tower.night);
+    expect(glowReach("tower", 7)).toBe(GLOW_FAR.tower.day);
+  });
+  it("o material descarta por profundidade com o uniform do seu tipo", () => {
+    const m = farGlowMaterial("piece");
+    const shader = { uniforms: {} as Record<string, { value: number }>, fragmentShader: "void main() {\n}" };
+    m.onBeforeCompile(shader as unknown as Parameters<typeof m.onBeforeCompile>[0], undefined as unknown as Parameters<typeof m.onBeforeCompile>[1]);
+    expect(shader.fragmentShader).toContain("uniform float glowFar;");
+    expect(shader.fragmentShader).toContain("gl_FragCoord.w > glowFar) discard;");
+    setGlowDay(1);
+    expect(shader.uniforms.glowFar.value).toBe(GLOW_FAR.piece.day);
+    setGlowDay(0);
+    expect(shader.uniforms.glowFar.value).toBe(GLOW_FAR.piece.night);
+    setGlowDay(1);
   });
 });

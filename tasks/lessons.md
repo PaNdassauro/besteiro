@@ -190,3 +190,31 @@
   diferença pro 07 antigo era o instante da luta (lobos mais perto), não a regra. Antes de culpar a mudança, rode o
   controle com e sem ela. O conserto foi desfeito; o que o quadro mostra de verdade (lobo que não está armando golpe,
   de perto e de noite, sai em papel) é comportamento da rodada 14 e fica anotado pros críticos.
+
+## Rodada 16
+- **Sonda que passa de primeira precisa de controle e de dizer o que estava no quadro.** A da costura do ar ao
+  longe deu 0,0% de inversão porque a costura não estava na tela (câmera rasante: o raio anda 4,4 vezes a distância
+  perpendicular). A da figura contava como tinta o vazio atrás do plano. Toda sonda nova imprime a fração de papel
+  da janela (exige 10 a 90%) e roda o mesmo quadro sem a coisa medida.
+- **Passe por área apaga célula solta: marca pequena precisa de `keepTone`.** O grão do entardecer sumia inteiro no
+  MERGE até a amostra ir marcada como piso (`floored`). Vale pra qualquer marca de uma célula no chão.
+- **Marca presa ao chão: lugar no mundo, tamanho na tela.** Chão visto rasante é anisotrópico (uma célula de grade do
+  mundo a 8 m dá ~3,6 células de largura por 0,45 de altura). Célula de mundo inteira virou pedra preta; fração fixa
+  da célula ficou invisível. O ponto fica no centro da célula do mundo e mede-se em amostras (`dFdx`/`dFdy`).
+- **Malha nova no boneco passa pelo mesmo funil das outras.** O losango de aviso feito à mão quebrou três testes
+  (sem atributo de cor, altura acima da declarada, orçamento de triângulos do morto). Tudo que entra no modelo sai
+  do `Soup`, com `held`, e conta no orçamento.
+- **"Vermelho sem dono" pode ter dono: é uma peça vista de longe demais.** Antes de cortar no filtro, achar o dono
+  pela geometria (`quem.ts`: o que há ao longo da coluna da tela). Eram fogueira a 66 m, lanterna a 53 m e mastros de
+  achado a 69–193 m. O corte certo é por distância no MATERIAL (a brasa não entra na profundidade do filtro) e só de
+  dia: de noite a luz ao longe é o chamariz.
+- **Sombra comprida em 1 bit lê como vala.** A ideia de "tarde = sombra longa" já estava descartada no comentário do
+  `LIGHT_MIN_Y`; ler o comentário da constante antes de mexer nela poupou a leva.
+- Comentário de GLSL não leva crase: o shader mora numa template string e a crase fecha a string.
+- **Peça repetida pesa em toda cena.** 31 miúdos novos e três peças redesenhadas estouraram o teto de triângulos da
+  cena do dragão, que nem os mostra de perto: as malhas dos miúdos são uma só pro vale inteiro e o contador soma os
+  dois passes. Antes de multiplicar uma peça, contar triângulos por peça × quantas existem (colmeia e ossada tinham
+  ~410 cada, × 29). O conserto foi tirar o que nunca se vê (tampas, lados a mais), não subir o teto.
+- **Trabalhador que muda peça de lugar muda a régua de outro.** As canoas foram pra borda da mata (certo pra imagem)
+  e abriram dois pontos cegos na densidade, que era de outro trabalhador e já tinha sido medida. Quem junta roda a
+  suíte inteira DEPOIS do último trabalhador, não confia na medida que cada um fez no meio.

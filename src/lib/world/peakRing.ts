@@ -4,7 +4,7 @@
  * besteiro) mais uma folga: as pedras ficam LOGO FORA dele, então no duelo nada prende nem atrapalha a esquiva, e fora
  * do duelo elas colidem como pedra (`world.ts` registra `ringShapes`). Os vãos são largos de propósito (o vão é só
  * marcação: a regra já segura o jogador no raio), mas nenhum passa de `RING_MAX_GAP`: do lado da chegada, onde a trilha
- * corta a encosta e uma pedra alta não para em pé, o marco é BAIXO (`low`, ~1 m: pedra rasa). O dragão NÃO atravessa as
+ * corta a encosta e uma pedra alta não para em pé, o marco é BAIXO (`low`: pedra rasa, que ainda sobe a `LOW_CREST` acima do chão do cume pra se ver de dentro da arena). O dragão NÃO atravessa as
  * pedras: o rasante segue além do jogador, e ao chegar numa pedra alta desvia dela em planta, sem subir (`ringBlocks` e
  * `pushOutOfRing` em `dragon.ts`, folga `T.ringMargin`). O portal (duas pernas e um lintel) NÃO fica no anel: a trilha do pico (`peakTrail`) sobe em
  * espiral e chega tangente, e um portal no anel se veria de lado (dois pilares sobrepostos, sem vão). Também não fica
@@ -50,8 +50,14 @@ export const STONE_W: readonly [number, number] = [2, 2.6];
 export const STONE_D: readonly [number, number] = [1.4, 1.8];
 export const PORTAL_W = 2.6;
 export const PORTAL_D = 2.2;
-/** O marco baixo: pedra rasa de até `LOW_H` m acima do PRÓPRIO chão (não do cume), larga e funda, sem inclinar. */
+/**
+ * O marco baixo: pedra rasa de ao menos `LOW_H` m acima do PRÓPRIO chão, larga e funda, sem inclinar. Onde a encosta cai fundo
+ * (até 4,5 m abaixo do cume) isso deixava o topo abaixo do chão do cume e o marco sumia de quem está dentro da arena (de dentro, os
+ * marcos a 70° e 96° não se viam e o vão visível era de 79°): por isso o topo também sobe a `LOW_CREST` m acima do chão do CUME.
+ */
 export const LOW_H = 1.1;
+/** Altura mínima (m acima do chão do cume) do topo de um marco baixo: ao nível dos olhos de quem está na arena, pra ele se ver contra o céu. */
+export const LOW_CREST = 2;
 export const LOW_W: readonly [number, number] = [1.8, 2.4];
 export const LOW_D: readonly [number, number] = [1.3, 1.7];
 /** Inclinação máxima (rad) pra fora e de lado das soltas (~6°); o portal e os marcos baixos ficam retos. */
@@ -204,7 +210,7 @@ export function peakRing(): PeakRing {
     const low = best.s > RING_TALL_SLOPE;
     const w = low ? lerp(LOW_W, k(1)) : w0;
     const d = low ? lerp(LOW_D, k(2)) : d0;
-    const rise = low ? LOW_H : lerp(STONE_H, k(4)) + floor - ground; // a alta sobe ao nível do cume; a baixa, só do chão dela
+    const rise = low ? Math.max(LOW_H, floor + LOW_CREST - ground) : lerp(STONE_H, k(4)) + floor - ground; // a alta sobe ao nível do cume; a baixa, ao menos até LOW_CREST acima dele
     const top = ground + rise;
     return {
       x,

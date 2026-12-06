@@ -10,6 +10,8 @@ import {
   ALJAVA_BOLTS,
   ALJAVA_XP,
   CARNE_HEAL,
+  COLMEIA_XP,
+  COLMEIAS_DE_PALHA,
   ERVA_XP,
   ERVAS_PER_FLASK,
   ESCONDERIJO_GOLD,
@@ -18,6 +20,7 @@ import {
   MARCOS_CORE,
   MARCOS_FLAG,
   MARCOS_FLASKS,
+  MEL_HEAL,
   marcoReward,
   MARCOS_RULE,
   migrateMarcos,
@@ -132,11 +135,11 @@ describe("pistas dos miúdos: o alvo é fixo, existe e bate com o texto", () => 
   /** Até onde um alvo pode ficar do miúdo que aponta: 200 m, um terço da largura do vale (640 m), uns três minutos a pé. */
   const MAX_TARGET_M = 200;
 
-  it("são 67 os que apontam: 21 aljavas, 30 alforjes (7 da rodada 15), 10 esconderijos de toca e 6 jiraus, e os outros miúdos não apontam", () => {
-    expect(pointers).toHaveLength(67);
-    expect(pointers.filter((p) => p.m.kind === "jirau")).toHaveLength(6);
+  it("são 77 os que apontam: 21 aljavas, 34 alforjes (7 da rodada 15, 4 da 16), 10 esconderijos de toca e 12 jiraus (6 da 16), e os outros miúdos não apontam (as ossadas apontam, mas pelo rumo: `boneReveal`, não por alvo fixo)", () => {
+    expect(pointers).toHaveLength(77);
+    expect(pointers.filter((p) => p.m.kind === "jirau")).toHaveLength(12);
     expect(pointers.filter((p) => p.m.kind === "aljava")).toHaveLength(21);
-    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(30);
+    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(34);
     expect(pointers.filter((p) => p.m.kind === "toca")).toHaveLength(10);
   });
 
@@ -162,6 +165,40 @@ describe("pistas dos miúdos: o alvo é fixo, existe e bate com o texto", () => 
       expect(d, `${m.kind}#${m.id} -> ${JSON.stringify(t)}`).toBeLessThanOrEqual(MAX_TARGET_M);
       expect(d, `${m.kind}#${m.id}`).toBeGreaterThan(20);
     }
+  });
+
+  // Rodada 16 (Ragnar): três dos sete alforjes da 15 repetiam o alvo de outro (medidor de passos e aprendiz de mapas no marco 6; contador de aves e cego de
+  // feira no achado 17; bordadeira e vendedor de agulhas no marco 5), e dois mais antigos também (pastor de cabras e atravessador, no achado 10; cantador e
+  // contador de ninhos, no marco 7). Cada alforje tem agora o seu alvo, e este teste falha se dois apontarem pro mesmo.
+  it("nenhum alforje aponta pro mesmo alvo de outro alforje: cada viajante deixou um rabisco diferente", () => {
+    const alforjes = pointers.filter((p) => p.m.kind === "alforje");
+    const porAlvo = new Map<string, string[]>();
+    for (const { m, t } of alforjes) {
+      const k = JSON.stringify(t);
+      porAlvo.set(k, [...(porAlvo.get(k) ?? []), `alforje#${m.id} (${ALFORJE_NOTES.find((n) => n.text === minorText(m, all))?.title ?? "?"})`]);
+    }
+    const repetidos = [...porAlvo.entries()].filter(([, l]) => l.length > 1).map(([k, l]) => `${k}: ${l.join(" e ")}`);
+    expect(repetidos).toEqual([]);
+    expect(porAlvo.size).toBe(alforjes.length);
+  });
+
+  it("os cinco alforjes que repetiam alvo (rodadas 15 e antes) agora apontam pro que o texto descreve", () => {
+    const alvoDe = (titulo: string): MinorTarget => {
+      const n = ALFORJE_NOTES.find((q) => q.title === titulo);
+      if (!n) throw new Error(`sem ${titulo}`);
+      return n.target;
+    };
+    expect(alvoDe("Alforje do medidor de passos")).toEqual({ type: "achado", id: 5 }); // a cabana do ermitão mudo
+    expect(alvoDe("Alforje da bordadeira de bandeiras")).toEqual({ type: "achado", id: 4 }); // a pedra que brilha de noite
+    expect(alvoDe("Alforje do contador de aves")).toEqual({ type: "achado", id: 19 }); // a carroça do sal tombada
+    expect(alvoDe("Alforje do pastor de cabras")).toEqual({ type: "marco", index: 18 }); // o fogo do caçador de mata fechada
+    expect(alvoDe("Alforje do cantador de feira")).toEqual({ type: "marco", index: 20 }); // o totem de caveiras
+    // e os que ficaram com o alvo original seguem nele
+    expect(alvoDe("Alforje do aprendiz de mapas")).toEqual({ type: "marco", index: 6 });
+    expect(alvoDe("Alforje do vendedor de agulhas")).toEqual({ type: "marco", index: 5 });
+    expect(alvoDe("Alforje do cego de feira")).toEqual({ type: "achado", id: 17 });
+    expect(alvoDe("Alforje do atravessador")).toEqual({ type: "achado", id: 10 });
+    expect(alvoDe("Alforje do contador de ninhos")).toEqual({ type: "marco", index: 7 });
   });
 
   it("os achados e marcos apontados são variados: pelo menos 25 alvos diferentes", () => {
@@ -527,5 +564,45 @@ describe("save da história com os campos novos", () => {
     const loaded = loadStory(JSON.stringify(old));
     expect(loaded?.heardMarks).toEqual([]);
     expect(loaded?.herbs).toBe(0);
+  });
+});
+
+describe("o mel das árvores ocas: só as colmeias de palha curam vida, as novas enchem o fôlego", () => {
+  const colmeias = ofKind("colmeia");
+  const palha = colmeias.slice(0, COLMEIAS_DE_PALHA);
+  const novas = colmeias.slice(COLMEIAS_DE_PALHA);
+  const ferido: MinorCtx = { ...ctx, hp: 20 };
+
+  it("as de palha são as seis originais (anteriores à rodada 15) e há ao menos 17 novas", () => {
+    expect(palha).toHaveLength(COLMEIAS_DE_PALHA);
+    for (const m of palha) expect(m.id, `colmeia#${m.id}`).toBeLessThan(162);
+    expect(novas.length).toBeGreaterThanOrEqual(17);
+  });
+
+  it("a de palha cura MEL_HEAL (5) de quem está ferido, com o aviso dizendo quanto, e vira XP com a vida cheia", () => {
+    expect(MEL_HEAL).toBe(5);
+    for (const m of palha) {
+      const hurt = minorReward(createStory(), m, all, ferido);
+      expect(hurt.effect, `colmeia#${m.id}`).toEqual({ type: "heal", hp: MEL_HEAL });
+      expect(toasts(hurt.events).join(" "), `colmeia#${m.id}`).toContain(`+${MEL_HEAL} de vida`);
+      const s = createStory();
+      const full = minorReward(s, m, all, ctx);
+      expect(full.effect, `colmeia#${m.id} com a vida cheia`).toBeNull();
+      expect(s.xp, `colmeia#${m.id} XP`).toBeGreaterThanOrEqual(COLMEIA_XP);
+    }
+  });
+
+  it("a árvore oca nova enche o fôlego e dá XP, ferido ou não, e o aviso não promete vida", () => {
+    for (const m of novas) {
+      for (const c of [ferido, ctx]) {
+        const s = createStory();
+        const r = minorReward(s, m, all, c);
+        expect(r.effect, `colmeia#${m.id} vida ${c.hp}`).toEqual({ type: "stamina" });
+        expect(s.xp, `colmeia#${m.id} XP`).toBeGreaterThanOrEqual(COLMEIA_XP);
+        const text = toasts(r.events).join(" ");
+        expect(text, `colmeia#${m.id}`).not.toMatch(/de vida/);
+        expect(text, `colmeia#${m.id}`).toContain("fôlego");
+      }
+    }
   });
 });

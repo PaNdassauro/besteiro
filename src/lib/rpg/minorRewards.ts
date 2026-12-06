@@ -13,7 +13,7 @@ import type { PlaceId } from "../world/layout";
 import { PACKS } from "./actors";
 import { LACO_NOTES, MARCA_NOTES, PEDRA_NOTES } from "./lore";
 import { ALFORJE_NOTES, ALJAVA_NOTES, COLMEIA_TEXTS, ERVA_TEXTS, ESCONDERIJO_NOTES, JIRAU_NOTES, OSSADA_NOTES, TOCA_TEXTS, type MinorTarget, type TocaOutcome } from "./minorLore";
-import { scoutReveal, snareMark } from "./scout";
+import { boneReveal, scoutReveal, snareMark } from "./scout";
 import { addNote, gainXp, grantGold, grantItem, NOTES_TITLE, type Story, type StoryEvent } from "./story";
 
 /** Virotes da aljava esquecida (cabe o que couber; aljava cheia vira um pouco de XP). Poucos: munição é recurso. */
@@ -32,12 +32,17 @@ export const ERVA_XP = 2;
 export const PEDRA_XP = 3;
 export const LACO_XP = 3;
 export const MARCA_XP = 3;
-/** Os três de mata: a vista do jirau (nota, XP e uma pista no mapa), o mel da árvore oca (cura; vida cheia vira XP) e a ossada (nota e XP). Nenhum dá ouro, frasco nem virote. */
+/** Os três de mata: a vista do jirau (nota, XP e uma pista no mapa), o mel da árvore oca (cura; vida cheia vira XP) e a ossada (nota, XP e o rumo do achado ou lugar por descobrir mais perto). Nenhum dá ouro, frasco nem virote. */
 export const JIRAU_XP = 3;
 export const COLMEIA_XP = 3;
 export const OSSADA_XP = 4;
 /** Vida que o mel devolve. */
-export const MEL_HEAL = 10;
+export const MEL_HEAL = 5;
+/**
+ * Só as primeiras colmeias (as seis de palha, as originais) curam vida: o mel é poção disfarçada e entra no modelo de
+ * `economy.test.ts`. As outras (a ordem dentro do tipo a partir daqui: as da rodada 15 em diante) enchem o FÔLEGO, que já volta de graça: quem aplica o efeito `stamina` (`overworld.ts`) enche o fôlego do besteiro.
+ */
+export const COLMEIAS_DE_PALHA = 6;
 export const NINHO_XP = 6;
 export const MARCO_XP = 8;
 /** O prêmio de quem lê os `MARCOS_CORE` primeiros marcos: o frasco máximo sobe (e o novo já vem cheio). */
@@ -57,7 +62,7 @@ export type MinorCtx = {
 };
 
 /** O que sobra pra quem chama aplicar fora da história. */
-export type MinorEffect = { type: "heal"; hp: number } | { type: "wolves"; n: number };
+export type MinorEffect = { type: "heal"; hp: number } | { type: "wolves"; n: number } | { type: "stamina" };
 
 /** Desfecho de uma toca, fixo pelo id (sorteio por hash, sem `Math.random`). */
 export function tocaOutcome(m: Minor): TocaOutcome {
@@ -239,7 +244,12 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
       point(story, ctx, m, all, ev);
       break;
     case "colmeia":
-      if (ctx.hp < ctx.maxHp) {
+      if (i >= COLMEIAS_DE_PALHA) {
+        // árvore oca nova: o mel dá fôlego (de graça de qualquer jeito, não vale ouro), nunca vida; XP e o aviso sempre
+        ev.push(toast(`${COLMEIA_TEXTS[i] ?? "o mel de uma árvore oca."} O fôlego volta inteiro.`));
+        gainXp(story, ev, COLMEIA_XP);
+        effect = { type: "stamina" };
+      } else if (ctx.hp < ctx.maxHp) {
         ev.push(toast(`${COLMEIA_TEXTS[i] ?? "o mel de uma árvore oca."} +${MEL_HEAL} de vida.`));
         effect = { type: "heal", hp: MEL_HEAL };
       } else {
@@ -250,6 +260,8 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
     case "ossada":
       note(story, `ossada.${i}`, ev, "a ossada de um alce.");
       gainXp(story, ev, OSSADA_XP);
+      // informação, não ouro: o focinho do crânio aponta o achado ou lugar por descobrir mais perto (40 a 150 m)
+      ev.push(...boneReveal(story, { discovered: ctx.discovered ?? [], found: ctx.found, marksRead: ctx.marksRead }, m));
       break;
     case "toca": {
       const o = tocaOutcome(m);

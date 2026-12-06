@@ -191,6 +191,61 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
     - [x] `?` da bússola com nome e distância; abertura explica `!`, `o`, `?`, "armada", "virote", FÔLEGO; bolsa com ofício
           e lugar; "SAIA DO ANEL VERMELHO"; rosnado de trás com ganho cheio e lado (`growlMix`)
 - [x] Galeria da rodada 15 e personas de novo; PR atualizado (sem merge: precisa de permissão).
+- [ ] Rodada 16: responder às listas da rodada 15 (notas 9 · 8,5 · 8 · 7,5 · 9; "ultra bonito" e "ultra denso": não)
+  - Imagem (filtro; Lúcia 1, 3, 6; Kenji 1–3; Marina; Ragnar)
+    - [x] borda do lobo que arma o golpe sai do vermelho (42 de dia, 07 de noite): o aviso é o olho que cresce; em
+          gente, um ponto de brasa na ponta da arma (`TELL`; visto em print forçado, de dia e de noite)
+    - [x] inimigo de perto à noite, sem armar golpe: tinta com contorno de papel (todo inimigo é classe hostil)
+    - [x] `toneOf` sabe do `FAR_AIR` (cubo a 60 m contra encosta em sombra a 220 m: 9 células com a figura, 0 sem)
+    - [x] contratroca decidida pela vizinhança, não por amostra (figura de 20 × 9 células: 0 células de papel)
+    - [ ] **NÃO ATINGIDO**: lobo na orla (41, 63) com corpo. De frente a 30 m o lobo tem 2 a 3 células; segue olhos
+    - [x] `FAR_AIR`: curvas em meio degrau (`_` e `-`), costura por ruído lento sem inversão (0,1% · 0,0% · 0,2% de
+          trocas a 118/140/162 m; teto 1%)
+    - [x] vermelho sem dono (33, 89, 96, 85, 22, 88): cada um tinha dono (fogueira a 66 m, lanterna a 53 m, mastros
+          de achado a 69–193 m). A brasa do mundo agora só acende de dia a até 60 m (torre 170 m); de noite, 260/420 m
+    - [x] chão que muda com a hora: grão do entardecer (`DUSK_GRAIN`, 55) e rótulo da hora ("fim de tarde" até o sol
+          se pôr; "crepúsculo" só depois). **Fraco**: o grão é discreto, e o cruzamento do 49/55 segue sem ler como
+          cruzamento (a estrada entra no filtro como trilha larga, mas as beiras somem além de 40 m)
+    - [ ] não feito: barra da pluma (44), ladrilho do 71, laje do 14, "cortina" do 22
+  - Peças (Lúcia 2, Ragnar 1–3 e 5, Marina)
+    - [x] canoa (86): casco emborcado sobre cavaletes, na borda da mata e de lado pra quem chega; lê
+    - [ ] **parte**: alforje lê a 8 m (98) e segue pequeno no 37; moinho de frente mostra o X (97), de lado não lê (58)
+    - [x] totem sem cara de cruz: poste de três andares de braços caídos com aro e brasa (91, 95)
+    - [ ] **NÃO ATINGIDO**: corpo da forca. O Γ com escora lê; o corpo não se distingue a 30 m (71, 57)
+    - [ ] **parte**: jirau virou plataforma aberta com escada (88); ossada perto de não ler (90); marca (74) sem
+          print que prove
+    - [x] portal a 44 m (78): não lê; o alcance da régua foi cortado pra 36 m
+  - Mundo (Ragnar)
+    - [x] régua honesta: portal a 36 m; bétula no teste do `denseTrees` (folga de água de 3 m)
+    - [x] 31 miúdos novos (243): pontos cegos do corte "só o que paga", sem as pedras do cume, 80 → 43
+          (7·10·9·1·3·5·8). A meta desse corte (≤ 10 por faixa e ≤ 50) fecha NO LIMITE: a faixa -220..-140 tem 10
+    - [x] alforjes sem alvo repetido; toda ossada aponta pro que falta achar a 40–150 m (e entra no diário como
+          "O rumo da ossada"); árvore oca enche o fôlego (não é mais "mais mel")
+  - Regras (Dário, pra 9)
+    - [x] mel no modelo de poções: razão 1,3642 e 1,3684 (teto 1,37 intocado); `MEL_HEAL` 10 → 5 e só as 6 colmeias
+          de palha curam
+    - [x] nenhuma vértebra anda mais de 0,6 m num quadro: 0,38 m de lado e 0,42 m de altura (eram 2,32 e 9,7)
+    - [x] de costas numa pedra a 33,9 m: 14 golpes perdidos em 566 (2,5%; teto 3%)
+    - [x] vão do anel com visada: 78,6° → 38,0° (pedras baixas erguidas, `LOW_CREST`)
+    - [x] ouro antes do dragão com 70% dos achados e abates e metade das poções: paga 2 dos 3 reforços com folga
+    - [ ] **NÃO ATINGIDO**: com a besta de 2 reforços a curva da linhagem não é monótona (mediana 16 16 16 16 13 12
+          10 14 6 em 16 sementes: sobe na 8, cai 8 na 9; teto 6). Dois `it.fails` em `lineage.besta.test.ts`. Causa
+          medida: a vantagem de vida do nível 13 (130 → 160)
+    - [x] contador ≥ 2× por golpe em cada rodada de 5 a 9: ≥ 2,45 em 64 sementes (`holdFloor` 0,4)
+  - HUD (Marina)
+    - [x] `?` da bússola com nome inteiro e ligado a um `?` específico (`[?]` em foco, linha própria, lado pra virar).
+          **Fraco**: três `?` colados na borda direita do 81; a caixa da bússola cresceu uma linha
+  - Engenharia (Kenji)
+    - [x] canto do MERGE e trava de voltas ímpares (`a92b7c2`)
+    - [x] sondas com controle: costura do ar ao longe, figura contra tinta, cubo contra encosta
+    - [x] testes pesados de dragão e linhagem partidos em `it`s com medida em cache (o mais lento 18 s com a máquina
+          carregada)
+    - [x] o `beforeEach` que devolve a vez saiu de sete arquivos e virou regra única (`src/test/yield.ts` em
+          `setupFiles`): a suíte saía com código 1 e tudo passando quando `game.test.ts` passava de 60 s seguidos
+    - [x] orçamento: a cena do dragão estourou em triângulos (683 mil > 660 mil) e voltou a 659 mil sem subir o teto
+          (tampas e lados que não se veem em esqueleto, colmeia e ossada). **Folga de 0,2%**
+    - [ ] não feito: cauda do lobo sem cisalhar; mundo e densidade calculados uma vez por arquivo
+  - [ ] Galeria da rodada 16 e personas de novo; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

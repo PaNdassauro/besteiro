@@ -47,6 +47,11 @@ export const CHAIN_FLAG = { irmao: "fim.irmao", pescadora: "fim.pescadora", guar
 export type QuestId = "linhagem" | "peles" | "selo" | "besta" | "carta";
 const QUEST_IDS: readonly QuestId[] = ["linhagem", "peles", "selo", "besta", "carta"];
 
+/** Quem contou uma linha do diário de rastros: a marca de batedor, o laço de caçador ou a ossada. */
+export const SCOUT_KINDS = ["marca", "laco", "ossada"] as const;
+export type ScoutKind = (typeof SCOUT_KINDS)[number];
+export const SCOUT_TITLE: Record<ScoutKind, string> = { marca: "Rastro do batedor", laco: "Aviso do laço", ossada: "O rumo da ossada" };
+
 export type Story = {
   gold: number;
   items: Record<ItemId, number>;
@@ -76,7 +81,7 @@ export type Story = {
   /** Matilhas e tocas de lobo que um laço de caçador marcou no mapa (`%`), pelo resto do jogo. */
   dangers: { x: number; z: number }[];
   /** O que cada marca e laço contou, em uma linha, pro diário (na ordem). */
-  scoutLog: { kind: "marca" | "laco"; text: string }[];
+  scoutLog: { kind: ScoutKind; text: string }[];
   /** Ervas de frasco guardadas na bolsa (a cada 3 e com lugar na bolsa viram um frasco; as que sobram esperam). */
   herbs: number;
   /** Notas lidas (ids de `lore.ts`), na ordem em que foram lidas. */
@@ -721,7 +726,7 @@ export type NoteEntry = { id: string; title: string; text: string };
 export function journalNotes(story: Story): NoteEntry[] {
   const read = story.notes.flatMap((id) => (Object.prototype.hasOwnProperty.call(NOTES, id) ? [{ id, ...NOTES[id] }] : []));
   // o que marcas e laços contaram (uma linha cada), depois das notas lidas
-  const scouted = story.scoutLog.map((l, i) => ({ id: `scout.${i}`, title: l.kind === "marca" ? "Rastro do batedor" : "Aviso do laço", text: l.text }));
+  const scouted = story.scoutLog.map((l, i) => ({ id: `scout.${i}`, title: SCOUT_TITLE[l.kind], text: l.text }));
   return [...read, ...scouted];
 }
 
@@ -1533,7 +1538,7 @@ const storySchema = z
     scoutFinds: z.array(z.number().int().min(0)).default([]),
     scoutMarks: z.array(z.number().int().min(0)).default([]),
     dangers: z.array(z.object({ x: z.number().finite(), z: z.number().finite() })).default([]),
-    scoutLog: z.array(z.object({ kind: z.enum(["marca", "laco"]), text: z.string() })).default([]),
+    scoutLog: z.array(z.object({ kind: z.enum(SCOUT_KINDS), text: z.string() })).default([]),
     herbs: count.default(0),
     notes: z.array(z.string()).default([]),
     scales: count.default(0),

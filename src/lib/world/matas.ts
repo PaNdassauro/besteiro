@@ -16,7 +16,16 @@ import type { Sign } from "./signReach";
 
 export type MataKind = "raiz" | "roda" | "canoa" | "carvao";
 
-export type Mata = { id: number; kind: MataKind; x: number; z: number; /** giro em y (rad), fixo pelo id */ yaw: number };
+export type Mata = {
+  id: number;
+  kind: MataKind;
+  x: number;
+  z: number;
+  /** giro em y (rad), fixo pelo id (a canoa: o que a põe de lado pro `look`) */
+  yaw: number;
+  /** só na canoa: o rumo do olhar (graus, atan2(z, x)) de quem a vê de lado, com campo aberto atrás dela */
+  look?: number;
+};
 
 /** Alcance de leitura (m): o mesmo dos miúdos, o limite da mata densa. */
 export const MATA_READ = 12;
@@ -25,43 +34,44 @@ export const MATA_READ = 12;
 export const MATA_SIGN: Readonly<Record<MataKind, { top: number; clear: number }>> = {
   raiz: { top: 3.7, clear: 4.6 },
   roda: { top: 2.8, clear: 4.6 },
-  canoa: { top: 2.6, clear: 3.6 },
+  canoa: { top: 2.1, clear: 3.6 },
   carvao: { top: 2.8, clear: 3.8 },
 };
 
-const DATA: readonly (readonly [MataKind, number, number])[] = [
+/** Tipo, x, z e, só na canoa, o rumo do olhar (graus, atan2(z, x)) de quem a vê de lado: a ponta de cada lado é o que a diz canoa. */
+const DATA: readonly (readonly [MataKind, number, number] | readonly [MataKind, number, number, number])[] = [
   ["raiz", -268, 188],
   ["roda", -260, 166],
   ["carvao", -218, -130],
   ["raiz", -210, -240],
   ["roda", -196, -254],
-  ["canoa", -186, -36],
-  ["canoa", -166, -60],
+  ["canoa", -180, -56, 300],
+  ["canoa", -204, 36, 90],
   ["carvao", -156, -130],
   ["raiz", -138, -112],
   ["roda", -126, -206],
   ["carvao", -106, -100],
   ["raiz", -82, -212],
   ["roda", -66, -60],
-  ["canoa", -60, 24],
-  ["canoa", -56, 72],
+  ["canoa", -20, -4, 345],
+  ["canoa", 4, 68, 270],
   ["carvao", -50, -204],
   ["raiz", -48, -226],
-  ["canoa", -40, 62],
+  ["canoa", -24, 88, 105],
   ["roda", -36, -250],
   ["carvao", -30, -154],
   ["raiz", 34, -190],
   ["roda", 48, -170],
   ["carvao", 62, 262],
   ["carvao", 104, -270],
-  ["canoa", 108, 140],
-  ["canoa", 118, 260],
+  ["canoa", 160, 108, 240],
+  ["canoa", 72, 244, 150],
   ["roda", 134, -10],
   ["carvao", 144, -90],
   ["raiz", 154, -282],
   ["roda", 160, -56],
   ["carvao", 164, -26],
-  ["canoa", 190, 154],
+  ["canoa", 228, 128, 345],
   ["raiz", 210, -246],
   ["carvao", 214, -44],
   ["roda", 214, 0],
@@ -70,14 +80,27 @@ const DATA: readonly (readonly [MataKind, number, number])[] = [
   ["carvao", 250, -106],
   ["raiz", 250, 166],
   ["roda", 250, 226],
+  // rodada 16: as canoas saíram do miolo da mata pra borda (tinta sobre tronco não lia) e abriram dois pontos cegos
+  // nos lugares antigos; fica ali uma peça que lê DENTRO da mata. No fim da lista, pra nenhum id mudar
+  ["raiz", -158, -62],
+  ["carvao", 118, 260],
 ];
 
 let cache: Mata[] | null = null;
 
+/**
+ * Rumo (rad) que põe o casco da canoa de lado pra quem a olha andando no rumo `bearing` (graus, atan2(z, x): de onde vem o
+ * olhar até a canoa): o x local do casco, (cos yaw, -sen yaw), fica perpendicular a ele. As duas pontas erguidas só aparecem de lado.
+ */
+export function broadsideYaw(bearingDeg: number): number {
+  const a = (bearingDeg * Math.PI) / 180;
+  return Math.atan2(-Math.cos(a), -Math.sin(a));
+}
+
 /** As coisas de mata, sempre as mesmas e na mesma ordem (o `id` é o índice). */
 export function matas(): Mata[] {
   if (cache) return cache;
-  cache = DATA.map(([kind, x, z], id) => ({ id, kind, x, z, yaw: hash2(id, 3, 77) * Math.PI * 2 }));
+  cache = DATA.map(([kind, x, z, look], id) => ({ id, kind, x, z, yaw: look === undefined ? hash2(id, 3, 77) * Math.PI * 2 : broadsideYaw(look), ...(look === undefined ? {} : { look }) }));
   return cache;
 }
 

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, EYE_LONG, REST, WOLF_DRAW, wolfDrawScale, wolfWide, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
+import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, EYE_LONG, farTip, REST, TELL, WOLF_DRAW, wolfDrawScale, wolfWide, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
 import { NO_OUTLINE_LAYER } from "./obra";
+import { accentRadius } from "./dragonModel";
 
 const BUDGET: Record<ActorLook, number> = {
   ancia: 900,
@@ -29,7 +30,7 @@ const POSES: Record<string, Pose> = {
   dead: { ...REST, dead: 1 },
   talk: { ...REST, talk: 1, time: 0.7 },
   hurt: { ...REST, hurt: 1 },
-  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12, look: 0.6, flank: -0.4, eyeTurn: 0.8, wide: 1.5 },
+  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12, look: 0.6, flank: -0.4, eyeTurn: 0.8, wide: 1.5, armed: 1 },
 };
 
 function meshes(m: ActorModel): THREE.Mesh[] {
@@ -203,7 +204,7 @@ describe.each(ACTOR_LOOKS)("%s", (look) => {
     };
     try {
       for (let i = 0; i < 1000; i++) {
-        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40, look: ((i % 9) - 4) / 4, flank: ((i % 5) - 2) / 5, eyeTurn: ((i % 7) - 3) / 2, wide: 1 + (i % 3) / 2 });
+        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40, look: ((i % 9) - 4) / 4, flank: ((i % 5) - 2) / 5, eyeTurn: ((i % 7) - 3) / 2, wide: 1 + (i % 3) / 2, armed: i % 2 });
       }
     } finally {
       THREE.BufferGeometry.prototype.setAttribute = origSet;
@@ -532,5 +533,74 @@ describe("lobo: tamanho do desenho pela distância", () => {
   it("a 20 m o lobo desenhado tem pelo menos 2,5 linhas de texto de altura (sem o aumento eram 1,4; 45 linhas, campo de visão de 72°)", () => {
     const rowsPerMetre = (d: number): number => 45 / (2 * d * Math.tan((72 * Math.PI) / 360));
     expect(0.9 * wolfDrawScale(20) * rowsPerMetre(20)).toBeGreaterThanOrEqual(2.5);
+  });
+});
+
+describe("aviso do golpe armado (TELL): um ponto de brasa com dono, não um aro", () => {
+  const HUMANS: ActorLook[] = ACTOR_LOOKS.filter((l) => l !== "lobo");
+  const tell = (m: ActorModel): THREE.Object3D => {
+    const t = m.group.getObjectByName("tell");
+    if (!t) throw new Error("sem a junta do aviso");
+    return t;
+  };
+
+  it("toda gente tem a junta do aviso, apagada em repouso e sem peso na caixa do corpo", () => {
+    for (const look of HUMANS) {
+      const m = new ActorModel(look);
+      const t = tell(m);
+      expect(t.visible, look).toBe(false);
+      expect(t.scale.x, look).toBe(0);
+      // a brasa é malha de brilho fora do passe de contorno, como os olhos do lobo
+      const mesh = t.children[0] as THREE.Mesh;
+      expect(mesh.layers.mask, look).toBe(1 << NO_OUTLINE_LAYER);
+      expect((mesh.material as THREE.MeshBasicMaterial).color.getHex(), look).toBe(ACTOR_GLOW);
+    }
+  });
+
+  it("acende só com o golpe armado e vivo, com raio que cresce com a distância entre min e max", () => {
+    const m = new ActorModel("bandido");
+    m.pose({ ...REST, armed: 1, dist: 20 });
+    expect(tell(m).visible).toBe(true);
+    expect(tell(m).scale.x).toBeCloseTo(accentRadius(20, TELL.min, TELL.k, TELL.max), 9);
+    // ~2 células de largura a qualquer distância: o diâmetro em pixels (2r/d × 495) fica entre 1,5 e 2,5 células de 6,6 px
+    for (const d of [6, 12, 20, 30]) {
+      m.pose({ ...REST, armed: 1, dist: d });
+      const cells = ((2 * tell(m).scale.x) / d) * 495 / 6.6;
+      expect(cells, `${d} m`).toBeGreaterThan(1.5);
+      expect(cells, `${d} m`).toBeLessThan(2.5);
+    }
+    m.pose({ ...REST, armed: 1, dist: 0 });
+    expect(tell(m).scale.x).toBe(TELL.min);
+    m.pose({ ...REST, armed: 1, dist: 400 });
+    expect(tell(m).scale.x).toBe(TELL.max);
+    m.pose({ ...REST, armed: 1, dead: 1, dist: 20 });
+    expect(tell(m).visible).toBe(false);
+    m.pose({ ...REST, armed: 0, dist: 20 });
+    expect(tell(m).visible).toBe(false);
+    expect(tell(m).scale.x).toBe(0);
+  });
+
+  it("mora na ponta da arma: longe da mão de quem tem arma comprida, e sempre dentro da peça", () => {
+    for (const look of ["bandido", "chefe", "guardiao"] as const) {
+      const t = tell(new ActorModel(look));
+      expect(t.parent?.name === "handR" || t.parent?.name === "handL", look).toBe(true);
+      expect(t.position.length(), look).toBeGreaterThan(0.3);
+    }
+    const g = new THREE.BoxGeometry(0.2, 2, 0.2).translate(0, -1, 0);
+    const tip = farTip(g);
+    // o vértice mais longe da origem é um canto do fundo da caixa, puxado TELL.back pra dentro
+    expect(tip[1]).toBeCloseTo(-2 * TELL.back, 6);
+    expect(Math.abs(tip[0])).toBeCloseTo(0.1 * TELL.back, 6);
+    expect(farTip(null)).toEqual([0, 0, 0]);
+  });
+
+  it("no lobo o aviso são os olhos: crescem TELL.eye com o golpe armado", () => {
+    const m = new ActorModel("lobo");
+    const eyes = m.group.getObjectByName("eyes");
+    if (!eyes) throw new Error("sem olhos");
+    m.pose({ ...REST, dist: 10, attack: 0 });
+    const calm = eyes.scale.x;
+    m.pose({ ...REST, dist: 10, attack: 0, armed: 1 });
+    expect(eyes.scale.x / calm).toBeCloseTo(1 + TELL.eye, 9);
   });
 });

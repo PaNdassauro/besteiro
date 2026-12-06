@@ -56,7 +56,15 @@ export type Pass = {
   maxRise: number;
   /** o raio mais longe do centro que o jogador chegou durante o rasante */
   playerR: number;
+  /** o maior deslocamento de uma vértebra num quadro do rasante, em planta e em altura (m, valor absoluto): a corrida da cabeça é `T.swoopSpeed` × `DT` = 0,3 m */
+  maxPlan: number;
+  maxLift: number;
+  /** o rasante acabou (virou `recover`) a mais de `FAR_FROM_ANCHOR` m da âncora, em planta: parou de cara numa pedra ou estourou o tempo */
+  endedFar: boolean;
 };
+
+/** A que distância (m, em planta) da âncora um rasante que acabou conta como "acabou longe do alvo". */
+export const FAR_FROM_ANCHOR = 3;
 
 /** Até que distância do centro (m) a subida de uma vértebra conta pro limite de 1 m por quadro. */
 export const RISE_RADIUS = 40;
@@ -72,11 +80,11 @@ export function swoopAt(level: number, seed: number, px: number, pz: number, mov
   s.dragon.mode = "swoopTell";
   s.dragon.t = 0;
   s.dragon.anchor = v3(head.x, head.y + 4, head.z);
-  const out: Pass = { hit: null, clash: null, peakR: 0, maxRise: 0, playerR: 0 };
+  const out: Pass = { hit: null, clash: null, peakR: 0, maxRise: 0, playerR: 0, maxPlan: 0, maxLift: 0, endedFar: false };
   const tell = swoopTellSeconds(s.dragon);
   const total = tell + 6;
   let left = false;
-  let prev = s.dragon.spine.map((v) => v.y);
+  let prev = s.dragon.spine.map((v) => ({ x: v.x, y: v.y, z: v.z }));
   for (let t = 0; t < total; t += DT) {
     const wasSwoop = (s.dragon.mode as DragonMode) === "swoop";
     const dash = move.dashAfter !== null && t >= tell + move.dashAfter && t < tell + move.dashAfter + DT;
@@ -89,11 +97,19 @@ export function swoopAt(level: number, seed: number, px: number, pz: number, mov
     for (const [i, v] of s.dragon.spine.entries()) {
       const r = Math.hypot(v.x, v.z);
       out.peakR = Math.max(out.peakR, r);
-      if (r < RISE_RADIUS) out.maxRise = Math.max(out.maxRise, v.y - prev[i]);
+      if (r < RISE_RADIUS) out.maxRise = Math.max(out.maxRise, v.y - prev[i].y);
+      if (wasSwoop) {
+        out.maxPlan = Math.max(out.maxPlan, Math.hypot(v.x - prev[i].x, v.z - prev[i].z));
+        out.maxLift = Math.max(out.maxLift, Math.abs(v.y - prev[i].y));
+      }
       const c = insideStone(v.x, v.y, v.z);
       if (c && !out.clash) out.clash = `${c} em (${v.x.toFixed(1)}, ${v.y.toFixed(1)}, ${v.z.toFixed(1)}) t=${t.toFixed(2)}`;
     }
-    prev = s.dragon.spine.map((v) => v.y);
+    prev = s.dragon.spine.map((v) => ({ x: v.x, y: v.y, z: v.z }));
+    if (wasSwoop && (s.dragon.mode as DragonMode) === "recover" && s.dragon.t < DT) {
+      const h = s.dragon.spine[0];
+      if (Math.hypot(s.dragon.anchor.x - h.x, s.dragon.anchor.z - h.z) > FAR_FROM_ANCHOR) out.endedFar = true;
+    }
     if ((s.dragon.mode as DragonMode) !== "swoop" && (s.dragon.mode as DragonMode) !== "swoopTell") left = true;
     if (left && t > tell + 4) break;
   }

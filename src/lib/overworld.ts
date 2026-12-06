@@ -621,6 +621,7 @@ export function interact(s: Overworld): number | null {
         pushStory(s, r.events);
         if (r.effect?.type === "heal") s.player.hp = Math.min(s.player.maxHp, s.player.hp + r.effect.hp);
         else if (r.effect?.type === "wolves") s.awakeDens[m.id] = wakeWolves(s, m, r.effect.n);
+        else if (r.effect?.type === "stamina") s.player.stamina = s.player.maxStamina;
       }
       return null;
     }

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { reachFromRoad } from "../density";
 import { groundAt, sample, field, waterLevel } from "./field";
 import { HALF } from "./layout";
-import { matas, mataShapes, mataSign, MATA_READ, MATA_SIGN, RODA_N, type MataKind } from "./matas";
+import { broadsideYaw, matas, mataShapes, mataSign, MATA_READ, MATA_SIGN, RODA_N, type MataKind } from "./matas";
 import { minors } from "./minor";
 import { FOREST_DENSE } from "./signReach";
 import { trailDist } from "./trails";
@@ -15,7 +15,7 @@ describe("matas(): as coisas de mata que só se veem", () => {
   it("são sempre as mesmas, em ordem, com id igual ao índice, e repartem os quatro tipos", () => {
     expect(matas()).toBe(list);
     expect(list.map((m) => m.id)).toEqual(list.map((_, i) => i));
-    expect(list).toHaveLength(40);
+    expect(list).toHaveLength(42); // 40 + as duas da rodada 16, nos lugares de mata que as canoas deixaram
     for (const k of kinds) expect(list.filter((m) => m.kind === k).length, k).toBeGreaterThanOrEqual(8);
   });
 
@@ -48,6 +48,38 @@ describe("matas(): as coisas de mata que só se veem", () => {
       expect(trailDist(m.x, m.z), `${at}: fora da trilha`).toBeGreaterThanOrEqual(4.6);
       expect(sample(field().place, m.x, m.z), `${at}: fora de lugar aplainado`).toBeGreaterThan(2);
       for (const o of minors()) expect(Math.hypot(o.x - m.x, o.z - m.z), `${at} e miúdo #${o.id}`).toBeGreaterThanOrEqual(5.5);
+    }
+  });
+
+  // Rodada 16: a canoa era um amontoado preto entre troncos ("não existe canoa"). Agora fica na beira da mata, de lado pra quem olha, com
+  // campo aberto atrás (nenhum tronco ou pedra alta a menos de 2,5 m do eixo do olhar, de 3 a 25 m depois dela) e sem água no caminho:
+  // a água de dia sai tinta e o casco (tinta lisa) sumia nela.
+  it("canoa: tem rumo de olhar, está de lado pra ele e o fundo é campo aberto, sem árvore alta nem água atrás", () => {
+    const canoas = list.filter((m) => m.kind === "canoa");
+    expect(canoas.length).toBeGreaterThanOrEqual(8);
+    const w = world();
+    const tall = new Set(["pine", "pineTall", "birch", "deadTree", "boulder", "stump", "log"]);
+    for (const m of canoas) {
+      const at = `canoa#${m.id} ${m.x},${m.z}`;
+      expect(m.look, at).toBeDefined();
+      const a = ((m.look ?? 0) * Math.PI) / 180;
+      const ux = Math.cos(a);
+      const uz = Math.sin(a);
+      // o casco corre no x local, (cos yaw, -sen yaw): perpendicular ao olhar
+      expect(Math.abs(Math.cos(m.yaw) * ux - Math.sin(m.yaw) * uz), `${at}: de lado`).toBeLessThan(1e-6);
+      expect(m.yaw).toBeCloseTo(broadsideYaw(m.look ?? 0), 9);
+      for (const p of w.props) {
+        if (!tall.has(p.kind)) continue;
+        const t = (p.x - m.x) * ux + (p.z - m.z) * uz;
+        if (t < 3 || t > 25) continue;
+        const off = Math.abs(-(p.x - m.x) * uz + (p.z - m.z) * ux);
+        expect(off, `${at} e ${p.kind} ${p.x.toFixed(1)},${p.z.toFixed(1)}`).toBeGreaterThanOrEqual(2.5);
+      }
+      for (let d = 4; d <= 25; d += 3) expect(waterLevel(m.x + ux * d, m.z + uz * d), `${at}: sem água a ${d} m atrás`).toBeNull();
+      // quem chega olhando pra ela, 8 m antes, pisa em chão alcançável e sem árvore na frente
+      const vx = m.x - ux * 8;
+      const vz = m.z - uz * 8;
+      expect(waterLevel(vx, vz), `${at}: o ponto de vista é seco`).toBeNull();
     }
   });
 

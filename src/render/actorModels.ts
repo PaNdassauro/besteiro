@@ -73,9 +73,11 @@ export type Pose = {
   eyeTurn: number;
   /** Escala lateral extra do CORPO (1 = nenhuma): só o lobo usa, de longe (ver `WOLF_WIDE`). A cabeça não alarga. */
   wide: number;
+  /** 1 enquanto arma ou solta um golpe (preparo, bote, mira): acende o aviso em acento (ver `TELL`). */
+  armed: number;
 };
 
-export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0, look: 0, flank: 0, eyeTurn: 0, wide: 1 };
+export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0, look: 0, flank: 0, eyeTurn: 0, wide: 1, armed: 0 };
 
 /** Cor das partes que brilham (olhos dos mortos, brasa). */
 export const ACTOR_GLOW = 0xff6a18;
@@ -268,6 +270,29 @@ const SOLID = new THREE.MeshLambertMaterial({ vertexColors: true });
 const GLOW = new THREE.MeshBasicMaterial({ color: ACTOR_GLOW, fog: false });
 
 const geoCache = new Map<string, THREE.BufferGeometry>();
+
+/**
+ * Aviso do golpe armado (preparo, bote, mira): um ponto de brasa na ponta da arma (gente) e os olhos maiores (lobo).
+ * O raio cresce com a distância pra dar sempre ~2 células de largura (`k`), entre `min` e `max` metros. É um ponto
+ * com dono: o aro em acento em volta do corpo inteiro era, de perto, uma gaiola vermelha (rodadas 14 e 15).
+ */
+export const TELL = { min: 0.05, k: 0.014, max: 0.6, eye: 0.5, back: 0.94 } as const;
+
+/** O vértice mais longe da origem da junta (a ponta da arma na mão), puxado um pouco pra dentro da peça. */
+export function farTip(g: THREE.BufferGeometry | null): V {
+  if (!g) return [0, 0, 0];
+  const p = g.getAttribute("position");
+  let best = -1;
+  let out: V = [0, 0, 0];
+  for (let i = 0; i < p.count; i++) {
+    const d = p.getX(i) ** 2 + p.getY(i) ** 2 + p.getZ(i) ** 2;
+    if (d > best) {
+      best = d;
+      out = [p.getX(i) * TELL.back, p.getY(i) * TELL.back, p.getZ(i) * TELL.back];
+    }
+  }
+  return out;
+}
 
 function cachedGeo(key: string, scale: V, build: (s: Soup) => void): THREE.BufferGeometry {
   let g = geoCache.get(key);
@@ -1334,6 +1359,17 @@ function humanBlueprint(look: Exclude<ActorLook, "lobo">): Blueprint {
   add("head", geo("glowHead"), true);
   add("torso", geo("glowTorso"), true);
   add("hips", geo("glowHips"), true);
+  // o aviso do golpe armado mora na ponta da arma (ou do que a outra mão segura; sem nada, na própria mão)
+  const right = geo("itemR");
+  const weapon = right ?? geo("itemL");
+  joints.push({ name: "tell", parent: right || !weapon ? "handR" : "handL", pos: farTip(weapon) });
+  // losango de raio 1 (dois cones de base colada: 8 triângulos, o vocabulário das brasas e lanternas do mundo).
+  // Conta como coisa na mão: fica na ponta da arma e não entra na altura do corpo
+  const tellGeo = cachedGeo("tell", [1, 1, 1], (s) => {
+    s.cone([0, 1, 0], [0, 0, 0], 1, 1, 4);
+    s.cone([0, -1, 0], [0, 0, 0], 1, 1, 4);
+  });
+  meshes.push({ joint: "tell", geo: tellGeo, glow: true, held: true, layer: NO_OUTLINE_LAYER });
   const rig = spec.rig;
   return { height: spec.height, joints, meshes, poser: (j, p) => poseHuman(rig, j, p, scale) };
 }
@@ -1393,6 +1429,10 @@ function blueprint(look: ActorLook): Blueprint {
 const fall = (dead: number): number => ss(dead);
 
 function poseHuman(rig: Rig, j: Joints, p: Pose, scale: V): void {
+  // (escala 0 fora do golpe: invisível também pra medida da caixa do corpo caído)
+  const tell = p.armed > 0.5 && p.dead < 0.5;
+  j.tell.visible = tell;
+  j.tell.scale.setScalar(tell ? accentRadius(p.dist, TELL.min, TELL.k, TELL.max) : 0);
   const d = fall(p.dead);
   const k = 1 - d;
   const mv = clamp01(p.moving) * k;
@@ -1515,7 +1555,7 @@ function poseWolf(j: Joints, p: Pose): void {
 
   // olhos em acento: crescem com a distância à câmera; apagam no corpo caído
   const eyeFar = p.dist > 0 ? ramp(EYE_FAR.from, EYE_FAR.to, p.dist) : 0;
-  const eyeR = (p.dist > 0 ? accentRadius(p.dist, EYE_MIN, EYE_K + (EYE_FAR.k - EYE_K) * eyeFar, EYE_MAX) : EYE_BASE) * (1 + 0.25 * a);
+  const eyeR = (p.dist > 0 ? accentRadius(p.dist, EYE_MIN, EYE_K + (EYE_FAR.k - EYE_K) * eyeFar, EYE_MAX) : EYE_BASE) * (1 + 0.25 * a + TELL.eye * (p.armed > 0.5 ? 1 : 0));
   // o corpo alarga de longe NO EIXO DELE (escala na junta do corpo, que não gira em y com o flanco: a escala no
   // grupo, com a raiz girando lá dentro, cisalhava o lobo que espreita de lado). Pescoço, cabeça e olhos não
   // alargam: a base do pescoço desfaz a escala, e dali pra frente as juntas só giram

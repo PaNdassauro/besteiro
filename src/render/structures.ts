@@ -1492,20 +1492,23 @@ function wheelRing(m: Builder, r: Rng, R: number, thick: number): void {
 
 /** Esqueleto deitado ao longo de z, com a caveira em -z; `x`, `z` no chão. */
 function skeleton(m: Builder, r: Rng, x: number, z: number): void {
+  // osso fino não desenha as pontas (a tampa de uma barra de 4 a 7 cm nunca se vê): com 63 ossadas e alforjes no vale,
+  // as tampas sozinhas eram ~7 mil triângulos em toda cena
+  const ENDS = FRONT | BACK;
   m.box(0.22, 0.2, 0.26, x, 0.02, z - 0.85, r.t(BONE));
   for (const sx of [-1, 1]) m.box(0.06, 0.06, 0.04, x + sx * 0.06, 0.1, z - 0.72, HOLE);
-  m.bar([x, 0.09, z - 0.65], [x + 0.03, 0.1, z + 0.55], 0.06, r.t(BONE));
+  m.bar([x, 0.09, z - 0.65], [x + 0.03, 0.1, z + 0.55], 0.06, r.t(BONE), ENDS);
   for (let k = 0; k < 5; k++) {
     const zz = z - 0.5 + k * 0.17;
     for (const sx of [-1, 1]) {
-      m.bar([x, 0.1, zz], [x + sx * 0.22, 0.2, zz + 0.04], 0.045, r.t(BONE));
-      m.bar([x + sx * 0.22, 0.2, zz + 0.04], [x + sx * 0.14, 0.03, zz + 0.07], 0.04, r.t(BONE));
+      m.bar([x, 0.1, zz], [x + sx * 0.22, 0.2, zz + 0.04], 0.045, r.t(BONE), ENDS);
+      m.bar([x + sx * 0.22, 0.2, zz + 0.04], [x + sx * 0.14, 0.03, zz + 0.07], 0.04, r.t(BONE), ENDS);
     }
   }
   for (const sx of [-1, 1]) {
-    m.bar([x + sx * 0.1, 0.06, z + 0.55], [x + sx * 0.16, 0.06, z + 1.15], 0.07, r.t(BONE));
-    m.bar([x + sx * 0.16, 0.06, z + 1.15], [x + sx * 0.3, 0.05, z + 1.65], 0.055, r.t(BONE));
-    m.bar([x + sx * 0.22, 0.07, z - 0.5], [x + sx * 0.55, 0.05, z - 0.05], 0.05, r.t(BONE));
+    m.bar([x + sx * 0.1, 0.06, z + 0.55], [x + sx * 0.16, 0.06, z + 1.15], 0.07, r.t(BONE), ENDS);
+    m.bar([x + sx * 0.16, 0.06, z + 1.15], [x + sx * 0.3, 0.05, z + 1.65], 0.055, r.t(BONE), ENDS);
+    m.bar([x + sx * 0.22, 0.07, z - 0.5], [x + sx * 0.55, 0.05, z - 0.05], 0.05, r.t(BONE), ENDS);
   }
 }
 

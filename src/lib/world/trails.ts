@@ -14,7 +14,7 @@
  */
 import { FIELD_EDGE, FIELD_N, FIELD_STEP, field, sample } from "./field";
 import { FIND_CLEAR, finds } from "./finds";
-import { HALF } from "./layout";
+import { HALF, ROADS, type Pt } from "./layout";
 import { MINOR_BESIDE_TRAIL, minors } from "./minor";
 import { FOREST_DENSE, type Sign } from "./signReach";
 import { WAYMARKS } from "./sites";
@@ -572,27 +572,48 @@ let fieldCache: TrailField | null = null;
  */
 export function trailField(): TrailField {
   if (fieldCache) return fieldCache;
+  fieldCache = buildField(trails().map((t) => ({ pts: t.pts, inset: 0 })));
+  return fieldCache;
+}
+
+/**
+ * Meia largura (m) com que a ESTRADA entra no campo que o filtro desenha. O tom do chão dela (mais claro que o
+ * capim) some na curva dura do dia: estrada e campina eram o mesmo papel, e o cruzamento não se via (três rodadas
+ * de crítica). No campo ela é uma trilha larga: a distância guardada é a do eixo MENOS `ROAD_HALF − TRAIL_HALF`, e
+ * o filtro, que risca a beira a `TRAIL_HALF` do "eixo", risca a beira de verdade da estrada sem saber de nada.
+ */
+export const ROAD_HALF = 2.2;
+let pathCache: TrailField | null = null;
+/** Trilhas pisadas e estradas num campo só: é este que o filtro lê (`trailField` segue só com as trilhas). */
+export function pathField(): TrailField {
+  if (pathCache) return pathCache;
+  pathCache = buildField([...trails().map((t) => ({ pts: t.pts, inset: 0 })), ...ROADS.map((pts) => ({ pts, inset: ROAD_HALF - TRAIL_HALF }))]);
+  return pathCache;
+}
+
+function buildField(lines: readonly { pts: readonly Pt[]; inset: number }[]): TrailField {
   const { step, reach } = TRAIL_FIELD;
   const n = Math.round((2 * HALF) / step) + 1;
   const best = new Float32Array(n * n).fill(reach);
   const at = (v: number): number => Math.min(n - 1, Math.max(0, Math.round((v + HALF) / step)));
-  for (const t of trails()) {
-    for (let i = 1; i < t.pts.length; i++) {
-      const a = t.pts[i - 1];
-      const b = t.pts[i];
+  for (const { pts, inset } of lines) {
+    const pad = reach + inset;
+    for (let i = 1; i < pts.length; i++) {
+      const a = pts[i - 1];
+      const b = pts[i];
       const dx = b.x - a.x;
       const dz = b.z - a.z;
       const len2 = dx * dx + dz * dz;
-      const i0 = at(Math.min(a.x, b.x) - reach);
-      const i1 = at(Math.max(a.x, b.x) + reach);
-      const j0 = at(Math.min(a.z, b.z) - reach);
-      const j1 = at(Math.max(a.z, b.z) + reach);
+      const i0 = at(Math.min(a.x, b.x) - pad);
+      const i1 = at(Math.max(a.x, b.x) + pad);
+      const j0 = at(Math.min(a.z, b.z) - pad);
+      const j1 = at(Math.max(a.z, b.z) + pad);
       for (let j = j0; j <= j1; j++) {
         const z = -HALF + j * step;
         for (let ii = i0; ii <= i1; ii++) {
           const x = -HALF + ii * step;
           const u = len2 > 0 ? Math.min(1, Math.max(0, ((x - a.x) * dx + (z - a.z) * dz) / len2)) : 0;
-          const d = Math.hypot(x - (a.x + u * dx), z - (a.z + u * dz));
+          const d = Math.max(0, Math.hypot(x - (a.x + u * dx), z - (a.z + u * dz)) - inset);
           if (d < best[j * n + ii]) best[j * n + ii] = d;
         }
       }
@@ -600,8 +621,7 @@ export function trailField(): TrailField {
   }
   const data = new Uint8Array(n * n);
   for (let k = 0; k < data.length; k++) data[k] = Math.round(255 * (1 - best[k] / reach));
-  fieldCache = { data, n, min: -HALF, step, reach };
-  return fieldCache;
+  return { data, n, min: -HALF, step, reach };
 }
 
 /** Distância (m) lida do campo no texel mais perto do ponto (o filtro interpola; isto é pra teste e ferramenta). */

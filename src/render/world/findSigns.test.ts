@@ -5,7 +5,7 @@ import { allSites, WAYMARKS } from "../../lib/world/sites";
 import { groundAt } from "../../lib/world/field";
 import { TONE_DAY, TONE_NIGHT } from "../obra";
 import { minors, MINOR_PIECE, MINOR_SIGN } from "../../lib/world/minor";
-import { FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFF_THIN, puffRadius, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
+import { broadside, FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFF_THIN, puffRadius, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -131,7 +131,7 @@ describe("sinais dos achados", () => {
     const [first, second] = all;
     // jirau, árvore oca e ossada SÃO a coisa: pegos, o sinal fica (nenhum aviso some, a coisa continua lá)
     const perm = all.filter((m) => m.kind === "jirau" || m.kind === "colmeia" || m.kind === "ossada");
-    expect(perm).toHaveLength(52); // 18 da rodada 14 + 17 árvores ocas e 17 ossadas da rodada 15
+    expect(perm).toHaveLength(70); // 18 da rodada 14 + 34 da rodada 15 + 18 da rodada 16 (conteúdo novo)
     expect(s2.minorSignTris(first.id)).toBeGreaterThan(0);
     const rev = s2.revision;
     s2.update(0, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
@@ -251,15 +251,16 @@ describe("sinais dos achados", () => {
 
 describe("silhueta dos miúdos de mata e de caça (rodada 14: laço, marca, jirau, colmeia e ossada não se liam)", () => {
   /** Vértices do sinal de UM miúdo isolado em (30, 30), em metros relativos ao pé: x, z do chão e y acima dele. */
-  const verts = (kind: "laco" | "marca" | "jirau" | "colmeia" | "ossada"): { dx: number; dz: number; h: number }[] => {
+  const verts = (kind: "laco" | "marca" | "jirau" | "colmeia" | "ossada" | "alforje"): { dx: number; dz: number; h: number; tone: number }[] => {
     const s = new FindSigns([], [], [], [{ id: 1, kind, x: 30, z: 30, top: 1 }]);
     const g = groundAt(30, 30);
-    const out: { dx: number; dz: number; h: number }[] = [];
+    const out: { dx: number; dz: number; h: number; tone: number }[] = [];
     for (const name of ["signs:minors", "signs:minorsPale"]) {
       const mesh = s.group.getObjectByName(name) as THREE.Mesh | undefined;
       if (!mesh) continue;
       const pos = mesh.geometry.getAttribute("position");
-      for (let i = 0; i < pos.count; i++) out.push({ dx: pos.getX(i) - 30, dz: pos.getZ(i) - 30, h: pos.getY(i) - g });
+      const col = mesh.geometry.getAttribute("color");
+      for (let i = 0; i < pos.count; i++) out.push({ dx: pos.getX(i) - 30, dz: pos.getZ(i) - 30, h: pos.getY(i) - g, tone: col.getX(i) });
     }
     // as duas malhas (madeira e pano) têm pilhas de transformação próprias: pano fora do `local` caía na origem do mundo
     for (const p of out) expect(Math.hypot(p.dx, p.dz), `${kind}: vértice longe do pé`).toBeLessThanOrEqual(6);
@@ -287,12 +288,40 @@ describe("silhueta dos miúdos de mata e de caça (rodada 14: laço, marca, jira
     expect(span(v.filter((p) => p.h > 0.6 && p.h < 1.5))).toBeGreaterThanOrEqual(1.5);
   });
 
-  it("jirau: piso grosso a ~2,7 m sobre quatro estacas afastadas, com 2 m ou mais de vão de papel no meio embaixo", () => {
+  // Rodada 16: o jirau lia "quiosque" (piso grosso a 2,7 m, perna grossa) e virou plataforma alta e aberta: piso fino a 3,5 m, estacas
+  // esguias e a escada comprida. A forma mudou; a regra do vão embaixo ficou.
+  it("jirau (rodada 16): piso FINO (≤ 0,3 m) a ~3,5 m sobre quatro estacas afastadas, vão de papel embaixo, sem telhado e a escada passando do piso", () => {
     const v = verts("jirau");
-    expect(span(v.filter((p) => p.h > 2.3 && p.h < 2.8))).toBeGreaterThanOrEqual(3.5);
-    // sob o piso, no miolo (a menos de 1 m do centro), não há nada entre 0,3 e 2,2 m
-    expect(v.filter((p) => p.h > 0.3 && p.h < 2.2 && Math.hypot(p.dx, p.dz) < 1)).toHaveLength(0);
-    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(3.5); // os montantes da escada passam do piso
+    const floor = v.filter((p) => p.tone > 0.8); // o piso é o único papel do jirau
+    expect(floor.length).toBeGreaterThan(0);
+    expect(span(floor)).toBeGreaterThanOrEqual(3);
+    const fh = floor.map((p) => p.h);
+    expect(Math.max(...fh) - Math.min(...fh), "piso fino").toBeLessThanOrEqual(0.3);
+    expect(Math.min(...fh), "piso alto").toBeGreaterThanOrEqual(3.2);
+    // sob o piso, no miolo (a menos de 1 m do centro), não há nada entre 0,3 e 3 m
+    expect(v.filter((p) => p.h > 0.3 && p.h < 3 && Math.hypot(p.dx, p.dz) < 1)).toHaveLength(0);
+    // a escada passa 1 m do piso e é a única coisa que passa; sem telhado (nada acima de 4,6 m)
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(4.3);
+    expect(Math.max(...v.map((p) => p.h))).toBeLessThanOrEqual(4.8);
+  });
+
+  // Rodada 16: o alforje era um saquinho de 0,6 × 1,2 m numa estaca fina ("ninguém acha a 8 m"). Agora são dois sacos de papel com a aba em tinta
+  // e a fivela em papel, pendurados à altura dos olhos.
+  it("alforje (rodada 16): dois sacos de papel de ~0,6 × 0,8 m lado a lado, com a aba em tinta por cima e a fivela em papel, a 1,3 a 2,2 m do chão", () => {
+    const v = verts("alforje");
+    const bags = v.filter((p) => p.tone > 0.8 && p.h > 1.3 && p.h < 2.2);
+    expect(bags.length).toBeGreaterThan(30);
+    expect(span(bags), "os dois sacos juntos").toBeGreaterThanOrEqual(1.7);
+    const hs = bags.map((p) => p.h);
+    expect(Math.max(...hs) - Math.min(...hs), "altura do conjunto").toBeGreaterThanOrEqual(0.75);
+    expect(Math.max(...hs) - Math.min(...hs)).toBeLessThanOrEqual(1.2);
+    // a aba em tinta (0,03) sobre o saco e a fivela em papel NA aba (mais alta que o topo do saco)
+    const flap = v.filter((p) => p.tone < 0.1 && p.h > 1.7 && p.h < 2.3 && Math.hypot(p.dx, p.dz) < 1.2);
+    expect(flap.length).toBeGreaterThan(30);
+    const buckle = v.filter((p) => p.tone > 0.8 && p.h > 1.9 && Math.abs(p.dx) + Math.abs(p.dz) > 0);
+    expect(buckle.length).toBeGreaterThan(0);
+    // o poste e a travessa passam dos sacos
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(2.9);
   });
 
   it("colmeia: o cesto é mais largo que alto (≤ 1,3 m de altura) e o resto é só um tronco morto fino ao lado", () => {
@@ -307,10 +336,26 @@ describe("silhueta dos miúdos de mata e de caça (rodada 14: laço, marca, jira
     expect(span(v.filter((p) => p.h > 2.3 && p.h < 3.3))).toBeLessThanOrEqual(1.2);
   });
 
-  it("ossada: galhada larga de alce (4 m ou mais) acima de uma fileira de costelas", () => {
+  // Rodada 16: de seis costelas a 0,62 m com o arco entortado (um borrão de viés) pra cinco a 0,8 m, retas, com vão de 0,58 m.
+  it("ossada (rodada 16): cinco costelas grossas em fila com vão de 0,45 m ou mais entre elas, e a galhada em duas pás largas (4 m ou mais) acima", () => {
     const v = verts("ossada");
     expect(span(v.filter((p) => p.h > 1.5))).toBeGreaterThanOrEqual(3);
     expect(span(v)).toBeGreaterThanOrEqual(4);
     expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(2.5);
+    // as costelas: a 0,9 m do chão, na parte da espinha (x local de 0 pra frente), os vértices se juntam em cinco grupos em x local
+    const rot = broadside(30, 30);
+    const us = v
+      .filter((p) => p.h > 0.7 && p.h < 1.1)
+      .map((p) => p.dx * Math.cos(rot) - p.dz * Math.sin(rot))
+      .filter((u) => u > -0.6 && u < 3.6)
+      .sort((a, b) => a - b);
+    const groups: [number, number][] = [];
+    for (const u of us) {
+      const last = groups[groups.length - 1];
+      if (last && u - last[1] < 0.3) last[1] = u;
+      else groups.push([u, u]);
+    }
+    expect(groups, "cinco costelas").toHaveLength(5);
+    for (let k = 1; k < groups.length; k++) expect(groups[k][0] - groups[k - 1][1], `vão entre as costelas ${k - 1} e ${k}`).toBeGreaterThanOrEqual(0.45);
   });
 });

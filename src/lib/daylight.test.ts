@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { AMBIENT_LIGHT, dayK, flatLight, GROUND_LIFT, groundLift, LIGHT_MIN_Y, lightDir, SHADOW_SUN, shadowK, sunDir } from "./daylight";
+import { AMBIENT_LIGHT, DAY_PART, dayK, dayPart, flatLight, GROUND_LIFT, groundLift, LIGHT_MIN_Y, lightDir, SHADOW_SUN, shadowK, sunDir } from "./daylight";
 
 describe("luz do dia", () => {
   it("o sol nasce às 6, está alto ao meio-dia e se põe às 18", () => {
@@ -104,5 +104,22 @@ describe("compensação do chão com o sol baixo (groundLift)", () => {
     // e com o sol ainda claramente no céu a sombra é inteira
     for (let h = 9; h <= 15; h += 0.5) expect(shadowK(h)).toBe(1);
     expect(SHADOW_SUN.to).toBeLessThan(LIGHT_MIN_Y);
+  });
+});
+
+describe("o nome da parte do dia acompanha o céu", () => {
+  it("só é crepúsculo com o disco do sol posto; com o sol alto no fim do dia é fim de tarde", () => {
+    expect(dayPart(11)).toBe("manhã");
+    expect(dayPart(15)).toBe("tarde");
+    expect(dayPart(17.2)).toBe("fim de tarde"); // o print 55 dizia crepúsculo com o céu claro
+    expect(dayPart(18.2)).toBe("crepúsculo");
+    expect(dayPart(23)).toBe("noite");
+    expect(dayPart(-1)).toBe("noite");
+    expect(dayPart(27)).toBe("madrugada");
+    for (let h = 0; h < 24; h += 0.05) {
+      if (dayPart(h) === "crepúsculo") expect(sunDir(h).y, `h=${h}`).toBeLessThanOrEqual(1e-6);
+      if (dayPart(h) === "noite" || dayPart(h) === "madrugada") expect(sunDir(h).y, `h=${h}`).toBeLessThan(0);
+    }
+    expect(sunDir(DAY_PART.crepusculo).y).toBeCloseTo(0, 5);
   });
 });

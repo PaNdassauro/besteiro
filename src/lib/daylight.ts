@@ -83,13 +83,17 @@ export function clockText(hours: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
+/** Horas em que o nome da parte do dia troca. O crepúsculo começa com o disco do sol posto (18 h), não antes: às 17h15 o céu ainda é dia claro. */
+export const DAY_PART = { aurora: 5, manha: 7, tarde: 12, fimDeTarde: 16.5, crepusculo: 18, noite: 19.5 } as const;
+
 /** Nome da parte do dia. */
 export function dayPart(hours: number): string {
   const h = ((hours % 24) + 24) % 24;
-  if (h < 5) return "madrugada";
-  if (h < 7) return "aurora";
-  if (h < 12) return "manhã";
-  if (h < 17) return "tarde";
-  if (h < 19.5) return "crepúsculo";
+  if (h < DAY_PART.aurora) return "madrugada";
+  if (h < DAY_PART.manha) return "aurora";
+  if (h < DAY_PART.tarde) return "manhã";
+  if (h < DAY_PART.fimDeTarde) return "tarde";
+  if (h < DAY_PART.crepusculo) return "fim de tarde";
+  if (h < DAY_PART.noite) return "crepúsculo";
   return "noite";
 }

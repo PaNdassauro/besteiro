@@ -6,9 +6,9 @@ import { minors, type Minor } from "../world/minor";
 import { WAYMARKS } from "../world/sites";
 import { cardinalOf } from "../hud";
 import { minorReward, tocaOutcome, wolfDens, type MinorCtx } from "./minorRewards";
-import { DANGER_GLYPH, SCOUT_FAR_RADIUS, SCOUT_MARK_RADIUS, SCOUT_MIN_DIST, SCOUT_MIN_EDGE, SCOUT_RADIUS, SCOUT_TEXT, SNARE_RADIUS, SNARE_TEXT, scoutReveal, scoutedPoints, snareMark } from "./scout";
+import { BONE_MAX, BONE_MIN, BONE_TEXT, DANGER_GLYPH, SCOUT_FAR_RADIUS, SCOUT_MARK_RADIUS, SCOUT_MIN_DIST, SCOUT_MIN_EDGE, SCOUT_RADIUS, SCOUT_TEXT, SNARE_RADIUS, SNARE_TEXT, boneReveal, scoutReveal, scoutedPoints, snareMark } from "./scout";
 import { PACKS } from "./actors";
-import { createStory, loadStory, saveStory, type StoryEvent } from "./story";
+import { createStory, journalNotes, loadStory, saveStory, SCOUT_TITLE, type StoryEvent } from "./story";
 
 const all = minors();
 const marcas = all.filter((m) => m.kind === "marca");
@@ -196,6 +196,116 @@ describe("marca de batedor: revela o lugar ou achado fora da vista mais perto", 
     for (const m of marcas) minorReward(s, m, all, ctx);
     expect({ gold: s.gold, pocao: s.items.pocao, virote: s.items.virote }).toEqual(before);
     expect(s.scoutLog).toHaveLength(marcas.length);
+  });
+});
+
+const ossadas = all.filter((m) => m.kind === "ossada");
+
+/** Os achados e lugares por descobrir de `BONE_MIN` a `BONE_MAX` m (lugar com a borda a mais de 20 m), do mais perto ao mais longe. */
+const boneRanked = (from: { x: number; z: number }): { kind: "place" | "find"; id: string; x: number; z: number; d: number }[] =>
+  [
+    ...PLACES.filter((p) => p.discover > 0 && away(from, p) > BONE_MIN && away(from, p) - p.discover > SCOUT_MIN_EDGE).map((p) => ({ kind: "place" as const, id: p.id as string, x: p.x, z: p.z, d: away(from, p) })),
+    ...finds().filter((f) => away(from, f) > BONE_MIN).map((f) => ({ kind: "find" as const, id: String(f.id), x: f.x, z: f.z, d: away(from, f) })),
+  ]
+    .filter((c) => c.d <= BONE_MAX)
+    .sort((a, b) => a.d - b.d);
+
+describe("ossada de alce: o focinho do crânio aponta o achado ou lugar por descobrir mais perto (40 a 150 m)", () => {
+  it("a faixa é 40 a 150 m", () => {
+    expect(BONE_MIN).toBe(40);
+    expect(BONE_MAX).toBe(150);
+  });
+
+  it("cada ossada do mundo aponta pra algo que existe: o mais perto entre 40 e 150 m, com o ponto cardeal certo no texto", () => {
+    expect(ossadas.length).toBeGreaterThanOrEqual(29);
+    for (const m of ossadas) {
+      const at = `ossada#${m.id} ${m.x},${m.z}`;
+      const best = boneRanked(m)[0];
+      expect(best, `${at}: há algo a revelar entre 40 e 150 m`).toBeDefined();
+      const s = createStory();
+      const ev = boneReveal(s, none, m);
+      expect(s.scoutPlaces.length + s.scoutFinds.length + s.scoutMarks.length, `${at}: só um`).toBe(1);
+      expect(s.scoutMarks, at).toEqual([]);
+      if (best.kind === "place") expect(s.scoutPlaces, at).toEqual([best.id]);
+      else expect(s.scoutFinds, at).toEqual([Number(best.id)]);
+      // existe de verdade, e à distância dita
+      const real = best.kind === "place" ? PLACES.find((p) => p.id === best.id) : finds().find((f) => f.id === Number(best.id));
+      expect(real, `${at}: o alvo existe`).toBeDefined();
+      expect(best.d, at).toBeGreaterThan(BONE_MIN);
+      expect(best.d, at).toBeLessThanOrEqual(BONE_MAX);
+      // o rumo no texto é o ponto cardeal calculado
+      const dir = `pro ${cardinalOf(best.x - m.x, best.z - m.z)}`;
+      expect(toasts(ev), at).toEqual([BONE_TEXT[best.kind](dir)]);
+      expect(toasts(ev)[0], at).toContain(dir);
+      expect(s.scoutLog.at(-1)?.text, `${at}: no diário`).toBe(toasts(ev)[0]);
+    }
+  });
+
+  it("o texto fala do focinho e do rumo (pro norte, pro sudeste…), sem travessão", () => {
+    for (const t of [BONE_TEXT.place("pro norte"), BONE_TEXT.find("pro sudeste"), BONE_TEXT.none]) {
+      expect(t).not.toMatch(/[—–]/);
+      expect(t).toMatch(/focinho/);
+    }
+    expect(BONE_TEXT.place("pro norte")).toContain("pro norte");
+    expect(BONE_TEXT.find("pro sudeste")).toContain("pro sudeste");
+  });
+
+  it("o que o besteiro já conhece não entra, e a segunda ossada do mesmo lugar aponta o seguinte, nunca o mesmo", () => {
+    const m = ossadas.find((q) => boneRanked(q).length >= 2);
+    if (!m) throw new Error("nenhuma ossada com dois candidatos");
+    const [a, b] = boneRanked(m);
+    const s = createStory();
+    boneReveal(s, none, m);
+    boneReveal(s, none, m);
+    const got = [...s.scoutPlaces, ...s.scoutFinds.map(String)];
+    expect(got).toEqual([a.id, b.id]);
+    const known = { discovered: a.kind === "place" ? [a.id as (typeof PLACES)[number]["id"]] : [], found: a.kind === "find" ? [Number(a.id)] : [], marksRead: [] };
+    const s2 = createStory();
+    boneReveal(s2, known, m);
+    expect([...s2.scoutPlaces, ...s2.scoutFinds.map(String)]).toEqual([b.id]);
+  });
+
+  it("não aponta o que está a menos de 40 m (já se vê dali): o achado debaixo do nariz é pulado; e sem nada por descobrir, só diz que não sobrou", () => {
+    const f = finds()[0];
+    const near = { x: f.x + 10, z: f.z };
+    const s = createStory();
+    boneReveal(s, none, near);
+    expect(s.scoutFinds).not.toContain(f.id);
+    // tudo já conhecido: nada a revelar, o texto diz isso e o diário o guarda
+    const todos = { discovered: PLACES.map((p) => p.id), found: finds().map((q) => q.id), marksRead: [] };
+    const s2 = createStory();
+    const ev = boneReveal(s2, todos, ossadas[0]);
+    expect(toasts(ev)).toEqual([BONE_TEXT.none]);
+    expect(s2.scoutPlaces.length + s2.scoutFinds.length).toBe(0);
+    expect(s2.scoutLog.at(-1)?.text).toBe(BONE_TEXT.none);
+  });
+
+  it("a linha da ossada entra no diário com título próprio (não como rastro do batedor) e sobrevive ao save; tipo de fora é recusado", () => {
+    const s = createStory();
+    boneReveal(s, none, ossadas[0]);
+    expect(s.scoutLog.at(-1)?.kind).toBe("ossada");
+    expect(journalNotes(s).at(-1)?.title).toBe(SCOUT_TITLE.ossada);
+    expect(new Set(Object.values(SCOUT_TITLE)).size).toBe(3);
+    const back = loadStory(saveStory(s));
+    expect(back?.scoutLog).toEqual(s.scoutLog);
+    const raw = JSON.parse(saveStory(s)) as { scoutLog: { kind: string; text: string }[] };
+    raw.scoutLog = [{ kind: "feitico", text: "x" }];
+    expect(loadStory(JSON.stringify(raw))).toBeNull();
+  });
+
+  it("ler a ossada pelo prêmio do miúdo dá nota, XP e o rumo, e nenhum ouro, frasco nem virote", () => {
+    for (const m of ossadas) {
+      const s = createStory();
+      const base = createStory();
+      s.items.virote = 3;
+      s.items.pocao = 0;
+      const ev = minorReward(s, m, all, ctx).events;
+      expect(s.gold, `ossada#${m.id}`).toBe(base.gold);
+      expect(s.items.virote, `ossada#${m.id}`).toBe(3);
+      expect(s.items.pocao, `ossada#${m.id}`).toBe(0);
+      expect(s.xp, `ossada#${m.id}`).toBeGreaterThan(0);
+      expect(toasts(ev).some((t) => /focinho do crânio aponta pro /.test(t)), `ossada#${m.id}`).toBe(true);
+    }
   });
 });
 

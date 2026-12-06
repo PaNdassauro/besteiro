@@ -27,49 +27,43 @@ const at = (f: Frame, lx: number, ly: number, lz: number): [number, number, numb
   f.z - lx * Math.sin(f.yaw) + lz * Math.cos(f.yaw),
 ];
 
+/** O moinho (rodada 16): as quatro pás de painel cheio (comprimento e largura em m, o giro de cada uma em torno do próprio eixo, em rad). */
+export const WINDMILL = { sail: 8.4, sailWidth: 2, twist: 0.6, hub: 8, base: 2.1, top: 0.8, height: 9.6 } as const;
+
 /**
- * Moinho quebrado, na escala de um moinho de verdade (~13 m): torre esguia de pedra (base de ~4 m) com telhado em cone e
- * QUATRO pás em X, cada uma um painel cheio de 1,8 × 6,5 m (a treliça fechada: o painel inteiro é tinta), uma delas
- * quebrada pela metade. É o X que diz "moinho": a persona que viu a torre sozinha leu "torre preta" e "caixa". As pás ficam
- * num plano (de frente, o X inteiro tem ~11,6 m; de lado, só a torre, 4 m): o alcance declarado vem do X a ~45°.
+ * Moinho de vento, na escala de um de verdade (~14,6 m): torre tronco-cônica de pedra (4,2 m na base, afinando pra 1,6 m no topo: os braços de baixo saem logo da torre) com
+ * telhado em cone e QUATRO pás em X, cada uma uma chapa CHEIA de 8,4 × 2 m (nada de treliça: a treliça fina some a 60 m, onde 1 m são
+ * ~8,5 px), com céu nos quatro vãos entre elas. As pás levam um giro de 35° em torno do próprio eixo, como as de verdade: de lado, o X
+ * deixa de ser uma linha e vira quatro tiras inclinadas. A persona que viu a torre sozinha leu "torre preta" e depois "torre com bico":
+ * é o X que diz "moinho". O plano das pás é a frente da peça (`yaw`): a clareira e o teste miram a estrada daquele lado.
  */
 function windmill(b: Builder, f: Frame): void {
-  const HUB = 7;
-  const FRONT = 1.9; // as pás ficam a 1,9 m do eixo da torre, pra frente
-  b.cyl(2.05, 1.35, 8.4, 12, ...at(f, 0, -0.4, 0), STONE);
+  const W = WINDMILL;
+  const FRONT = 1.8; // as pás ficam a 2,3 m do eixo da torre, pra frente
+  b.cyl(W.base, W.top, W.height, 12, ...at(f, 0, -0.5, 0), STONE);
   // telhado em cone com beiral
-  b.cyl(1.95, 0, 2.4, 12, ...at(f, 0, 7.95, 0), DARK);
+  b.cyl(1.3, 0, 2.2, 12, ...at(f, 0, W.height - 0.65, 0), DARK);
   // eixo que sai da frente e o cubo
-  const hub = at(f, 0, HUB, FRONT);
-  b.bar(at(f, 0, HUB, 0.9), hub, 0.55, DARK, ENDS);
-  b.box(0.9, 0.9, 0.5, ...at(f, 0, HUB - 0.45, FRONT), DARK, { ry: f.yaw });
-  // pá: painel de `len` m a partir do cubo, `wid` de largura, no ângulo `th` da vertical; `broken` corta a ponta em dente
-  const sail = (th: number, len: number, broken: boolean, lz: number): void => {
+  const hub = at(f, 0, W.hub, FRONT);
+  b.bar(at(f, 0, W.hub, 0.9), hub, 0.6, DARK, ENDS);
+  b.box(1.0, 1.0, 0.6, ...at(f, 0, W.hub - 0.5, FRONT), DARK, { ry: f.yaw });
+  // pá: chapa de `W.sail` m a partir do cubo, `W.sailWidth` de largura, no ângulo `th` da vertical, girada `W.twist` em torno do eixo dela
+  const sail = (th: number): void => {
     const dx = Math.sin(th);
     const dy = Math.cos(th);
     const px = Math.cos(th);
     const py = -Math.sin(th);
-    const pt = (r: number, w: number): [number, number, number] => at(f, dx * r + px * w, HUB + dy * r + py * w, lz);
-    const W = 0.9;
-    const R0 = 0.7;
-    const R1 = broken ? 2.9 : len;
-    b.quad2(pt(R0, -W), pt(R0, W), pt(R1, W), pt(R1, -W), DARK);
-    b.bar(pt(R0, 0), pt(R1, 0), 0.28, DARK, ENDS); // o varal do meio, por cima
-    if (broken) {
-      // a ponta rasgada: um dente comprido de um lado, uma ripa solta
-      b.quad2(pt(R1, -W), pt(R1, 0.1), pt(R1 + 1.1, -0.35), pt(R1 + 0.3, -W), DARK);
-      b.bar(pt(R1 + 0.2, W * 0.8), pt(R1 + 1.5, W * 0.4), 0.14, DARK, ENDS);
-    }
+    const hw = W.sailWidth / 2;
+    const pt = (r: number, w: number): [number, number, number] => at(f, dx * r + px * w * Math.cos(W.twist), W.hub + dy * r + py * w * Math.cos(W.twist), FRONT + 0.1 + w * Math.sin(W.twist));
+    const R0 = 1.4;
+    b.quad2(pt(R0, -hw), pt(R0, hw), pt(W.sail, hw), pt(W.sail, -hw), DARK);
+    b.bar(pt(R0, 0), pt(W.sail, 0), 0.3, DARK, ENDS); // o varal do meio, por cima
   };
-  const q = Math.PI / 4;
-  sail(q, 7.3, false, FRONT + 0.1); // cima, à direita: inteira (é ela que fecha o topo)
-  sail(3 * q, 7.3, false, FRONT + 0.1); // baixo, à direita
-  sail(5 * q, 7.3, false, FRONT + 0.1); // baixo, à esquerda
-  sail(7 * q, 7.3, true, FRONT + 0.1); // cima, à esquerda: quebrada pela metade
+  for (const th of [Math.PI / 4, (3 * Math.PI) / 4, (5 * Math.PI) / 4, (7 * Math.PI) / 4]) sail(th);
   // escombros no pé (a toca mora ali, a uns 4 m)
   for (let k = 0; k < 6; k++) {
     const a = k * 1.1 + 0.4;
-    const p = at(f, Math.cos(a) * 2.9, -0.2, Math.sin(a) * 2.9);
+    const p = at(f, Math.cos(a) * 3.4, -0.2, Math.sin(a) * 3.4);
     b.box(0.6, 0.55, 0.5, p[0], groundAt(p[0], p[2]) - 0.1, p[2], k % 2 ? STONE : DARK, { ry: a });
   }
 }
@@ -77,12 +71,13 @@ function windmill(b: Builder, f: Frame): void {
 /**
  * Forca de gibão, um Γ limpo pra ler a 32–45 m (uma coluna do filtro ≈ 0,016·d m: 0,5 a 0,7 m; uma linha ≈ 1 a 1,4 m):
  * UM poste grosso de 8 m (1,2 m: a 32 m um poste de 0,8 era duas colunas ocas), UM braço de 1 m saindo do topo pra um lado só
- * (4 m além do poste), uma mão-francesa grossa e, na ponta, um CORPO pendurado (a gaiola de gibão tem o feitio dele): corda,
- * cabeça, tronco largo e pés, ~1,2 × 3,3 m, com ~3 m de céu entre ele e o poste. Era um bloco de 1 × 1,6 m, que a Marina
- * leu como "uma caixinha". Sem grade, sem barra fina, sem segunda perna: as versões de grade liam "portão" e "emaranhado
- * de paus". O braço corre no eixo x local, então com `yaw` ele fica de perfil pra quem chega.
+ * (4 m além do poste), uma ESCORA em diagonal grossa e, na ponta, um CORPO pendurado de uma corda visível de 1,3 m (rodada 16: era um
+ * bloco de 1,2 × 3,2 m que a Marina leu como "batente de porta com algo dentro"): cabeça de 0,9 m, pescoço fino, ombros de 1,5 m,
+ * tronco que afina, pernas juntas que afinam até os pés, ~1,5 × 4 m, com ~2,6 m de céu entre ele e o poste. O que tira a forca de
+ * "porta" é o triângulo da escora (porta não tem) e o corpo ser mais largo nos ombros que nos pés. Sem grade, sem barra fina, sem
+ * segunda perna. O braço corre no eixo x local, então com `yaw` ele fica de perfil pra quem chega.
  */
-export const GALLOWS = { post: 1.2, height: 8, arm: 1, reach: 4.4, brace: 0.7, rope: 0.3, cageW: 1.2, cageH: 3.15, cageX: 4 } as const;
+export const GALLOWS = { post: 1.2, height: 8, arm: 1, reach: 4.4, brace: 0.8, rope: 0.35, cageW: 1.5, cageH: 4.05, cageX: 4, feet: 1.65, shoulders: 4.5, head: 5.7 } as const;
 
 function gallows(b: Builder, f: Frame): void {
   const G = GALLOWS;
@@ -91,18 +86,23 @@ function gallows(b: Builder, f: Frame): void {
   b.box(2.6, 0.45, 2.6, base[0], base[1], base[2], STONE, { ry: f.yaw }); // base baixa
   b.bar(at(f, 0, -0.1, 0), at(f, 0, G.height, 0), G.post, DARK); // o poste
   b.bar(at(f, -G.post / 2, armY, 0), at(f, G.reach, armY, 0), G.arm, DARK); // o braço, de um lado só
-  b.bar(at(f, G.post / 2, armY - 2.3, 0), at(f, 2.3, armY - G.arm / 2, 0), G.brace, DARK); // a mão-francesa
-  // a corda (0,8 m, visível) e o corpo: cabeça, tronco que alarga nos ombros e os pés, tudo cheio
+  b.bar(at(f, G.post / 2, armY - 2.8, 0), at(f, 2.8, armY - G.arm / 2, 0), G.brace, DARK); // a escora em diagonal
+  // a corda e o corpo: cabeça, pescoço, ombros, tronco que afina, pernas juntas e pés, tudo cheio e em tinta
   const ropeTop = armY - G.arm / 2;
-  const ropeBot = ropeTop - 0.8;
-  b.bar(at(f, G.cageX, ropeTop, 0), at(f, G.cageX, ropeBot, 0), G.rope, DARK);
+  const headTop = ropeTop - 1.3;
+  b.bar(at(f, G.cageX, ropeTop, 0), at(f, G.cageX, headTop, 0), G.rope, DARK);
   const W = G.cageW;
-  const head = at(f, G.cageX, ropeBot - 0.75, 0);
-  b.box(W * 0.62, 0.75, W * 0.62, head[0], head[1], head[2], DARK, { ry: f.yaw });
-  const torso = at(f, G.cageX, ropeBot - 0.75 - 1.4, 0);
-  b.prism(W * 0.8, W * 0.7, W, W * 0.7, 1.4, torso[0], torso[1], torso[2], DARK, { ry: f.yaw });
-  const feet = at(f, G.cageX, ropeBot - 0.75 - 1.4 - 1.0, 0);
-  b.prism(W * 0.5, W * 0.5, W * 0.8, W * 0.7, 1.0, feet[0], feet[1], feet[2], DARK, { ry: f.yaw });
+  const part = (wb: number, db: number, wt: number, dt: number, h: number, y: number): void => {
+    const p = at(f, G.cageX, y, 0);
+    b.prism(wb, db, wt, dt, h, p[0], p[1], p[2], DARK, { ry: f.yaw });
+  };
+  const headBase = headTop - 0.9;
+  part(0.7, 0.7, 0.9, 0.9, 0.9, headBase); // a cabeça, um pouco mais larga em cima
+  part(0.4, 0.4, 0.4, 0.4, 0.35, headBase - 0.3); // o pescoço fino
+  const torsoBase = headBase - 0.3 - 1.4;
+  part(W * 0.7, 0.7, W, 0.8, 1.4, torsoBase); // o tronco: ombros de 1,5 m, cintura de 1,05
+  part(0.55, 0.5, W * 0.7, 0.7, 1.3, torsoBase - 1.3); // as pernas juntas, afinando até os pés
+  part(0.6, 0.8, 0.55, 0.5, 0.25, G.feet); // os pés
 }
 
 /**

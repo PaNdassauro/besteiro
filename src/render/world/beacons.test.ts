@@ -95,50 +95,50 @@ describe("faróis de mata", () => {
     expect(above).toBeGreaterThan(50);
   });
 
-  it("totem: acima da copa é um T com chifres (trave de 4 m ou mais por 0,6 m ou mais, chifres nas pontas, crânios de 0,9 m ou mais em bloco), a brasa no centro", () => {
-    expect(TOTEM.barLen).toBeGreaterThanOrEqual(4);
-    expect(TOTEM.barThick).toBeGreaterThanOrEqual(0.6);
-    for (const s of TOTEM.skull) expect(s).toBeGreaterThanOrEqual(0.9);
+  // Rodada 16: o totem deixou de ser um T com chifres e crânios (as personas leram "uma cruz alta", que se confunde com o cruzeiro) e virou três
+  // andares de braços caídos em dois planos cruzados, mais curtos a cada andar, com um aro duplo no topo.
+  it("totem (rodada 16): três andares de braços caídos, cada um mais curto que o de baixo, em dois planos, e um aro vazado no topo (não é cruz)", () => {
+    expect(TOTEM.tiers).toHaveLength(3);
+    for (let k = 1; k < TOTEM.tiers.length; k++) {
+      expect(TOTEM.tiers[k].half, `andar ${k}: mais curto`).toBeLessThan(TOTEM.tiers[k - 1].half);
+      expect(TOTEM.tiers[k].y, `andar ${k}: mais alto`).toBeGreaterThan(TOTEM.tiers[k - 1].y);
+    }
+    for (const t of TOTEM.tiers) expect(t.drop, "o braço cai").toBeGreaterThan(0.5);
+    expect(TOTEM.tiers[0].y, "o primeiro andar já passa da copa").toBeGreaterThanOrEqual(CANOPY_TOP);
+    expect(TOTEM.ring.y + TOTEM.ring.r).toBeCloseTo(TOTEM.top, 5);
     expect(TOTEM.top).toBe(BEACON.totem.top);
     expect(BEACON_BODY.totem).toBeCloseTo(TOTEM.barLen, 5);
+    expect(TOTEM.barLen).toBeCloseTo(2 * TOTEM.tiers[0].half, 5);
     for (const m of marks.filter((q) => q.beacon === "totem")) {
       const g = groundAt(m.x, m.z);
       const v = near(m.x, m.z);
       const at = `totem ${m.x},${m.z}`;
-      // a trave: largura de ponta a ponta e espessura, no nível dela
-      const bar = v.filter((p) => p.y > g + TOTEM.barY - TOTEM.barThick / 2 - 0.01 && p.y < g + TOTEM.barY + TOTEM.barThick / 2 + 0.01);
-      expect(widest(bar), `${at}: trave`).toBeGreaterThanOrEqual(TOTEM.barLen - 0.05);
-      const ys = bar.map((p) => p.y);
-      expect(Math.max(...ys) - Math.min(...ys), `${at}: espessura`).toBeGreaterThanOrEqual(0.6);
-      // os chifres sobem acima da trave, das duas pontas, e a forma toda passa da copa
-      const horns = v.filter((p) => p.y > g + TOTEM.barY + 1.6);
-      expect(horns.length, `${at}: chifres`).toBeGreaterThan(0);
-      expect(widest(horns), `${at}: os chifres abrem de uma ponta a outra`).toBeGreaterThanOrEqual(3);
-      expect(Math.max(...v.map((p) => p.y)) - g, at).toBeGreaterThanOrEqual(TOTEM.top - 0.05);
-      // crânios: blocos cheios pendurados sob a trave, juntos mais largos que 3 m
-      const skulls = v.filter((p) => p.y > g + TOTEM.barY - 2.6 && p.y < g + TOTEM.barY - TOTEM.barThick / 2 - 0.4);
-      expect(widest(skulls), `${at}: crânios`).toBeGreaterThanOrEqual(3);
-      // a trave fica de lado pro centro do vale (de frente pra quem vem): o eixo dela ⟂ ao rumo do centro, a menos de 10°
       const { ux, uz } = totemAxis(m.x, m.z);
-      let best = 0;
-      let bestW = 0;
-      for (let a = 0; a < Math.PI; a += Math.PI / 90) {
-        const t = bar.map((p) => p.x * Math.cos(a) + p.z * Math.sin(a));
-        const w = Math.max(...t) - Math.min(...t);
-        if (w > bestW) [best, bestW] = [a, w];
-      }
-      // a segunda trave, cruzada com a primeira: vista de ponta pra primeira (o print do oeste, 91) a largura que sobra é a dela
-      expect(TOTEM.crossLen).toBeGreaterThanOrEqual(3.5);
-      const tAlong = bar.map((p) => p.x * -uz + p.z * ux); // ao longo da trave cruzada
-      expect(Math.max(...tAlong) - Math.min(...tAlong), `${at}: trave cruzada`).toBeGreaterThanOrEqual(TOTEM.crossLen - 0.05);
+      expect(Math.max(...v.map((p) => p.y)) - g, at).toBeGreaterThanOrEqual(TOTEM.top - 0.05);
+      // cada andar: a largura de ponta a ponta no nível dele (de frente pro plano) bate com o vão declarado, e a ponta é mais baixa que a raiz
+      TOTEM.tiers.forEach((t, k) => {
+        const lvl = v.filter((p) => p.y > g + t.y - t.drop - 0.3 && p.y < g + t.y + 0.3);
+        const along = lvl.map((p) => p.x * ux + p.z * uz);
+        expect(Math.max(...along) - Math.min(...along), `${at}: andar ${k}`).toBeGreaterThanOrEqual(2 * t.half - 0.5);
+        const tipY = Math.min(...v.filter((p) => Math.abs(p.x * ux + p.z * uz) > t.half - 0.3 && p.y > g + t.y - t.drop - 0.5 && p.y < g + t.y + 0.3).map((p) => p.y)) - g;
+        expect(tipY, `${at}: a ponta do andar ${k} cai`).toBeLessThan(t.y - t.drop * 0.6);
+      });
+      // os dois planos: ao longo do eixo e do cruzado o vão é o mesmo
+      const alongW = v.filter((p) => p.y > g + TOTEM.tiers[0].y - TOTEM.tiers[0].drop - 0.3 && p.y < g + TOTEM.tiers[0].y + 0.3).map((p) => p.x * -uz + p.z * ux);
+      expect(Math.max(...alongW) - Math.min(...alongW), `${at}: segundo plano`).toBeGreaterThanOrEqual(TOTEM.barLen - 0.5);
+      // de qualquer rumo (a cada 45°) a silhueta dos andares tem ≥ 3 m de largura
       for (const deg of [0, 45, 90, 135]) {
-        const a = Math.atan2(uz, ux) + (deg * Math.PI) / 180; // rumo de quem olha: de qualquer um, a silhueta tem ≥ 3 m
-        const t = bar.map((p) => p.x * -Math.sin(a) + p.z * Math.cos(a));
+        const a = Math.atan2(uz, ux) + (deg * Math.PI) / 180;
+        const t = v.filter((p) => p.y > g + TOTEM.tiers[0].y - TOTEM.tiers[0].drop - 0.3 && p.y < g + TOTEM.tiers[0].y + 0.3).map((p) => p.x * -Math.sin(a) + p.z * Math.cos(a));
         expect(Math.max(...t) - Math.min(...t), `${at}: largura vista a ${deg}°`).toBeGreaterThanOrEqual(3);
       }
-      const want = Math.atan2(uz, ux);
-      const diff = Math.abs(((((best - want) * 180) / Math.PI) % 180 + 270) % 180 - 90);
-      expect(diff, `${at}: a trave de frente pro centro`).toBeLessThanOrEqual(10);
+      // o aro: vazado (nenhum vértice no miolo) e de 2,6 m de diâmetro, visto de frente pra um dos planos
+      const ring = v.filter((p) => p.y > g + TOTEM.ring.y - TOTEM.ring.r - 0.05);
+      const rAlong = ring.map((p) => p.x * ux + p.z * uz);
+      expect(Math.max(...rAlong) - Math.min(...rAlong), `${at}: aro`).toBeGreaterThanOrEqual(2 * TOTEM.ring.r - 0.1);
+      const inner = TOTEM.ring.r - TOTEM.ring.thick - 0.1;
+      const core = ring.filter((p) => Math.hypot(p.x * ux + p.z * uz, p.y - g - TOTEM.ring.y) < inner && Math.abs(p.x * -uz + p.z * ux) < 0.6 && Math.hypot(p.x - m.x, p.z - m.z) > TOTEM.pole + 0.1);
+      expect(core.length, `${at}: o aro é vazado`).toBe(0);
     }
   });
 

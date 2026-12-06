@@ -6,7 +6,7 @@ import { MINOR_PERMANENT, MINOR_SIGN, type MinorKind } from "../../lib/world/min
 import type { Site } from "../../lib/world/sites";
 import { CUT_GEO_MATERIAL, NO_OUTLINE_LAYER } from "../obra";
 import { Builder } from "../structures";
-import { GLOW_COLOR } from "./siteMeshes";
+import { farGlowMaterial, GLOW_COLOR } from "./siteMeshes";
 
 /**
  * Um sinal de longe por achado: o que faz o olhar parar a 60–150 m neste filtro (de 1 bit, células de ~10×15 px).
@@ -111,6 +111,9 @@ const LANTERN_R = 0.6;
 const LANTERN_FAR = 110;
 const BEAD_TRIS = 8; // octaedro
 export const TRI_BUDGET = 300;
+/** Lados de cada fiada do cesto da colmeia e trechos de cada costela da ossada: a 8 m um lado tem 2 a 3 células, mais que isso não se lê. */
+export const HIVE_SIDES = 8;
+export const RIB_SEGMENTS = 4;
 /** Quanto a lanterna cresce de noite, no máximo (de dia fica do tamanho que é). */
 const LANTERN_GROW = 3;
 
@@ -319,6 +322,13 @@ function cloth(b: Builder, at: V3, wTop: number, wBot: number, h: number, tone: 
   }
 }
 
+/**
+ * Giro (rad) que põe o eixo x local da peça de lado pro rumo do centro do vale, de onde as estradas e quem chega vêm (rodada 16): jirau,
+ * ossada, marca e alforje são largos num eixo só, e com giro sorteado metade deles aparecia de ponta, quando a escada, a fileira de
+ * costelas e a travessa se empilham numa linha só. Aqui o x local (cos g, -sen g) fica perpendicular ao rumo do centro.
+ */
+export const broadside = (x: number, z: number): number => Math.atan2(x, z);
+
 /** Roda `fn` no espaço local de uma peça (giro `rot` em torno do pé) nas DUAS malhas, a de madeira e a de pano: cada `Builder` tem a sua pilha. */
 function local(acc: MinorAcc, x: number, z: number, rot: number, fn: () => void): void {
   const y = groundAt(x, z);
@@ -336,11 +346,21 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
     const tip = post(acc.solid, x + 0.9, z, stake(x, z, x + 0.9, z, top), 0.15, 0.1, 0.16, WOOD_PALE);
     cloth(acc.pale, tip, 1.5, 0.5, 1.2, CANVAS_PALE);
   },
-  // forquilha torta com o saco pendurado
-  alforje(acc, x, z, top) {
-    const tip = post(acc.solid, x + 1, z + 0.3, stake(x, z, x + 1, z + 0.3, top - 0.5), -0.7, 0.2, 0.16, WOOD);
-    acc.solid.bar(tip, [tip[0] - 0.9, tip[1] + 0.5, tip[2] + 0.1], 0.12, WOOD, ENDS);
-    cloth(acc.pale, [tip[0] - 0.45, tip[1] + 0.3, tip[2]], 0.6, 0.85, 1.2, CANVAS_PALE);
+  // alforje (rodada 16): bolsa de sela DUPLA pendurada numa travessa à altura dos olhos (2 m), num poste de ~3 m. Era um saquinho de
+  // 0,6 × 1,2 m no alto de uma estaca fina e ninguém o achava a 8 m. Agora são dois sacos de 0,6 × 0,8 m, de papel liso (sem luz:
+  // fica claro mesmo no chão de tinta da mata, onde as manchas de sol eram o único papel), cada um com a ABA em tinta por cima e a
+  // fivela em papel na aba: aba e fivela são os vãos de tom oposto que o filtro deixa de longe. Poste e travessa ficam em tinta
+  alforje(acc, x, z) {
+    local(acc, x, z, broadside(x, z), () => {
+      acc.solid.bar([0, -0.3, 0], [0.1, 2.95, 0], 0.24, WOOD, ENDS);
+      acc.solid.bar([-0.9, 2.15, 0], [0.9, 2.15, 0], 0.2, WOOD, ENDS);
+      for (const sx of [-1, 1]) {
+        const cx = sx * 0.6;
+        acc.pale.box(0.6, 0.8, 0.46, cx, 1.35, 0, CANVAS_PALE); // o saco
+        acc.pale.box(0.66, 0.3, 0.52, cx, 1.9, 0, RIBBON_DARK); // a aba, em tinta, por cima do saco
+        for (const sz of [-1, 1]) acc.pale.box(0.2, 0.18, 0.06, cx, 1.95, sz * 0.27, CANVAS_PALE); // a fivela, em papel na aba
+      }
+    });
   },
   // tufo alto em leque, mais alto que o mato: três lâminas escuras e três claras intercaladas. No chão claro lê a
   // escura, na sombra a clara (um tufo só claro sumia no capim ao sol)
@@ -414,35 +434,35 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
       acc.solid.bar([2.7, -0.3, 0.3], [2.65, 0.95, 0.3], 0.3, INK, ENDS);
     });
   },
-  // poste com uma travessa larga (4 m) e TRÊS tiras de pano LARGAS e compridas (0,9 × ~2 m, rabo de andorinha), bem separadas
-  // (vãos de papel; no print o sinal de miúdo sai em tinta com aro de papel, então o que lê é o vão entre as tiras), cada uma balançando pra um lado, em dois planos cruzados (lê de qualquer rumo). A travessa era
-  // fixa no eixo x do mundo e, de ponta, sobrava "um poste listrado pequeno": agora gira com o miúdo
+  // marca de batedor (rodada 16): poste com uma travessa larga (4,2 m) e TRÊS tiras de pano ESTREITAS (0,5 m) e COMPRIDAS (2,3 a 2,9 m,
+  // quase até o chão) que pendem soltas e tortas, cada uma pra um lado, em dois planos cruzados (lê de qualquer rumo). Eram painéis de
+  // 0,9 × 2 m, curtos e quase retos: "uma placa". Tira fina e longa, de ponta torta e rabo de andorinha, lê como pano que balança. O poste
+  // fica numa PONTA da travessa (um ⊢: no meio escondia a tira do centro). Gira com o miúdo
   marca(acc, x, z) {
-    const rot = jit(x, z) * Math.PI;
+    const rot = broadside(x, z);
     const INK = 0.3;
     local(acc, x, z, rot, () => {
-      const barY = 3.2;
-      // o poste fica numa PONTA da travessa (um ⊢): no meio ele escondia a tira do centro, e de longe sobravam duas
+      const barY = 3.4;
       acc.solid.bar([-1.9, -0.3, 0], [-1.9, barY + 0.3, 0], 0.36, INK, ENDS);
       acc.solid.bar([-2.1, barY, 0], [2.1, barY, 0], 0.32, INK, ENDS);
       const strips: readonly { u: number; len: number; swing: number; tone: number }[] = [
-        { u: -0.7, len: 2.4, swing: 0.34, tone: CANVAS_PALE },
-        { u: 0.6, len: 1.8, swing: -0.3, tone: CANVAS_PALE },
-        { u: 1.7, len: 2.1, swing: 0.2, tone: CANVAS_PALE },
+        { u: -0.7, len: 2.5, swing: 0.4, tone: RIBBON_DARK },
+        { u: 0.5, len: 2.9, swing: -0.3, tone: CANVAS_PALE },
+        { u: 1.7, len: 2.3, swing: 0.25, tone: RIBBON_DARK },
       ];
       for (const s of strips) {
-        const w0 = 0.9;
-        const w1 = 0.7;
+        const w0 = 0.5;
+        const w1 = 0.4;
         const dx = Math.sin(s.swing) * s.len;
         const dy = Math.cos(s.swing) * s.len;
-        const top = barY - 0.14;
+        const top = barY - 0.16;
         // plano ao longo da travessa e plano perpendicular; a borda de baixo tem o entalhe do rabo de andorinha
         for (const [ax, az] of [[1, 0], [0, 1]] as const) {
           const P = (w: number, d: number, h: number): V3 => [s.u + d + ax * w, h, az * w];
           const tl = P(-w0 / 2, 0, top);
           const tr = P(w0 / 2, 0, top);
           const br = P(w1 / 2, dx, top - dy);
-          const nt = P(0, dx, top - dy + 0.5);
+          const nt = P(0, dx, top - dy + 0.45);
           const bl = P(-w1 / 2, dx, top - dy);
           for (const [p, q, r] of [[tl, tr, br], [tl, br, nt], [tl, nt, bl]] as const) {
             acc.pale.tri(p, q, r, s.tone);
@@ -452,25 +472,28 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
       }
     });
   },
-  // plataforma de caçador (espera) a 2,7 m: piso grosso de tinta sobre QUATRO estacas bem afastadas (3 m de vão de papel embaixo)
-  // e uma escada de mão inclinada de um lado, que passa do piso (dois montantes e quatro degraus grossos). Sem contraventamento
-  // nem guarda: o filtro lia as barras finas como "um emaranhado"
+  // jirau (rodada 16): plataforma de caçador ALTA e ABERTA: piso FINO (0,25 m) a 3,5 m sobre QUATRO estacas esguias e afastadas (2,4 × 1,8 m,
+  // com vão de papel embaixo) e uma escada de mão inclinada por FORA, que passa 1 m do piso. Sem telhado nem guarda cheia (só uma
+  // mureta baixa de um lado): era um piso grosso a 2,5 m e as personas leram "quiosque". O que o diz jirau é o piso fino bem no alto
+  // e a escada comprida de degraus separados
   jirau(acc, x, z) {
-    const y = groundAt(x, z);
-    const INK = 0.3;
-    acc.solid.at(x, y, z, jit(x, z) * Math.PI, () => {
-      const H = 2.7;
-      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) acc.solid.bar([sx * 1.65, -0.5, sz * 1.25], [sx * 1.45, H, sz * 1.05], 0.4, INK, ENDS);
-      acc.solid.box(3.7, 0.5, 2.9, 0, H - 0.2, 0, INK);
-      // a escada: montantes do chão (a 2,9 m) até 1,2 m acima do piso, e quatro degraus
-      const foot = 2.95;
-      const head = 1.95;
-      const topH = H + 1.2;
-      for (const sz of [-0.45, 0.45]) acc.solid.bar([foot, -0.3, sz], [head, topH, sz], 0.2, INK, ENDS);
-      for (const t of [0.2, 0.42, 0.64, 0.86]) {
+    // tudo sem luz (as duas malhas giram juntas): o piso em papel (contra a copa escura de trás é uma tábua clara e fina) e estacas,
+    // mureta e escada em tinta lisa (contra o chão e o céu de papel)
+    local(acc, x, z, broadside(x, z), () => {
+      const H = 3.5;
+      for (const [sx, sz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) acc.pale.bar([sx * 1.25, -0.5, sz * 0.95], [sx * 1.15, H, sz * 0.9], 0.3, RIBBON_DARK, ENDS);
+      acc.pale.box(3.0, 0.25, 2.4, 0, H - 0.1, 0, CANVAS_PALE); // o piso, fino e claro
+      acc.pale.box(0.2, 0.7, 2.4, -1.4, H + 0.15, 0, RIBBON_DARK); // a mureta do fundo
+      // a escada: montantes do chão (a 2,7 m do centro) até 1 m acima do piso, e seis degraus
+      const foot = 2.7;
+      const head = 1.6;
+      const topH = H + 1.0;
+      for (const sz of [-0.4, 0.4]) acc.pale.bar([foot, -0.3, sz], [head, topH, sz], 0.18, RIBBON_DARK, ENDS);
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 7;
         const px = foot + (head - foot) * t;
         const py = -0.3 + (topH + 0.3) * t;
-        acc.solid.bar([px, py, -0.5], [px, py, 0.5], 0.22, INK, ENDS);
+        acc.pale.bar([px, py, -0.45], [px, py, 0.45], 0.16, RIBBON_DARK, ENDS);
       }
     });
   },
@@ -485,7 +508,9 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
       // o cesto: fiadas que se projetam (a faixa horizontal é o degrau entre elas); 1,5 m de largura, ~1,1 m de altura
       const rad = [0.62, 0.72, 0.78, 0.76, 0.7, 0.6, 0.44, 0.22];
       // as fiadas se alternam: tinta e papel (a faixa clara é o que diz "palha trançada em voltas")
-      rad.forEach((r, k) => (k % 2 === 1 && k < 6 ? acc.pale : acc.solid).cyl(r, r * 0.93, 0.19, 10, 0, 0.8 + k * 0.17, 0, k % 2 === 1 && k < 6 ? CANVAS_PALE : INK));
+      // 8 lados e sem a tampa de baixo (cada fiada assenta na de baixo ou na laje: nunca se vê): eram 40 triângulos por fiada, são 24,
+      // e com 29 colmeias no vale o sinal delas sozinho pesava 12 mil triângulos em toda cena
+      rad.forEach((r, k) => (k % 2 === 1 && k < 6 ? acc.pale : acc.solid).cyl(r, r * 0.93, 0.19, HIVE_SIDES, 0, 0.8 + k * 0.17, 0, k % 2 === 1 && k < 6 ? CANVAS_PALE : INK, { skip: BOT }));
       acc.solid.box(0.4, 0.34, 0.2, 0, 0.88, 0.62, INK); // o furo de entrada, em tinta sobre a faixa clara
       // o tronco morto: fino, de pé, com a forquilha no alto
       acc.solid.cyl(0.28, 0.17, 4.1, 6, -1.7, -0.3, 0.3, INK);
@@ -493,38 +518,41 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
       acc.solid.bar([-1.7, 3.3, 0.3], [-2.4, 3.95, 0.3], 0.18, INK, ENDS);
     });
   },
-  // ossada de alce: uma fileira de costelas em arco (grossas, com vão entre elas) ao longo da espinha, o crânio numa ponta e a
-  // galhada LARGA de alce (palmas com pontas) abrindo pros dois lados. Era costela fina e crânio pequeno: "só se adivinha"
+  // ossada de alce (rodada 16): caixa torácica em CINCO costelas grossas (0,22 m) em fila, cada uma um arco de até 1,45 m de altura, que de
+  // lado são cinco barras com vão de 0,58 m entre elas, mais o crânio no chão numa ponta e a galhada em DUAS PÁS LARGAS
+  // (1,3 × 1 m) com pontas grossas. Era costela de arco fino e a galhada em hastes: "um arbusto de galhos". Tudo em tinta (o
+  // chão ao redor é campo de papel)
   ossada(acc, x, z) {
-    const y = groundAt(x, z);
-    const BONE = 0.3;
-    acc.solid.at(x, y, z, jit(x, z) * Math.PI, () => {
-      acc.solid.bar([-0.9, 0.15, 0], [2.3, 0.15, 0], 0.26, BONE, ENDS); // a espinha
-      const heights = [0.75, 1.0, 1.15, 1.1, 0.95, 0.7];
+    const BONE = RIBBON_DARK; // tinta lisa, sem luz: com luz o osso pegava meio-tom e virava um borrão pontilhado
+    local(acc, x, z, broadside(x, z), () => {
+      acc.pale.bar([-0.6, 0.15, 0], [3.4, 0.15, 0], 0.3, BONE, ENDS); // a espinha
+      // CINCO costelas (não seis) a 0,8 m uma da outra: de lado, com 0,22 m de grossura, sobra um vão de 0,58 m (3 a 5 células a 8 m);
+      // com 0,62 m de passo e o arco entortado em x os vãos sumiam a vista de viés, e as seis viravam um borrão
+      const heights = [1.15, 1.4, 1.45, 1.3, 1.0];
       heights.forEach((hk, k) => {
-        const px = -0.4 + k * 0.55;
-        const S = 6;
+        const px = -0.1 + k * 0.8;
+        const S = RIB_SEGMENTS;
         const pt = (j: number): V3 => {
           const a = (j / S) * Math.PI;
-          return [px, 0.15 + Math.sin(a) * hk, Math.cos(a) * 0.7];
+          return [px, 0.15 + Math.sin(a) * hk, Math.cos(a) * 0.85];
         };
-        for (let j = 0; j < S; j++) acc.solid.bar(pt(j), pt(j + 1), 0.22, BONE, ENDS);
+        for (let j = 0; j < S; j++) acc.pale.bar(pt(j), pt(j + 1), 0.22, BONE, ENDS);
       });
-      // o crânio: cunha com focinho comprido, na ponta, no chão
-      acc.solid.prism(0.7, 0.55, 0.5, 0.42, 0.55, -1.4, 0, 0, BONE);
-      acc.solid.box(0.85, 0.32, 0.36, -2.1, 0.02, 0, BONE);
-      // a galhada: haste que abre e sobe, palma achatada (girada pra aparecer de frente e de lado) e três pontas em cima
+      // o crânio: cunha com focinho comprido, no chão, na ponta da espinha
+      acc.pale.prism(0.8, 0.6, 0.55, 0.45, 0.6, -1.4, 0, 0, BONE);
+      acc.pale.box(1.0, 0.36, 0.4, -2.2, 0.02, 0, BONE);
+      // a galhada: haste que abre e sobe, PÁ larga e chata (girada pra aparecer de frente e de lado) e três pontas grossas em cima
       for (const sz of [-1, 1]) {
-        const base: V3 = [-1.4, 0.45, sz * 0.2];
-        const mid: V3 = [-1.45, 1.15, sz * 1.0];
-        const palm: V3 = [-1.5, 1.7, sz * 1.65];
-        acc.solid.bar(base, mid, 0.26, BONE, ENDS);
-        acc.solid.bar(mid, palm, 0.24, BONE, ENDS);
-        acc.solid.box(0.22, 0.85, 1.05, palm[0], palm[1] - 0.05, palm[2], BONE, { ry: sz * 0.6 });
-        for (const dz of [-0.4, 0, 0.4]) {
+        const base: V3 = [-1.4, 0.5, sz * 0.2];
+        const mid: V3 = [-1.45, 1.2, sz * 0.9];
+        const palm: V3 = [-1.5, 1.75, sz * 1.6];
+        acc.pale.bar(base, mid, 0.3, BONE, ENDS);
+        acc.pale.bar(mid, palm, 0.28, BONE, ENDS);
+        acc.pale.box(0.3, 1.0, 1.3, palm[0], palm[1] - 0.1, palm[2], BONE, { ry: sz * 0.5 });
+        for (const dz of [-0.5, 0, 0.5]) {
           const bx = palm[0];
           const bz = palm[2] + dz * sz * 1.0;
-          acc.solid.bar([bx, palm[1] + 0.7, bz], [bx - 0.05, palm[1] + 1.5 - Math.abs(dz) * 0.5, bz + dz * sz * 0.5], 0.18, BONE, ENDS);
+          acc.pale.bar([bx, palm[1] + 0.7, bz], [bx - 0.05, palm[1] + 1.5 - Math.abs(dz) * 0.5, bz + dz * sz * 0.5], 0.22, BONE, ENDS);
         }
       }
     });
@@ -852,7 +880,7 @@ export class FindSigns {
     this.group.add(this.glints);
     this.animated.push(this.glints);
     // lanternas dos mastros: losangos em acento
-    this.beads = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }), Math.max(1, this.lanterns.length));
+    this.beads = new THREE.InstancedMesh(new THREE.OctahedronGeometry(1), farGlowMaterial("piece"), Math.max(1, this.lanterns.length));
     this.beads.layers.set(NO_OUTLINE_LAYER);
     this.beads.frustumCulled = false;
     this.beads.castShadow = false;

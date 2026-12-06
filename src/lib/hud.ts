@@ -95,10 +95,10 @@ export function growlMix(from: { x: number; z: number }, yaw: number, at: { x: n
  */
 export type Marker = { yaw: number; glyph: string; pin?: boolean; name?: string; dist?: number };
 
-/** O que cada sinal significa (a mesma legenda da pausa): serve de nome quando o marcador não tem um. */
+/** O que cada sinal significa (o `?` diz o mesmo que a legenda do mapa, "por descobrir"): serve de nome quando o marcador não tem um. */
 export const MARKER_LABEL: Readonly<Record<string, string>> = {
   "!": "objetivo",
-  "?": "lugar novo",
+  "?": "lugar por descobrir",
   o: "lugar visitado",
   $: "seu ouro",
 };
@@ -150,8 +150,10 @@ const rankOf = (m: Marker): number => (m.pin ? 0 : (MARK_RANK[m.glyph] ?? 4));
  * com `pin` que está fora da faixa aparece na ponta, com uma seta separada do sinal (`< !` ou `! >`).
  * Dois sinais nunca ficam colados: sempre sobra ao menos um espaço entre eles. Quem tem menos
  * prioridade (`!` > `?` > `$` > `o`) sai uma coluna do caminho e, se não couber, fica de fora.
+ * `focus` (o `?` de que a legenda fala, ver `compassFocus`) sai entre colchetes, `[?]`, com um espaço de cada lado;
+ * os outros `?` ficam simples. Sem espaço pros colchetes (um `!` ou outro sinal perto demais), ele fica simples.
  */
-export function compassMarks(yaw: number, width: number, span: number, markers: readonly Marker[]): string {
+export function compassMarks(yaw: number, width: number, span: number, markers: readonly Marker[], focus: Marker | null = null): string {
   const row: string[] = Array.from({ length: width }, () => " ");
   // colunas ocupadas (sinais e setas): um sinal novo só entra se a coluna e as duas vizinhas estão livres
   const taken: boolean[] = Array.from({ length: width }, () => false);
@@ -160,11 +162,23 @@ export function compassMarks(yaw: number, width: number, span: number, markers: 
     row[k] = ch;
     taken[k] = true;
   };
-  const ordered = markers.map((m, i) => ({ m, i })).sort((x, y) => rankOf(x.m) - rankOf(y.m) || x.i - y.i);
+  // o destacado vai antes dos outros `?`: os colchetes precisam de três colunas livres
+  const first = (m: Marker): number => (m === focus ? 0 : 1);
+  const ordered = markers.map((m, i) => ({ m, i })).sort((x, y) => rankOf(x.m) - rankOf(y.m) || first(x.m) - first(y.m) || x.i - y.i);
   for (const { m } of ordered) {
     const d = wrapAngle(m.yaw - yaw);
     if (Math.abs(d) <= span / 2) {
       const c = Math.round((0.5 - d / span) * (width - 1));
+      if (m === focus) {
+        // colchetes em k-1 e k+1, e as colunas k-2 e k+2 livres (nada colado neles)
+        const k = [c, c - 1, c + 1].find((q) => q >= 1 && q < width - 1 && free(q) && !taken[q - 2] && !taken[q + 2]);
+        if (k !== undefined) {
+          put(k - 1, "[");
+          put(k, m.glyph);
+          put(k + 1, "]");
+          continue;
+        }
+      }
       // vizinho à esquerda: tenta a coluna da direita primeiro, e vice-versa; na mesma coluna, fica de fora
       const tries = taken[c - 1] ? [c, c + 1] : taken[c + 1] ? [c, c - 1] : [c];
       const k = tries.find(free);
@@ -217,9 +231,13 @@ const CAPTION_SEP = "   ·   ";
 /** Quantas letras de nome (com a reticência) a segunda parte da legenda precisa ter: menos que isso, ela não entra. */
 const CAPTION_MIN_NAME = 8;
 
+/** O sinal que a legenda mostra: o `?` vai entre colchetes, igual ao da faixa (`compassMarks`), pra ligar o texto a ele. */
+export const FOCUS_GLYPH = "[?]";
+const glyphOf = (m: Marker): string => (m.glyph === "?" ? FOCUS_GLYPH : m.glyph);
+
 /** `! Odila · 90 m`: sinal, nome (ou o rótulo do tipo) e distância. */
 function captionBody(m: Marker, name = m.name ?? MARKER_LABEL[m.glyph]): string {
-  return [m.glyph, name, m.dist === undefined ? "" : `· ${Math.round(m.dist)} m`].filter((t) => t).join(" ");
+  return [glyphOf(m), name, m.dist === undefined ? "" : `· ${Math.round(m.dist)} m`].filter((t) => t).join(" ");
 }
 
 /** Põe a seta da virada (`<`, `>`; dupla além de `CAPTION_BEHIND`) quando o sinal está fora da janela `win`. */
@@ -230,20 +248,39 @@ function arrowed(text: string, d: number, win: number): string {
   return d > 0 ? `${"<".repeat(dir)} ${text}` : `${text} ${">".repeat(dir)}`;
 }
 
+/** O que a legenda diz de um `?` que não está na faixa: pra que lado virar (`vire à esquerda`, `atrás de você`). */
+function turnWords(d: number): string {
+  if (Math.abs(d) > CAPTION_BEHIND) return "atrás de você";
+  // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
+  return d > 0 ? "vire à esquerda" : "vire à direita";
+}
+
 /**
- * A segunda parte da legenda (`? Cabana do Eremita · 126 m >`) em no máximo `room` colunas. Não cabendo, o NOME é
- * abreviado com reticências; sobrando menos de `CAPTION_MIN_NAME` letras dele, não entra (`null`).
+ * O texto de um sinal que acompanha a missão (`? Cabana do Eremita · 126 m >`). Dentro da faixa, a seta da virada
+ * quando ele está fora da janela `win`. Fora da faixa (nenhum `?` visível), a bússola não tem `?` pra ligar ao
+ * texto: então a legenda diz em palavras pra que lado virar. A seta só no último caso (`arrowFallback`: a linha própria
+ * do `?` é estreita demais pras palavras); na linha da missão, sem espaço pras palavras, o `?` desce pra linha própria.
  */
-function secondPart(yaw: number, m: Marker, win: number, room: number): string | null {
+function companionText(yaw: number, m: Marker, win: number, span: number, room: number, name: string, arrowFallback: boolean): string {
   const d = wrapAngle(m.yaw - yaw);
+  const body = captionBody(m, name);
+  if (Math.abs(d) <= span / 2) return arrowed(body, d, win);
+  const words = `${body} · ${turnWords(d)}`;
+  return words.length <= room || !arrowFallback ? words : arrowed(body, d, 0);
+}
+
+/**
+ * A parte da legenda do segundo sinal em no máximo `room` colunas. Não cabendo, o NOME é abreviado com reticências;
+ * sobrando menos de `CAPTION_MIN_NAME` letras dele, não entra (`null`); com `abbreviate` falso, só entra inteira. Só o `?` abrevia (é ele que a legenda ensina):
+ * um `o` ou `$` que não cabe inteiro fica de fora.
+ */
+function secondPart(yaw: number, m: Marker, win: number, span: number, room: number, abbreviate = true): string | null {
   const name = m.name ?? MARKER_LABEL[m.glyph] ?? "";
-  const build = (n: string): string => arrowed(captionBody(m, n), d, win);
-  const full = build(name);
+  const full = companionText(yaw, m, win, span, room, name, abbreviate);
   if (full.length <= room) return full;
   const keep = name.length - (full.length - room) - 1;
-  // só o `?` abrevia (é ele que a legenda ensina); um `o` ou `$` que não cabe inteiro fica de fora, como antes
-  if (m.glyph !== "?" || keep < CAPTION_MIN_NAME - 1) return null;
-  return build(`${name.slice(0, keep).trimEnd()}…`);
+  if (!abbreviate || m.glyph !== "?" || keep < CAPTION_MIN_NAME - 1) return null;
+  return companionText(yaw, m, win, span, room, `${name.slice(0, keep).trimEnd()}…`, true);
 }
 
 /** O marcador mais perto do centro (dentro de `win` rad); empate no rumo: o mais perto em metros. */
@@ -276,17 +313,30 @@ function companion(yaw: number, markers: readonly Marker[], span: number): Marke
 }
 
 /**
- * A legenda fixa sob a bússola, numa linha de `width` colunas, centrada: ela diz sempre o que a missão
- * pede (o marcador com `pin`), e a missão vem sempre primeiro e inteira.
+ * O `?` de que a legenda fala (o que a faixa destaca com `[?]`), ou `null`: o mesmo sinal que `compassCaption` escolhe
+ * pra acompanhar a missão (`companion`) ou, sem missão, o que está no centro da janela `win`; só conta se for um `?`.
+ */
+export function compassFocus(yaw: number, markers: readonly Marker[], win = CAPTION_WINDOW, objective = "", span = COMPASS_SPAN): Marker | null {
+  const hasGoal = markers.some((m) => m.pin);
+  const other = hasGoal || objective !== "" ? companion(yaw, markers.filter((m) => !m.pin), span) : nearestToCenter(yaw, markers, win);
+  return other?.glyph === "?" ? other : null;
+}
+
+/**
+ * A legenda fixa sob a bússola: uma linha de `width` colunas, centrada, ou duas quando o `?` não cabe junto da
+ * missão (a segunda é a do `?`, inteira). Cada linha tem sempre `width` colunas; as linhas vêm separadas por `\n`.
+ * Ela diz sempre o que a missão pede (o marcador com `pin`), e a missão vem sempre primeiro e inteira.
  * 1. Com objetivo: `! Odila · 90 m` quando ele está dentro de `win` rad do centro; fora, com a seta pro
  *    lado da virada (`< ! Odila · 90 m`, `! Odila · 90 m >`) e seta dupla (`<<` / `>>`) além de
- *    `CAPTION_BEHIND`. Depois dela, se couber, vai um segundo sinal (`companion`): o `?` mais perto do centro
- *    da faixa de `span` rad (ou, sem `?` na faixa, o mais perto em metros), com nome, distância e a mesma seta:
- *    `! Odila · 90 m >   ·   ? Cabana do Eremita · 126 m >`. Se não cabe inteiro, o nome dele é abreviado com
- *    reticências; se nem assim, fica só a missão.
- * 2. Sem alvo mas com missão ativa (`objective`, o texto dela): o texto, e o segundo sinal junto se couber.
+ *    `CAPTION_BEHIND`. Depois dela vai um segundo sinal (`companion`): o `?` mais perto do centro da faixa de
+ *    `span` rad (o que a faixa destaca com `[?]`; ver `compassMarks`) ou, sem `?` na faixa, o mais perto em metros,
+ *    com nome, distância e a seta da virada (fora da faixa, em palavras: `vire à esquerda`). Cabendo, na mesma linha
+ *    (`! Odila · 90 m >   ·   [?] Cabana do Eremita · 126 m >`); senão, em linha própria, sem cortar o nome. Um
+ *    `o` ou `$` que não cabe na linha da missão fica de fora.
+ * 2. Sem alvo mas com missão ativa (`objective`, o texto dela): o texto, e o segundo sinal junto como acima.
  *    Sem missão nenhuma: o sinal mais perto do centro, dentro de `win` (empate: o mais perto em metros).
  * 3. Sem nada disso, só espaços (o tamanho fixo mantém a caixa do HUD parada).
+ * O nome do `?` só é abreviado (com reticências) numa largura em que nem a linha própria o comporta.
  */
 export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW, objective = "", span = COMPASS_SPAN): string {
   const goal = markers.filter((m) => m.pin).sort((a, b) => (a.dist ?? Infinity) - (b.dist ?? Infinity))[0];
@@ -299,17 +349,28 @@ export function compassCaption(yaw: number, width: number, markers: readonly Mar
     // missão sem alvo no mundo (caçar, juntar): a legenda diz o que ela pede, em texto, e não um sinal qualquer
     text = objective;
   }
+  const lines: string[] = [];
   if (text !== "") {
     const other = companion(yaw, pool, span);
-    const part = other && secondPart(yaw, other, win, width - text.length - CAPTION_SEP.length);
-    if (part) text += CAPTION_SEP + part;
+    const joined = other && secondPart(yaw, other, win, span, width - text.length - CAPTION_SEP.length, false);
+    if (other && joined) text += CAPTION_SEP + joined;
+    else if (other?.glyph === "?") {
+      const own = secondPart(yaw, other, win, span, width);
+      lines.push(text.slice(0, width));
+      if (own) lines.push(own);
+      text = "";
+    }
   } else {
     const near = nearestToCenter(yaw, markers, win);
     if (near) text = captionBody(near);
   }
-  text = text.slice(0, width);
-  const left = Math.floor((width - text.length) / 2);
-  return " ".repeat(left) + text + " ".repeat(width - left - text.length);
+  if (text !== "" || lines.length === 0) lines.push(text.slice(0, width));
+  return lines
+    .map((l) => {
+      const left = Math.floor((width - l.length) / 2);
+      return " ".repeat(left) + l + " ".repeat(width - left - l.length);
+    })
+    .join("\n");
 }
 
 /** Total pequeno não é muro: até aqui o "N de TOTAL" aparece desde o primeiro achado. */
