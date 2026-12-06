@@ -66,6 +66,13 @@ const cut = (v: number): string => v.toFixed(4);
 export const TONE_NIGHT = { lo: 0.04, hi: 0.95 } as const;
 export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
 /**
+ * Sombra no chão: de dia e de perto, o relevo em sombra não é tinta chapada; é este tom (0 tinta .. 1 papel), que
+ * a rampa desenha como uma marca só, igual em toda a mancha. Some entre 0,6× e 1,4× `HATCH.near`, onde a hachura
+ * entra. O valor fica abaixo de 0,5 (a célula segue tinta com marca de papel: sombra é escura).
+ */
+export const GROUND_SHADE = 0.12;
+
+/**
  * Teatro de sombras: de dia, gente e bicho além de `far` metros são silhueta de tinta lisa com aro de papel;
  * aquém de `near` têm o detalhe de sempre (rosto, roupa). Entre os dois, a figura escurece aos poucos.
  */
@@ -250,6 +257,7 @@ uniform float black; // abaixo disto é tinta lisa; acima de 1 - black, papel li
 uniform float calmNear; // o pontilhado some entre calmNear e calmFar (ao longe, tom chapado)
 uniform float calmFar;
 uniform float simpleFar; // além disto o contorno só usa traço simples
+uniform float groundFloor; // de dia, o chão em sombra de perto não cai abaixo disto (ver GROUND_SHADE)
 uniform float nearFloor; // de perto, o escuro não cai abaixo disto: parede na sombra mostra grão, não breu
 // aro de papel por fora de quem é "figura": 2 = de dia (gente, bicho e a besta, dois passos de célula);
 // 1 = no escuro (só figura escura, um passo: dragão contra o céu do crepúsculo, lobo à noite); 0 = sem aro
@@ -438,6 +446,16 @@ void main() {
       }
     }
   }
+  // sombra no chão de perto é uma marca lisa e igual, não breu: árvore, pedra e casa (tinta) se soltam dela, e a
+  // parede do vale deixa de ser metade da tela em preto. Some onde a hachura entra (lá o relevo é curva de nível)
+  bool floored = false;
+  if (groundFloor > 0.001 && v < groundFloor && groundAt(q)) {
+    float f = groundFloor * (1.0 - smoothstep(hatchNear * 0.6, hatchNear * 1.4, dist));
+    if (f > v) {
+      v = f;
+      floored = f > 0.01;
+    }
+  }
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
     line = 1.0;
   }
@@ -471,7 +489,7 @@ void main() {
   // alfa: distância (0,9 perto: todo glifo de traço; 0,5 meia distância; 0,1 longe e céu; 0 água) + 0,1 se a
   // amostra é de figura, da besta ou de acento: o tom por área do casamento não mexe nelas
   // (chão hachurado nunca conta como "de perto": curva de nível é traço simples, colchete ali vira texto solto)
-  float keepTone = (mark(q) > 0.5 || held > 0.5 || accent > 0.5) ? 0.1 : 0.0;
+  float keepTone = (mark(q) > 0.5 || held > 0.5 || accent > 0.5 || floored) ? 0.1 : 0.0;
   float zone = dist < simpleFar && !hatched ? 0.9 : dist < (calmNear + calmFar) * 0.45 ? 0.5 : 0.1;
   gl_FragColor = vec4(v, accent, line, water ? 0.0 : zone + keepTone);
 }`;
@@ -666,6 +684,7 @@ type TuneKey =
   | "calmFar"
   | "simpleFar"
   | "nearFloor"
+  | "groundFloor"
   | "loDay"
   | "hiDay"
   | "polDither"
@@ -691,6 +710,8 @@ export class ObraPass {
   private cells: THREE.WebGLRenderTarget;
   /** Piso de tom de perto com sol a pino (0 = desligado). */
   private nearFloorDay = 0;
+  /** Tom do chão em sombra de perto com sol a pino (0 = breu; `?tune=groundFloor:0`). */
+  private groundFloorDay: number = GROUND_SHADE;
   /** Quanto de hachura com sol a pino (0 desliga; `?tune=hatch:0`). */
   private hatchDay = 1;
   /** Quanto de tom por área com sol a pino (0 desliga; `?tune=area:0`). */
@@ -771,6 +792,7 @@ export class ObraPass {
         calmFar: { value: 110 },
         simpleFar: { value: 8 },
         nearFloor: { value: 0 },
+        groundFloor: { value: 0 },
         halo: { value: 0 },
         day: { value: 1 },
         time: { value: 0 },
@@ -856,6 +878,10 @@ export class ObraPass {
       if (v === undefined) continue;
       if (name === "nearFloor") {
         this.nearFloorDay = v; // o uniforme é este valor × o quanto é dia
+        continue;
+      }
+      if (name === "groundFloor") {
+        this.groundFloorDay = v;
         continue;
       }
       if (name === "hatch") {
@@ -954,6 +980,7 @@ export class ObraPass {
     const dayK = Math.min(1, Math.max(0, (frame.day - 0.35) / 0.4));
     this.matchMat.uniforms.area.value = this.areaDay * dayK;
     pu.puppet.value = this.puppetDay * dayK;
+    pu.groundFloor.value = this.groundFloorDay * dayK;
     (pu.camRot.value as THREE.Matrix3).setFromMatrix4(this.rot4.extractRotation(camera.matrixWorld));
     (pu.camPos.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
     const tanY = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;

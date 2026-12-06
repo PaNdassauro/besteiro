@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { AREA_SNAP, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { AREA_SNAP, GROUND_SHADE, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -79,6 +79,13 @@ describe("teatro de sombras", () => {
     expect(PUPPET.near).toBeGreaterThanOrEqual(2.5);
     expect(PUPPET.far).toBeLessThanOrEqual(7);
     expect(PUPPET.far - PUPPET.near).toBeGreaterThanOrEqual(2);
+  });
+});
+
+describe("sombra no chão", () => {
+  it("de perto o chão em sombra é uma marca de papel sobre tinta: mais claro que a tinta dos objetos, ainda escuro", () => {
+    expect(GROUND_SHADE).toBeGreaterThan(0.05); // abaixo disto a rampa não põe marca nenhuma: volta o breu
+    expect(GROUND_SHADE).toBeLessThan(0.3); // acima vira grade pesada de "+" e a sombra deixa de ser sombra
   });
 });
 

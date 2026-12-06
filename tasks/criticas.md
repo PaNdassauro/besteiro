@@ -430,8 +430,13 @@ esquiva em 5, mira com 0,05 rad de erro).
   `siteMeshes.ts`): aro de papel quando caem na sombra, silhueta ao longe. Antes eram tinta sobre tinta debaixo da
   mata, e só o brilho aparecia. Cobre também a estátua do marco na sombra da parede do vale.
 
+- **Sombra no chão** (`GROUND_SHADE` em `obra.ts`): a primeira galeria desta leva mostrou que, sem a hachura de
+  perto, a parede do vale e o chão da mata eram metade da tela em preto, com tronco, pedra e miúdo perdidos dentro.
+  Agora o relevo em sombra de perto é uma marca só de papel sobre tinta, igual em toda a mancha (retícula, não
+  risco), e o que é objeto segue tinta lisa. Some onde a hachura de longe entra.
+
 ### O que continua fraco (dito por mim, antes da rodada 6)
-1. Debaixo da mata, de dia, a tela é quase toda tinta: a regra "sombra é massa de tinta" custa a leitura do chão.
-2. A parede do vale de perto voltou a ser tinta chapada (a hachura de perto foi tirada a pedido).
+1. A retícula de sombra é uma grade regular de pontos: lê como tom, mas é mecânica; não sei se passa por bonita.
+2. O lobo a menos de 5 m, em combate, ainda é um emaranhado.
 3. Custo do tom por área e da hachura em GPU de verdade: não medido.
 4. Arena do duelo, troca de malha do relevo, sombra ao correr, torre do farol de noite, bússola amontoada: adiados.
