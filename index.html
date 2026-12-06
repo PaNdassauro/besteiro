@@ -1,0 +1,314 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>besteiro</title>
+    <link rel="icon" href="data:," />
+    <style>
+      :root {
+        --ink: #0d0c0b;
+        --paper: #e9e2d0;
+        --accent: #ff6a3d;
+      }
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        background: var(--ink);
+        overflow: hidden;
+        font-family: Consolas, "Cascadia Mono", Menlo, monospace;
+        color: var(--paper);
+        user-select: none;
+        -webkit-font-smoothing: antialiased;
+      }
+      #view {
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+      }
+      /* o HUD é texto de terminal: papel sobre tinta, na mesma paleta do mundo */
+      .hud {
+        position: fixed;
+        white-space: pre;
+        font-weight: bold;
+        font-size: 15px;
+        line-height: 1.3;
+        pointer-events: none;
+        color: var(--paper);
+      }
+      /* canto e tamanho de cada caixa vêm do `snapHud()` (múltiplos da célula do mundo) */
+      .tag {
+        background: var(--ink);
+        padding: 3px 9px;
+        box-sizing: border-box;
+      }
+      .tag:empty {
+        display: none;
+      }
+      #compass {
+        letter-spacing: 1px;
+      }
+      #boss {
+        text-align: center;
+      }
+      #boss.enraged {
+        color: var(--accent);
+      }
+      #where {
+        text-align: right;
+      }
+      /* estreita o bastante pra não encostar na bússola do meio */
+      #quest {
+        max-width: 29ch;
+        white-space: pre-wrap;
+      }
+      #bow {
+        text-align: right;
+      }
+      #bow.focus,
+      #cross.focus {
+        color: var(--accent);
+      }
+      /* faixa fixa no pé da tela (`placePrompt`): nunca em cima da peça no meio; texto longo quebra em vez de bater nas barras */
+      #prompt {
+        text-align: center;
+        white-space: pre-wrap;
+        max-width: min(70ch, 100vw);
+      }
+      #toasts {
+        left: 16px;
+        top: 38%;
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        gap: 4px;
+        white-space: pre-wrap;
+        max-width: 46ch;
+      }
+      .toast {
+        background: var(--ink);
+        padding: 3px 9px;
+        animation: toast 5s ease-out forwards;
+      }
+      /* aviso curto (o uivo): some em ~2,4 s */
+      .toast.brief {
+        animation-duration: 2.4s;
+      }
+      .toast.big {
+        color: var(--ink);
+        background: var(--paper);
+      }
+      @keyframes toast {
+        0% {
+          opacity: 0;
+          transform: translateX(-12px);
+        }
+        6%,
+        82% {
+          opacity: 1;
+          transform: none;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+      #cross {
+        top: 50%;
+        left: 50%;
+        transform: translate(-50%, -50%);
+        font-size: 20px;
+        /* papel com contorno de tinta: dentro da paleta e visível no claro e no escuro */
+        color: var(--paper);
+        text-shadow:
+          1px 0 0 var(--ink), -1px 0 0 var(--ink), 0 1px 0 var(--ink), 0 -1px 0 var(--ink),
+          1px 1px 0 var(--ink), -1px -1px 0 var(--ink), 1px -1px 0 var(--ink), -1px 1px 0 var(--ink),
+          0 0 3px var(--ink);
+      }
+      /* o sinal da missão em cima de quem (ou do que) ela aponta, quando está à vista */
+      #mark {
+        display: none;
+        color: var(--accent);
+        background: var(--ink);
+        font-weight: bold;
+        text-align: center;
+        box-sizing: border-box;
+      }
+      #cross.hit {
+        color: var(--accent);
+      }
+      /* painel: conversa, diário, bolsa, mapa, vantagens */
+      #panel {
+        left: 50%;
+        top: 50%;
+        transform: translate(-50%, -50%);
+        background: var(--ink);
+        border: 2px solid var(--paper);
+        outline: 6px solid var(--ink);
+        padding: 18px 24px;
+        white-space: pre-wrap;
+        max-width: min(74ch, 92vw);
+        max-height: 88vh;
+        overflow: hidden;
+        font-size: 16px;
+        line-height: 1.45;
+        /* sem palavra sozinha na última linha das frases longas (falas, missões) */
+        text-wrap: pretty;
+      }
+      #panel:empty {
+        display: none;
+      }
+      #panel.map {
+        /* o mapa toma a tela: a tinta cobre o mundo e o resto do HUD (que aparecia cortado em volta) */
+        outline: 100vmax solid var(--ink);
+        z-index: 5;
+        max-width: none;
+        font-size: 12px;
+        line-height: 1.05;
+        white-space: pre;
+        font-weight: normal;
+      }
+      #panel .title {
+        display: block;
+        letter-spacing: 3px;
+        border-bottom: 2px solid var(--paper);
+        padding-bottom: 6px;
+        margin-bottom: 10px;
+      }
+      /* o jogador no mapa: um quadro em cor de acento */
+      #panel .me {
+        background: var(--accent);
+        color: var(--ink);
+        font-weight: bold;
+      }
+      /* `%` (matilha) e `?` revelado no mapa: um bloco de cor, pra saltar do meio das matas e penhascos */
+      #panel .hot {
+        background: var(--accent);
+        color: var(--ink);
+        font-weight: bold;
+      }
+      #panel .lead {
+        background: var(--paper);
+        color: var(--ink);
+        font-weight: bold;
+      }
+      #panel .dim {
+        opacity: 0.45;
+      }
+      #panel .key {
+        color: var(--ink);
+        background: var(--paper);
+        padding: 0 5px;
+        margin-right: 8px;
+      }
+      #panel .opt {
+        display: block;
+        margin-top: 4px;
+      }
+      #panel .foot {
+        display: block;
+        margin-top: 14px;
+        opacity: 0.6;
+        font-size: 13px;
+      }
+      #msg {
+        inset: 0;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        text-align: center;
+        font-size: 17px;
+        line-height: 1.55;
+        background: color-mix(in srgb, var(--ink) 82%, transparent);
+      }
+      #msg:empty {
+        display: none;
+      }
+      .dmg {
+        position: fixed;
+        font-weight: bold;
+        font-size: 18px;
+        pointer-events: none;
+        color: var(--paper);
+        background: var(--ink);
+        padding: 0 4px;
+        transform: translate(-50%, -50%);
+        animation: rise 0.7s ease-out forwards;
+      }
+      .dmg.crit {
+        color: var(--ink);
+        background: var(--accent);
+        font-size: 22px;
+      }
+      .dmg.perfect {
+        color: var(--ink);
+        background: var(--accent);
+        font-size: 22px;
+        letter-spacing: 4px;
+      }
+      #banner {
+        top: 24%;
+        left: 0;
+        right: 0;
+        text-align: center;
+        font-size: 30px;
+        letter-spacing: 10px;
+        opacity: 0;
+      }
+      #banner span {
+        background: var(--ink);
+        padding: 4px 18px;
+      }
+      #banner.show {
+        animation: banner 3s ease-out forwards;
+      }
+      @keyframes banner {
+        0% {
+          opacity: 0;
+          letter-spacing: 26px;
+        }
+        15%,
+        70% {
+          opacity: 1;
+          letter-spacing: 10px;
+        }
+        100% {
+          opacity: 0;
+        }
+      }
+      @keyframes rise {
+        to {
+          opacity: 0;
+          margin-top: -46px;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .toast,
+        #banner.show,
+        .dmg {
+          animation-duration: 3s;
+          animation-timing-function: linear;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="compass" class="hud tag"></div>
+    <div id="boss" class="hud tag"></div>
+    <div id="where" class="hud tag"></div>
+    <div id="quest" class="hud tag"></div>
+    <div id="vitals" class="hud tag"></div>
+    <div id="bow" class="hud tag"></div>
+    <div id="prompt" class="hud tag"></div>
+    <div id="toasts" class="hud"></div>
+    <div id="mark" class="hud">!</div>
+    <div id="cross" class="hud">+</div>
+    <div id="banner" class="hud"></div>
+    <div id="panel" class="hud"></div>
+    <div id="msg" class="hud"></div>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

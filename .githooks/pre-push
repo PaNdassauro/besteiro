@@ -1,0 +1,137 @@
+#!/bin/sh
+# Antes de todo push: testa o COMMIT que sobe, não a árvore de trabalho. Para cada sha local empurrado:
+#   1. worktree destacado num diretório temporário (node_modules ligado por symlink ao do repositório);
+#   2. typecheck ali dentro;
+#   3. um Vite próprio desse worktree, numa porta livre (não depende do dev do usuário);
+#   4. sondas do filtro (o GLSL de verdade, em Chromium) e, se o push mexe em src/render ou no próprio orçamento,
+#      o orçamento de chamadas de desenho.
+# No fim (sucesso, falha ou Ctrl-C) o Vite é morto pelo PID guardado e o worktree é removido.
+# Ligado sozinho pelo `npm install` (script prepare, core.hooksPath=.githooks). Pular de propósito: git push --no-verify
+# Config da máquina (fora do git) em .navegador.env: PLAYWRIGHT_CORE=<pasta>, LD_LIBRARY_PATH=<libs>
+ZERO=0000000000000000000000000000000000000000
+
+top=$(git rev-parse --show-toplevel) || exit 1
+cd "$top" || exit 1
+if [ -f .navegador.env ]; then
+  set -a
+  . ./.navegador.env
+  set +a
+else
+  echo "pre-push: sem .navegador.env, sigo com o ambiente atual (PLAYWRIGHT_CORE e LD_LIBRARY_PATH precisam estar nele)." >&2
+fi
+if [ ! -d "$top/node_modules" ]; then
+  echo "pre-push: sem node_modules em $top (rode npm install). Pule de propósito com git push --no-verify." >&2
+  exit 1
+fi
+
+TMP=$(mktemp -d "${TMPDIR:-/tmp}/pre-push.XXXXXX") || exit 1
+WT=""
+VITE_PID=""
+
+limpa() {
+  trap - EXIT INT TERM HUP
+  if [ -n "$VITE_PID" ]; then
+    kill "$VITE_PID" 2>/dev/null
+    i=0
+    while kill -0 "$VITE_PID" 2>/dev/null && [ "$i" -lt 50 ]; do sleep 0.1; i=$((i + 1)); done
+    kill -9 "$VITE_PID" 2>/dev/null
+    wait "$VITE_PID" 2>/dev/null
+    VITE_PID=""
+  fi
+  if [ -n "$WT" ]; then
+    rm -f "$WT/node_modules" # só o symlink: nunca apagar o node_modules de verdade
+    git -C "$top" worktree remove --force "$WT" >/dev/null 2>&1
+    WT=""
+  fi
+  [ -n "$TMP" ] && rm -rf "$TMP"
+}
+trap limpa EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+
+# O stdin é lido por inteiro antes de qualquer coisa: nenhum filho pode comê-lo.
+cat > "$TMP/linhas"
+
+porta_livre() {
+  node -e 'const s=require("net").createServer();s.listen(0,"127.0.0.1",()=>{console.log(s.address().port);s.close()})'
+}
+
+# Os arquivos do intervalo empurrado tocam src/render ou o orçamento? Na dúvida (sem base, diff falhou): sim.
+toca_render() { # $1 = sha local, $2 = sha remoto
+  base="$2"
+  case "$base" in "$ZERO") base=$(git merge-base "$1" origin/main 2>/dev/null) ;; esac # ramo novo: contra o origin/main
+  [ -n "$base" ] || return 0
+  arquivos=$(git diff --name-only "$base" "$1" 2>/dev/null) || return 0
+  printf '%s\n' "$arquivos" | grep -qE '^(src/render/|tools/orcamento\.mjs)'
+}
+
+falha() { echo "pre-push: FALHOU em $1 (commit $curto). Corrija, ou pule de propósito com git push --no-verify." >&2; exit 1; }
+
+verifica() { # $1 = sha local, $2 = 1 se roda o orçamento
+  sha="$1"
+  curto=$(git rev-parse --short "$sha")
+  inicio=$(date +%s)
+  echo "pre-push: testando o commit $curto ($(git log -1 --format=%s "$sha" | cut -c1-70)) num worktree limpo"
+  WT="$TMP/wt"
+  git worktree add --detach "$WT" "$sha" >/dev/null 2>&1 || falha "criar o worktree"
+  ln -s "$top/node_modules" "$WT/node_modules"
+
+  echo "pre-push: tipos"
+  (cd "$WT" && node node_modules/typescript/bin/tsc -p tsconfig.json --noEmit) < /dev/null || falha "tipos"
+
+  # Config do Vite só deste worktree: cache de dependências no tmp (não suja o node_modules compartilhado) e acesso
+  # liberado ao node_modules real, que o symlink faz cair fora da raiz.
+  cat > "$WT/vite.pre-push.config.mjs" <<'CFG'
+const base = (await import("./vite.config.ts").catch(() => ({ default: {} }))).default;
+export default {
+  ...base,
+  cacheDir: process.env.PRE_PUSH_CACHE,
+  server: { ...base.server, fs: { strict: false } },
+  optimizeDeps: { ...base.optimizeDeps, entries: ["index.html", "tools/sonda.html"] },
+};
+CFG
+  porta=$(porta_livre) || falha "achar porta livre"
+  BASE="http://localhost:$porta/"
+  export BASE
+  (cd "$WT" && PRE_PUSH_CACHE="$TMP/vite-cache" exec node node_modules/vite/bin/vite.js --config vite.pre-push.config.mjs --port "$porta" --strictPort) \
+    < /dev/null > "$TMP/vite.log" 2>&1 &
+  VITE_PID=$!
+  echo "pre-push: vite do commit na porta $porta (pid $VITE_PID)"
+  i=0
+  until curl -s -o /dev/null --max-time 2 "${BASE}tools/sonda.html"; do
+    i=$((i + 1))
+    if ! kill -0 "$VITE_PID" 2>/dev/null || [ "$i" -ge 60 ]; then
+      echo "pre-push: o Vite do worktree não subiu (log abaixo)." >&2
+      cat "$TMP/vite.log" >&2
+      falha "subir o Vite"
+    fi
+    sleep 1
+  done
+
+  echo "pre-push: sondas do filtro"
+  (cd "$WT" && node tools/sonda.mjs) < /dev/null || falha "sondas do filtro"
+  if [ "$2" = 1 ]; then
+    echo "pre-push: orçamento de desenho (o push mexe em src/render)"
+    # --sem-passes: a tabela de custo por passe é só informação e leva minutos (20 quadros × 5 cenas em CPU de software):
+    # com ela o hook passava do tempo que o GitHub segura a conexão SSH ociosa e o push caía depois de tudo verde
+    (cd "$WT" && node tools/orcamento.mjs --sem-passes) < /dev/null || falha "orçamento de desenho"
+  fi
+  echo "pre-push: commit $curto ok em $(($(date +%s) - inicio))s"
+
+  kill "$VITE_PID" 2>/dev/null; wait "$VITE_PID" 2>/dev/null; VITE_PID=""
+  rm -f "$WT/node_modules"
+  git -C "$top" worktree remove --force "$WT" >/dev/null 2>&1
+  WT=""
+}
+
+vistos=" "
+while read -r _local sha _remote base; do
+  case "$sha" in "$ZERO"|"") continue ;; esac # apagar ramo: nada a testar
+  case "$vistos" in *" $sha "*) continue ;; esac
+  vistos="$vistos$sha "
+  git rev-parse --verify --quiet "$sha^{commit}" >/dev/null || continue # tag de algo que não é commit
+  if toca_render "$sha" "$base"; then render=1; else render=0; fi
+  verifica "$sha" "$render"
+done < "$TMP/linhas"
+echo "pre-push: tudo certo"
+exit 0
