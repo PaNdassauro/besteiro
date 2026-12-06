@@ -13,12 +13,15 @@ import {
   createCombat,
   flankTurn,
   HIP_SPREAD,
+  hitBox,
   segCapsule,
   SLAM_R,
   SLAM_WINDUP,
   spawn,
   spawnWorld,
   stepCombat,
+  WOLF_DRAW,
+  wolfDrawScale,
   WORLD_ARENA,
   type Actor,
   type ActorKind,
@@ -121,6 +124,43 @@ function put(r: Rig, kind: ActorKind, x: number, z: number, yaw = 0): Actor {
   a.yaw = yaw;
   return a;
 }
+
+describe("acerto do lobo acompanha o desenho (escala pela distância ao besteiro)", () => {
+  /** Um virote que passa a `off` m do eixo de um lobo a `dist` m do besteiro; devolve se acertou. */
+  const hits = (dist: number, off: number, y = 0.45): boolean => {
+    const r = makeRig();
+    put(r, "lobo", 0, -dist);
+    bolt(r, off, y, -dist + 1);
+    tick(r, 4);
+    return count(r, "hit") > 0;
+  };
+
+  it("um virote que passa a 0,7 m do eixo de um lobo a 24 m acerta (o desenho é ×2); o mesmo a 3 m do besteiro erra", () => {
+    expect(wolfDrawScale(24)).toBeCloseTo(2, 5);
+    expect(hits(24, 0.7)).toBe(true);
+    expect(hits(3, 0.7)).toBe(false);
+    // o miolo continua acertando de qualquer distância
+    expect(hits(3, 0)).toBe(true);
+    expect(hits(24, 0)).toBe(true);
+  });
+
+  it("a altura de acerto também cresce: mirar acima da cabeça de regra, na cabeça desenhada, a 24 m acerta; a 3 m passa por cima", () => {
+    expect(hits(24, 0, 2.0)).toBe(true); // regra: 0,9 m (+0,45 de calota); desenhado a 24 m: 1,8 m (+0,9)
+    expect(hits(3, 0, 2.0)).toBe(false); // a 3 m: 1,17 m (+0,585) = 1,75 m
+  });
+
+  it("só o lobo ganha caixa maior: o bandido segue com o raio da regra, e a escala vem de WOLF_DRAW (×1,3 perto, ×2 longe, só cresce)", () => {
+    expect(hitBox("bandido", 24)).toEqual({ height: ACTOR.bandido.height, radius: ACTOR.bandido.radius });
+    expect(hitBox("lobo", 0).radius).toBeCloseTo(ACTOR.lobo.radius * WOLF_DRAW.near, 5);
+    expect(hitBox("lobo", 24).radius).toBeCloseTo(ACTOR.lobo.radius * WOLF_DRAW.far, 5);
+    let last = 0;
+    for (let d = 0; d <= 40; d += 2) {
+      const k = wolfDrawScale(d);
+      expect(k).toBeGreaterThanOrEqual(last);
+      last = k;
+    }
+  });
+});
 
 describe("segCapsule", () => {
   it("toca o tronco, as pontas, e erra por cima ou de lado", () => {

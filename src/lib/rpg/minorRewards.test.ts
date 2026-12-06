@@ -3,7 +3,7 @@ import { baseStats } from "../upgrades";
 import { finds } from "../world/finds";
 import { minors, type Minor } from "../world/minor";
 import { WAYMARKS } from "../world/sites";
-import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS } from "./minorLore";
+import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS, type MinorTarget } from "./minorLore";
 import { MARCO_NOTES, NOTES, PEDRA_NOTES } from "./lore";
 import {
   ALFORJE_XP,
@@ -22,14 +22,17 @@ import {
   NINHO_XP,
   PEDRA_XP,
   pedraNoteId,
-  pointToNearest,
+  minorTarget,
+  pointTo,
+  squeezeHerbs,
+  targetPos,
   tocaOutcome,
   type MinorCtx,
 } from "./minorRewards";
 import { createStory, journalNotes, loadStory, saveStory, type StoryEvent } from "./story";
 
 const all = minors();
-const ctx: MinorCtx = { found: [], marksRead: [], hp: 100, maxHp: 100 };
+const ctx: MinorCtx = { found: [], marksRead: [], minorsTaken: [], hp: 100, maxHp: 100 };
 const ofKind = (kind: Minor["kind"]): Minor[] => all.filter((q) => q.kind === kind);
 const tocasOf = (o: ReturnType<typeof tocaOutcome>): Minor[] => ofKind("toca").filter((m) => tocaOutcome(m) === o);
 const toasts = (ev: StoryEvent[]): string[] => ev.flatMap((e) => (e.type === "toast" ? [e.text] : []));
@@ -62,34 +65,43 @@ describe("miúdos: cada um com texto próprio", () => {
 });
 
 describe("aljava: 2 virotes e um bilhete que aponta", () => {
-  it("dá só dois virotes, deixa o bilhete no diário e marca no mapa o achado ou marco mais perto ainda não resolvido", () => {
+  it("dá só dois virotes, deixa o bilhete no diário e marca no mapa o alvo fixo do texto", () => {
     const s = createStory();
     s.items.virote = 10;
-    const m = ofKind("aljava")[0];
+    const m = ofKind("aljava")[1]; // o caçador de corvos: aponta o Mirante da Gralha (achado 1)
     const ev = minorReward(s, m, all, ctx).events;
     expect(s.items.virote).toBe(10 + ALJAVA_BOLTS);
     expect(ALJAVA_BOLTS).toBe(2);
-    expect(journalNotes(s).map((n) => n.title)).toEqual([ALJAVA_NOTES[0].title]);
-    // o alvo é o mais perto entre achados e marcos
-    const cands = [
-      ...finds().map((f) => ({ d: Math.hypot(f.x - m.x, f.z - m.z), find: f.id, mark: -1 })),
-      ...WAYMARKS.map((w, i) => ({ d: Math.hypot(w.x - m.x, w.z - m.z), find: -1, mark: i })),
-    ].sort((a, b) => a.d - b.d);
-    expect(s.heardHints).toEqual(cands[0].find >= 0 ? [cands[0].find] : []);
-    expect(s.heardMarks).toEqual(cands[0].mark >= 0 ? [cands[0].mark] : []);
-    expect(toasts(ev).join(" ")).toContain("marcado no seu mapa");
+    expect(journalNotes(s).map((n) => n.title)).toEqual([ALJAVA_NOTES[1].title]);
+    expect(s.heardHints).toEqual([1]);
+    expect(toasts(ev).join(" ")).toContain("lugar novo marcado");
   });
 
-  it("não aponta pro que já foi achado, lido ou ouvido: a segunda aljava marca outro lugar", () => {
+  it("o alvo é sempre o mesmo, onde quer que o besteiro esteja, e não é o achado mais perto de ninguém por acaso", () => {
+    const a = createStory();
+    const b = createStory();
+    minorReward(a, ofKind("aljava")[2], all, ctx); // aponta o marco 4
+    minorReward(b, ofKind("aljava")[2], all, { ...ctx, found: [1, 2, 3] });
+    expect(a.heardMarks).toEqual([4]);
+    expect(b.heardMarks).toEqual([4]);
+  });
+
+  it("se o alvo já foi encontrado, o texto continua valendo e o aviso diz que você já esteve lá, sem pista nova", () => {
     const s = createStory();
-    const [a, b] = ofKind("aljava");
-    minorReward(s, a, all, ctx);
-    minorReward(s, b, all, ctx);
-    expect(s.heardHints.length + s.heardMarks.length).toBe(2);
-    const done = createStory();
-    const every = { found: finds().map((f) => f.id), marksRead: WAYMARKS.map((_, i) => i), hp: 100, maxHp: 100 };
-    expect(pointToNearest(done, every.found, every.marksRead, a)).toBeNull();
-    expect(toasts(minorReward(done, a, all, every).events).join(" ")).toContain("já conhece");
+    const m = ofKind("aljava")[1];
+    const ev = minorReward(s, m, all, { ...ctx, found: [1] }).events;
+    expect(s.heardHints).toEqual([]);
+    expect(journalNotes(s)).toHaveLength(1);
+    expect(toasts(ev).join(" ")).toContain("já esteve");
+  });
+
+  it("ler duas vezes o mesmo rabisco (por outro caminho) avisa que o lugar já está marcado", () => {
+    const s = createStory();
+    expect(pointTo(s, { type: "achado", id: 7 }, ctx)).toBe("novo");
+    expect(pointTo(s, { type: "achado", id: 7 }, ctx)).toBe("marcado");
+    expect(pointTo(s, { type: "marco", index: 3 }, { ...ctx, marksRead: [3] })).toBe("visitado");
+    expect(pointTo(s, { type: "miudo", id: 5 }, ctx)).toBe("novo");
+    expect(s.heardMinors).toEqual([5]);
   });
 
   it("aljava cheia não passa do teto: vira um pouco de XP, e o bilhete continua", () => {
@@ -102,6 +114,135 @@ describe("aljava: 2 virotes e um bilhete que aponta", () => {
   });
 });
 
+/** Quem aponta pra onde (só os que apontam: aljava, alforje e esconderijo). */
+const pointers = all.flatMap((m) => {
+  const t = minorTarget(m, all);
+  return t ? [{ m, t }] : [];
+});
+
+describe("pistas dos miúdos: o alvo é fixo, existe e bate com o texto", () => {
+  /** Até onde um alvo pode ficar do miúdo que aponta: 200 m, um terço da largura do vale (640 m), uns três minutos a pé. */
+  const MAX_TARGET_M = 200;
+
+  it("são 35 os que apontam: 21 aljavas, 7 alforjes e 7 esconderijos de toca, e os outros miúdos não apontam", () => {
+    expect(pointers).toHaveLength(35);
+    expect(pointers.filter((p) => p.m.kind === "aljava")).toHaveLength(21);
+    expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(7);
+    expect(pointers.filter((p) => p.m.kind === "toca")).toHaveLength(7);
+  });
+
+  it("todo texto de pista tem alvo que existe (achado de finds, marco de WAYMARKS ou miúdo de minors)", () => {
+    for (const { m, t } of pointers) {
+      const at = `${m.kind}#${m.id}`;
+      expect(targetPos(t, all), at).not.toBeNull();
+      if (t.type === "achado") expect(finds().some((f) => f.id === t.id), at).toBe(true);
+      if (t.type === "marco") expect(t.index, at).toBeLessThan(WAYMARKS.length);
+      if (t.type === "miudo") expect(all[t.id], at).toBeDefined();
+    }
+  });
+
+  it("nenhum alvo é o próprio miúdo", () => {
+    for (const { m, t } of pointers) expect(t.type === "miudo" && t.id === m.id, `${m.kind}#${m.id}`).toBe(false);
+  });
+
+  it("o alvo fica a no máximo 200 m do miúdo (e de um outro lugar, nunca em cima dele)", () => {
+    for (const { m, t } of pointers) {
+      const p = targetPos(t, all);
+      if (!p) throw new Error("alvo sumiu");
+      const d = Math.hypot(p.x - m.x, p.z - m.z);
+      expect(d, `${m.kind}#${m.id} -> ${JSON.stringify(t)}`).toBeLessThanOrEqual(MAX_TARGET_M);
+      expect(d, `${m.kind}#${m.id}`).toBeGreaterThan(20);
+    }
+  });
+
+  it("os achados e marcos apontados são variados: pelo menos 25 alvos diferentes", () => {
+    const keys = new Set(pointers.map((p) => JSON.stringify(p.t)));
+    expect(keys.size).toBeGreaterThanOrEqual(25);
+  });
+
+  it("o texto que cita um achado cita o lugar certo: aljavas do mirante, da cova e do bote apontam achados do tipo", () => {
+    const kindOf = (t: MinorTarget): string | null => (t.type === "achado" ? (finds().find((f) => f.id === t.id)?.kind ?? null) : null);
+    const bySubstr = (needle: string, kind: string): void => {
+      for (const { m, t } of pointers) {
+        const text = minorText(m, all) ?? "";
+        if (text.toLowerCase().includes(needle)) expect(kindOf(t), `${needle}: ${text}`).toBe(kind);
+      }
+    };
+    bySubstr("cova do", "cova");
+    bySubstr("mirante da gralha", "mirante");
+    bySubstr("mirante do falcão", "mirante");
+    bySubstr("ruína da sentinela", "ruina");
+  });
+});
+
+describe("três cadeias de três: aljava, alforje e esconderijo que se continuam e terminam num achado", () => {
+  const targeted = new Set(pointers.flatMap((p) => (p.t.type === "miudo" ? [p.t.id] : [])));
+  const heads = pointers.filter((p) => p.t.type === "miudo" && !targeted.has(p.m.id));
+  const chain = (head: Minor): Minor[] => {
+    const out = [head];
+    for (;;) {
+      const t = minorTarget(out[out.length - 1], all);
+      if (!t || t.type !== "miudo") return out;
+      out.push(all[t.id]);
+      if (out.length > 6) throw new Error("cadeia em laço");
+    }
+  };
+
+  it("há exatamente três cadeias, cada uma com 3 elos (aljava, alforje, esconderijo) apontando em ordem", () => {
+    expect(heads).toHaveLength(3);
+    for (const h of heads) {
+      const c = chain(h.m);
+      expect(c.map((q) => q.kind)).toEqual(["aljava", "alforje", "toca"]);
+      expect(tocaOutcome(c[2])).toBe("esconderijo");
+    }
+  });
+
+  it("cada cadeia termina num achado de verdade, e dois elos não se repetem entre cadeias", () => {
+    const ends = heads.map((h) => {
+      const last = chain(h.m).at(-1) as Minor;
+      return minorTarget(last, all);
+    });
+    for (const e of ends) {
+      expect(e?.type).toBe("achado");
+      if (e?.type === "achado") expect(finds().some((f) => f.id === e.id)).toBe(true);
+    }
+    const ids = heads.flatMap((h) => chain(h.m).map((q) => q.id));
+    expect(new Set(ids).size).toBe(9);
+  });
+
+  it("cada elo aponta pro seguinte e o texto do elo cita o que o segue (irmã, viajante e irmão; pescador, pescadora; desertor, soldado, guarda)", () => {
+    const titles = heads.map((h) => chain(h.m).map((q) => (q.kind === "toca" ? ESCONDERIJO_NOTES[ordIn(q)] : q.kind === "alforje" ? ALFORJE_NOTES[ordIn(q)] : ALJAVA_NOTES[ordIn(q)]).title));
+    expect(titles.map((t) => t.join(" > ")).sort()).toEqual(
+      [
+        "Bilhete da irmã > Alforje da viajante > Esconderijo do irmão",
+        "Bilhete do desertor > Alforje do soldado > Esconderijo do guarda",
+        "Bilhete do pescador > Alforje da pescadora > Esconderijo da pescadora",
+      ].sort(),
+    );
+  });
+
+  it("ler a cadeia na ordem leva o besteiro de elo em elo: cada nota deixa uma pista `*` pro próximo miúdo e a última pro achado", () => {
+    for (const h of heads) {
+      const s = createStory();
+      const c = chain(h.m);
+      const taken: number[] = [];
+      c.forEach((q, i) => {
+        minorReward(s, q, all, { ...ctx, minorsTaken: taken });
+        taken.push(q.id);
+        if (i < 2) expect(s.heardMinors).toContain(c[i + 1].id);
+      });
+      const last = minorTarget(c[2], all);
+      expect(last?.type === "achado" && s.heardHints.includes(last.id)).toBe(true);
+    }
+  });
+});
+
+/** Ordem do miúdo entre os do mesmo tipo (e desfecho). */
+function ordIn(m: Minor): number {
+  const same = all.filter((q) => q.kind === m.kind && (m.kind !== "toca" || tocaOutcome(q) === tocaOutcome(m)));
+  return same.findIndex((q) => q.id === m.id);
+}
+
 describe("alforje: o fim da história de um viajante, que aponta", () => {
   it("dá a história no diário, um pouco de XP, nenhum ouro, e marca um lugar no mapa", () => {
     const s = createStory();
@@ -109,7 +250,7 @@ describe("alforje: o fim da história de um viajante, que aponta", () => {
     expect(s.gold).toBe(createStory().gold);
     expect(s.xp).toBe(ALFORJE_XP);
     expect(journalNotes(s)[0].text).toBe(ALFORJE_NOTES[2].text);
-    expect(s.heardHints.length + s.heardMarks.length).toBe(1);
+    expect(s.heardMinors).toEqual([34]); // a pescadora aponta o esconderijo da pescadora
   });
 });
 
@@ -138,6 +279,25 @@ describe("erva: três enchem um frasco e a que sobra espera", () => {
     minorReward(s, ervas[3], all, ctx);
     expect(s.items.pocao).toBe(1);
     expect(s.herbs).toBe(1);
+  });
+
+  it("erva guardada nunca fica presa: com 3 ou mais guardadas, o frasco sai assim que houver lugar na bolsa, sem colher outra", () => {
+    const s = createStory();
+    s.herbs = 4;
+    s.items.pocao = s.maxFlasks;
+    expect(squeezeHerbs(s)).toEqual([]);
+    expect(s.herbs).toBe(4);
+    s.items.pocao = s.maxFlasks - 1;
+    squeezeHerbs(s);
+    expect(s.items.pocao).toBe(s.maxFlasks);
+    expect(s.herbs).toBe(1);
+    // com dois frascos vazios e seis ervas guardadas saem dois frascos de uma vez
+    const t = createStory();
+    t.herbs = 6;
+    t.items.pocao = t.maxFlasks - 2;
+    squeezeHerbs(t);
+    expect(t.items.pocao).toBe(t.maxFlasks);
+    expect(t.herbs).toBe(0);
   });
 });
 
@@ -177,7 +337,7 @@ describe("toca: quatro desfechos, fixos pelo id", () => {
     minorReward(s, m, all, ctx);
     expect(s.gold).toBe(createStory().gold + ESCONDERIJO_GOLD);
     expect(journalNotes(s)[0].text).toBe(ESCONDERIJO_NOTES[0].text);
-    expect(s.heardHints.length + s.heardMarks.length).toBe(1);
+    expect(s.heardHints).toEqual([19]); // o ladrão de galinhas aponta a Carroça do Sal
   });
 
   it("ninho: nada a pegar, só XP e a linha da visita", () => {

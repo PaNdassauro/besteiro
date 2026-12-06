@@ -77,6 +77,25 @@ export const ACTOR: Record<ActorKind, ActorDef> = {
   guardiao: { name: "Guardião de Ossofundo", hp: 420, speed: 3.6, damage: 30, reach: 3.2, radius: 1.0, height: 3.0, sight: 40, xp: 120, windup: 1.0, recover: 1.5, ranged: false },
 };
 
+/**
+ * O lobo é desenhado maior do que o corpo da regra e cresce com a distância: a 20 m um lobo de 0,9 m tem 2 × 3
+ * células e se lê como moita. De perto, ×`near`; de `to` metros em diante, ×`far`. A caixa de acerto do virote
+ * acompanha o desenho (`hitBox`): quem mira na cabeça desenhada acerta. Colisão de corpo, alcance do bote e IA
+ * seguem o corpo da regra.
+ */
+export const WOLF_DRAW = { near: 1.3, far: 2, from: 6, to: 24 } as const;
+export function wolfDrawScale(dist: number): number {
+  const t = Math.min(1, Math.max(0, (dist - WOLF_DRAW.from) / (WOLF_DRAW.to - WOLF_DRAW.from)));
+  return WOLF_DRAW.near + (WOLF_DRAW.far - WOLF_DRAW.near) * t * t * (3 - 2 * t);
+}
+
+/** Altura e raio de acerto do virote contra um bicho a `dist` m do besteiro (o lobo vale o que se vê: ×`wolfDrawScale`). */
+export function hitBox(kind: ActorKind, dist: number): { height: number; radius: number } {
+  const def = ACTOR[kind];
+  const k = kind === "lobo" ? wolfDrawScale(dist) : 1;
+  return { height: def.height * k, radius: def.radius * k };
+}
+
 /** Os virotes do besteiro. */
 export type Shot = { pos: V3; vel: V3; ttl: number; stuck: boolean; dmg: number; focus: boolean; /** lasca do leque: não volta pra aljava */ splinter?: boolean };
 /** As flechas dos inimigos. */
@@ -485,10 +504,10 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
     let target: Actor | null = null;
     for (const a of c.actors) {
       if (a.zone !== ctx.zone || a.state === "dead" || a.returning) continue; // quem volta pra casa é invulnerável: o virote passa
-      const def = ACTOR[a.kind];
-      const reach = def.height + def.radius + 1.5 + Math.hypot(next.x - s.pos.x, next.z - s.pos.z);
+      const box = hitBox(a.kind, hdist(a.pos.x, a.pos.z, ctx.player.pos.x, ctx.player.pos.z));
+      const reach = box.height + box.radius + 1.5 + Math.hypot(next.x - s.pos.x, next.z - s.pos.z);
       if (hdist(a.pos.x, a.pos.z, s.pos.x, s.pos.z) > reach) continue;
-      const t = segCapsule(s.pos, next, a.pos, def.height, def.radius);
+      const t = segCapsule(s.pos, next, a.pos, box.height, box.radius);
       if (t !== null && (best === null || t < best)) {
         best = t;
         target = a;
@@ -496,7 +515,7 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
     }
     if (best !== null && target) {
       const at = lerp(s.pos, next, best);
-      const crit = at.y >= target.pos.y + ACTOR[target.kind].height * CRIT_FRAC;
+      const crit = at.y >= target.pos.y + hitBox(target.kind, hdist(target.pos.x, target.pos.z, ctx.player.pos.x, ctx.player.pos.z)).height * CRIT_FRAC;
       const dmg = Math.round(s.dmg * (crit ? ctx.stats.headMult : 1));
       out.events.push({ type: "hit", pos: at, dmg, crit, kind: target.kind, id: target.id, back: !s.splinter });
       damageActor(c, target, dmg, out.events);

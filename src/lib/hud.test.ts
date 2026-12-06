@@ -222,6 +222,17 @@ describe("marcadores da bússola", () => {
     expect(a[20]).toBe("!");
     expect(b[20]).toBe("!");
   });
+
+  it("sinais sem `pin` não se amontoam: o que cairia a menos de 3 colunas de outro fica de fora", () => {
+    const step = Math.PI / 2 / 40; // uma coluna
+    const s = compassMarks(0, 41, Math.PI / 2, [
+      { yaw: ahead, glyph: "?" },
+      { yaw: ahead + step * 2, glyph: "o" }, // colado: fica de fora
+      { yaw: ahead + step * 3, glyph: "o" }, // a 3 colunas: entra
+    ]);
+    expect(s.replace(/ /g, "")).toBe("o?");
+    expect(Math.abs(s.indexOf("o") - s.indexOf("?"))).toBe(3);
+  });
 });
 
 describe("números e grade do HUD", () => {

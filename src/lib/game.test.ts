@@ -294,7 +294,7 @@ describe("a luta inteira", () => {
     expect(s.status).toBe("lost");
   });
 
-  it("a arena começa do zero e tem dragão de arena: um quarto da vida, e o primeiro cai em menos de 60 s de jogo bom", () => {
+  it("a arena começa do zero e tem dragão de arena: 16% da vida, e o primeiro cai em menos de 60 s de jogo bom", () => {
     const s = createGame(3, T.arenaHpScale);
     expect(s.dragon.maxHp).toBe(Math.round(T.dragonHp * T.arenaHpScale));
     let t = 0;
@@ -630,7 +630,9 @@ describe("a linhagem: cada espécie luta de um jeito", () => {
       }
       return t;
     };
-    expect(tellTime(SPECIES[2])).toBeLessThan(tellTime(SPECIES[0]) * 0.9);
+    // o Negro avisa 90% do tempo do Rubro (tellMult 0,9, piso de legibilidade: nunca abaixo disso)
+    expect(tellTime(SPECIES[2])).toBeLessThan(tellTime(SPECIES[0]) * 0.95);
+    expect(SPECIES[2].tellMult).toBeGreaterThanOrEqual(0.9);
   });
 
   it("a espécie não mexe na vida nem no dano da rodada (isso segue sendo da rodada)", () => {

@@ -512,3 +512,51 @@ dia, relógio único de santuário, fumaça vista de lado, bug de coordenadas e 
 O que continua frágil aqui, dito pelo próprio agente que calibrou: os limites estão colados nas 16 sementes fixas; a
 rodada 9 tem pressa 3× e aviso a 60%, e nenhum humano jogou; quem chega ao dragão sem equipar (dano 12) enfrenta uma
 luta de mais de dois minutos.
+
+## Rodada 7 — conferência das correções da rodada 6
+
+Galeria de 41 prints do commit `d817ddd`. Notas: Ragnar 7 · Lúcia 6 · Dário 7,5 · Kenji 7 · Marina 7
+(rodada 6: 7, 6, 7, 7, 7). Só o Dário subiu. A arte segue em 6 há três rodadas.
+
+- **Ragnar**: os 77 textos são "conteúdo de escrita", e a toca que acorda lobos "é um encontro de verdade". Mas
+  "o texto promete uma história e o mapa entrega um alfinete genérico" (a pista marca só o alvo mais perto), e o
+  miúdo sem brilho de longe "não se encontra pela vista". "Ultra denso: ainda não."
+- **Lúcia**: caminho mais curto até 8, nas palavras dela: (1) a besta fora do passe de cor; (2) o chão ao sol em
+  papel liso; (3) um lobo de perfil que se leia a 15 m, com franja zero. Regressão minha: o moledro (30) virou "um
+  ovo preto" (a silhueta do teatro de sombras pegou os marcos); a besta voltou a ser bloco preto em 25 e 35.
+- **Dário**: refez a medição e bate com o teste. Mas "tudo é calibrado pra quem limpou o vale": sem equipar, o
+  mediano morre 8 de 8 no primeiro dragão, e nada no jogo avisa. O aviso da rodada 9 (0,29 s) fica abaixo da reação
+  de gente. A carne da toca cura e o teste a conta como ouro.
+- **Kenji**: o pontilhado de sombra ferve ao mirar (a grade dependia do campo de visão) e tem costura de oitava; a
+  besta que lê 8 pontos pisca; o olho do lobo é escalado duas vezes e o acerto do virote não acompanha o desenho.
+- **Marina**: "o que eu reclamei de estranho sumiu, mas os lobos e as coisas pra achar ainda não se explicam
+  sozinhos." Quer um brilho claro visível a uns 15 m. Bússola amontoada e faixa preta no céu: três rodadas sem andar.
+
+### O que foi feito com a rodada 7
+| Quem | Ponto | O que foi feito |
+|---|---|---|
+| Lúcia | A besta decide o tom por amostra (25, 35) | **feito como ela pediu**: a besta saiu do passe de cor (a camada de silhueta fica fora dele); o miolo é o mundo atrás dela em dois tons e o contorno sai da profundidade. Sem heurística, sem leitura extra. |
+| Lúcia | Chão ao sol em papel liso (24, 26) | **feito**: de dia o chão é de dois tons (`groundFlat`): ao sol papel, na sombra tinta (com pontos de perto, hachura de longe). |
+| Lúcia | Mancha de célula na mata e na encosta | **feito em parte**: `AREA_SNAP` 0,72 → 0,62 (mancha de até 5 células some). Janela de 7 × 5 não fiz (dobra as leituras). |
+| Lúcia | Pontilhado demais | **feito**: `fill` 0,25, 8–14 m. |
+| Lúcia | Moledro virou ovo preto (30) | **feito**: miúdo e marco têm classe própria no passe de geometria (0,42): aro de papel sim, teatro de sombras não. |
+| Lúcia, Ragnar, Marina | Lobo | **feito em parte**: franja zero (borda de silhueta sem traço é tinta ou papel, nunca meio-tom); de dia e de longe o olho volta ao tamanho cheio; o acerto do virote acompanha o desenho. A 30 m o lobo segue sendo um bloco de 2 linhas: é o limite de 45 linhas de texto. |
+| Kenji | Pontilhado ferve ao mirar; costura de oitava | **feito**: grade com campo de visão de referência fixo; duas oitavas se revezam por `fract(log2 d)` com a mesma semente. |
+| Kenji | Besta pisca | **feito** (não lê mais o fundo). |
+| Kenji | Olho escalado duas vezes; `inView` sem a escala | **feito**. |
+| Kenji | Limiares PREP → MATCH à mão | **feito**: `PREP_A`/`PREP_CUTS`, com teste de folga de 8 bits. `mark` com `clamp`. |
+| Kenji | MRT, GPU de verdade, sombra ao correr, troca de malha | **adiado, de novo**. |
+| Ragnar | Pista genérica | **feito**: os 35 miúdos que apontam têm alvo fixo em dados, coerente com o texto (reescrito pra citar o alvo), a até 200 m. Três cadeias de três notas (irmã → viajante → irmão; pescador → pescadora; desertor → soldado → guarda), cada uma terminando num achado. Testes: todo texto de pista tem alvo que existe; as cadeias apontam em ordem. |
+| Ragnar, Marina | Miúdo invisível além de 8 m | **feito em parte**: o brilho (papel, não acento) aparece a 18 m e nunca fica menor que ~1,4 célula. Sinal de silhueta por tipo não fiz. |
+| Dário | Carne da toca conta como ouro | **feito**: vale pelo que cura; cura 15 → 9 e esconderijo 3 → 2 de ouro pra caber no teto. |
+| Dário | Lobos da toca somem ao recarregar | **feito**: a toca só fica pega quando os lobos que acordou morrem. |
+| Dário | Erva presa | **feito**: espreme assim que houver lugar na bolsa. |
+| Marina | Bússola amontoada | **feito**: sinal que cairia a menos de 3 colunas de outro fica de fora. |
+| Marina | Faixa preta no céu do crepúsculo | **recusado**: a diretora de arte deu o céu de dois tons como resolvido; é a noite descendo. |
+| Ragnar | Duelo no meio do platô (quinta rodada), mastro na lona | **adiado**. |
+| Dário | Pedágio do Bram não declarado: sem equipar, o mediano morre 8 de 8 | **feito dos dois lados**: com a Pedra de Brasa entregue, o virote no duelo não fere com menos de 24 (`PEDRA_BOLT_FLOOR`; o vale fechado, com 28, não muda); Odila e Bram avisam ("subir sem reforçar a besta é pedir pra morrer"). `lineage.test.ts` mede a rodada 1 também com o perfil "só a missão principal": perfeito 16/16 em 85 s, mediano 9/16, lento 9/16. |
+| Dário | Aviso da rodada 9 abaixo da reação humana | **feito**: `minTell` 0,6 → 0,75, Negro avisa a 0,9×; terceiro bot, "lento" (reação 0,4 s), vence 16/16 na rodada 1 e 3/16 na 9. |
+| Dário | Degrau e platô na curva | **feito em parte**: a pressa sobe menos por rodada e só chega ao teto na 9 (`roundHaste` 0,35, teto 3,8; `dragonHp` 4800, `roundHp` 0,1). Mediano: 16, 16, 15, 13, 11, 5, 9, 6, 3 de 16. Ainda serrilha entre a 6 e a 7 (alternância de espécie); o teste exige média móvel de 3 rodadas descendo. |
+| Dário | Com a dívida cheia a morte volta a custar só um saco de ouro | **feito**: o ouro se perde de vez. |
+
+Razão renda/gasto depois de tudo: 1,32 (selo devolvido) e 1,29 (vendido), teto 1,4.

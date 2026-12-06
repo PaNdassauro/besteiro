@@ -60,6 +60,8 @@ export type Story = {
   heardHints: number[];
   /** Marcos de beira de vale (índices de `WAYMARKS`) de que um bilhete falou: o mapa desenha um `*` aproximado até serem lidos. */
   heardMarks: number[];
+  /** Miúdos (ids de `minors()`) de que o bilhete de outro miúdo falou, o elo seguinte de uma cadeia: `*` no mapa até serem pegos. */
+  heardMinors: number[];
   /** Ervas de frasco guardadas na bolsa (a cada 3 e com lugar na bolsa viram um frasco; as que sobram esperam). */
   herbs: number;
   /** Notas lidas (ids de `lore.ts`), na ordem em que foram lidas. */
@@ -92,6 +94,7 @@ export function createStory(): Story {
     maxFlasks: T.flasks,
     heardHints: [],
     heardMarks: [],
+    heardMinors: [],
     herbs: 0,
     notes: [],
     scales: 0,
@@ -312,6 +315,17 @@ const PELES_NEEDED = 5;
 const PELES_QUIVER_BONUS = 20;
 export const BOLT_BONUS_STEP = 4;
 export const BESTA_MAX = 3;
+/**
+ * REGRA "A PEDRA ACORDADA É O PISO DO VIROTE": com a Pedra de Brasa entregue a Odila (`flags.pedraAcordada`), o virote
+ * não fere o dragão com menos de 24 de dano no duelo, mesmo sem nenhum reforço de Bram. Não soma: quem já passa de 24
+ * (reforços, vantagens) não ganha nada, então só levanta o piso de quem fez só a missão principal.
+ */
+export const PEDRA_BOLT_FLOOR = 24;
+/** Dano de base do virote (vantagens + reforço de Bram) levado ao piso da Pedra, se ela foi acordada. */
+export const duelBoltDamage = (boltDamage: number, boltBonus: number, pedraAcordada: boolean): number => {
+  const total = boltDamage + boltBonus;
+  return pedraAcordada ? Math.max(PEDRA_BOLT_FLOOR, total) : total;
+};
 const BESTA_ORE = 3;
 /** Preço em ouro de cada rodada de reforço da besta (o minério vem à parte). */
 export const BESTA_PRICES: readonly number[] = [100, 220, 320];
@@ -760,7 +774,7 @@ const ODILA: TalkTree = {
       ],
     },
     acordou: {
-      say: "Pronto. Acordou. Agora o seu virote fere o que só ardia: dragão. O Rubro está no cume do Pico da Cinza, a noroeste da encruzilhada. Suba. Volte inteiro, que não tenho paciência pra velório.",
+      say: "Pronto. Acordou. Agora o seu virote fere o que só ardia: dragão. O Rubro está no cume do Pico da Cinza, a noroeste da encruzilhada. Mas subir sem reforçar a besta é pedir pra morrer: passe em Bram antes. Volte inteiro, que não tenho paciência pra velório.",
       opts: [SAIR],
     },
     subir: {
@@ -879,7 +893,7 @@ const BRAM: TalkTree = {
         const n = bestaDone(s);
         if (n >= BESTA_MAX) return "Não tem mais o que apertar naquela besta. Se eu apertar, quebra, e aí a culpa é minha.";
         if (n === 0) {
-          return `A sua besta tem corda boa e braço fraco. Reforço o arco por ${BESTA_ORE} minérios e ${bestaPrice(s)} de ouro. Dá pra repetir, mas o preço sobe.`;
+          return `A sua besta tem corda boa e braço fraco. Reforço o arco por ${BESTA_ORE} minérios e ${bestaPrice(s)} de ouro. Dá pra repetir, mas o preço sobe. Quem sobe o Pico sem isso volta em saco.`;
         }
         return `Mais uma rodada? O arco já aguenta mais do que o seu braço merece. Agora são ${BESTA_ORE} minérios e ${bestaPrice(s)} de ouro.`;
       },
@@ -1462,6 +1476,7 @@ const storySchema = z
     maxFlasks: z.number().int().min(1).default(T.flasks),
     heardHints: z.array(z.number().int()).default([]),
     heardMarks: z.array(z.number().int().min(0)).default([]),
+    heardMinors: z.array(z.number().int().min(0)).default([]),
     herbs: count.default(0),
     notes: z.array(z.string()).default([]),
     scales: count.default(0),

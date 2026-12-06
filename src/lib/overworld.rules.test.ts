@@ -175,6 +175,21 @@ describe("salvar não escapa da morte nem do duelo", () => {
     expect(back.player.hp).toBe(back.player.maxHp);
   });
 
+  it("regra: a Pedra acordada é o piso do virote no duelo: 24 de dano mesmo sem reforço de Bram, sem somar com ele", () => {
+    const duelDamage = (acordada: boolean, bonus: number): number => {
+      const s = rich(40);
+      s.story.flags.pedraAcordada = acordada;
+      s.story.boltBonus = bonus;
+      s.stats.boltDamage = 16;
+      startFirstDuel(s);
+      if (!s.duel) throw new Error("sem duelo");
+      return s.duel.stats.boltDamage;
+    };
+    expect(duelDamage(true, 0)).toBe(24); // só a missão principal
+    expect(duelDamage(false, 0)).toBe(16); // sem a Pedra entregue, nada muda
+    expect(duelDamage(true, 12)).toBe(28); // com os 3 reforços passa do piso: 16 + 12
+  });
+
   it("duelo vencido (o dragão ainda caindo) não é derrota: sem taxa", () => {
     const s = rich(40);
     startFirstDuel(s);
@@ -1050,6 +1065,45 @@ describe("dragão: escama gasta no Bram não volta ao carregar, e o XP segue a r
     const owed = scalesOwed(s.story);
     const back = loadGame(saveGame(s));
     expect(back ? scalesOwed(back.story) : -1).toBe(owed);
+  });
+
+  it("dívida de escama no teto: a derrota no duelo cobra o ouro de vez (sem saco pra buscar), e abaixo do teto o saco fica", () => {
+    const lose = (s: Overworld): void => {
+      startFirstDuel(s);
+      if (!s.duel) throw new Error("sem duelo");
+      s.duel.player.iframes = 0;
+      hurtPlayer(s.duel, 1e9);
+      run(s, 2);
+    };
+    const full = createOverworld();
+    calm(full);
+    full.story.scales = 0;
+    full.story.scalesLost = SCALE_DEBT_MAX; // deve o teto
+    expect(scalesOwed(full.story)).toBe(SCALE_DEBT_MAX);
+    full.story.gold = 200;
+    lose(full);
+    respawn(full);
+    expect(full.story.scalesLost).toBe(SCALE_DEBT_MAX); // a dívida não cresce além do teto
+    expect(full.story.gold).toBe(150);
+    expect(full.sack).toBeNull();
+    // salvar no meio do duelo vale o mesmo
+    const mid = createOverworld();
+    calm(mid);
+    mid.story.scalesLost = SCALE_DEBT_MAX;
+    mid.story.gold = 200;
+    startFirstDuel(mid);
+    const back = loadGame(saveGame(mid));
+    expect(back?.story.gold).toBe(150);
+    expect(back?.sack).toBeNull();
+    // um abaixo do teto: ainda se cobra escama, e o saco fica
+    const below = createOverworld();
+    calm(below);
+    below.story.scalesLost = SCALE_DEBT_MAX - 1;
+    below.story.gold = 200;
+    lose(below);
+    respawn(below);
+    expect(below.story.scalesLost).toBe(SCALE_DEBT_MAX);
+    expect(below.sack?.gold).toBe(50);
   });
 
   it("com a couraça completa a derrota no duelo não cobra escama: cobra o ouro de vez (sem saco pra buscar); sem a couraça completa o saco fica", () => {

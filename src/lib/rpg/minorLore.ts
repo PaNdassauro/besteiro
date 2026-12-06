@@ -6,51 +6,73 @@
  */
 import type { Note } from "./lore";
 
-/** 21 bilhetes de quem perdeu a aljava. */
-export const ALJAVA_NOTES: readonly Note[] = [
-  { title: "Bilhete do lenhador", text: "“Larguei a aljava pra correr mais leve. O lobo correu mais leve ainda.”" },
-  { title: "Bilhete do aprendiz de Bram", text: "“Dois virotes são meus, o resto o ferreiro me emprestou. Devolva o resto a ele, e não conte que perdi.”" },
-  { title: "Bilhete do caçador de peles", text: "“Mirei no veado e acertei a minha própria bota. Deixei tudo aqui e fui mancando.”" },
-  { title: "Bilhete da viúva", text: "“Era do meu marido. Guardei por três invernos e hoje não aguentei mais o peso.”" },
-  { title: "Bilhete do vigia", text: "“Quem pegar: não atire na torre. A luz de lá é de amigo, mesmo quando pisca estranho.”" },
-  { title: "Bilhete do pastor", text: "“Gastei os virotes nas ovelhas erradas. Foi um dia comprido.”" },
-  { title: "Bilhete da mensageira", text: "“Corro melhor sem peso. Corro porque a carta é urgente e o caminho não é.”" },
-  { title: "Bilhete do peregrino", text: "“Subi com fé e desci sem aljava. Troca justa, acho.”" },
-  { title: "Bilhete do mineiro", text: "“A Mina Velha me ensinou a deixar peso pra trás. A aljava foi só a primeira coisa.”" },
-  { title: "Bilhete da caçadora", text: "“Escondi aqui pra voltar na lua cheia. A lua cheia veio e eu não pude vir.”" },
-  { title: "Bilhete do menino", text: "“Peguei escondido do meu pai. Se ele achar, diga que caí de uma pedra.”" },
-  { title: "Bilhete do desertor", text: "“Larguei a farda no riacho e a aljava aqui. Fiquei com a dignidade, que pesa menos.”" },
-  { title: "Bilhete do pescador", text: "“Peixe não precisa de virote. Lobo precisa, mas ninguém foi avisar os lobos.”" },
-  { title: "Bilhete do barqueiro", text: "“Esta é a de palha, que serviu enquanto durou. A de couro o rio ficou.”" },
-  { title: "Bilhete do guarda do vau", text: "“Hoje o turno acabou mais cedo que eu. Larguei o ofício junto da aljava.”" },
-  { title: "Bilhete do caçador cego", text: "“Não preciso ver pra saber que alguém vai achar. Boa sorte, quem quer que seja.”" },
-  { title: "Bilhete do velho", text: "“Meus braços não puxam mais a corda. Que puxem os seus.”" },
-  { title: "Bilhete da irmã", text: "“É a aljava do meu irmão. Ele disse que voltava antes do jantar. Ainda guardo o prato.”" },
-  { title: "Bilhete do contrabandista", text: "“Isto nunca esteve aqui. Nem eu.”" },
-  { title: "Bilhete da arqueira", text: "“Cinco acertos em cinco, e o sexto virote partiu a corda da minha besta. Orgulho caro.”" },
-  { title: "Bilhete do eremita", text: "“Falo pouco, escrevo menos ainda: é de quem achar.”" },
+/**
+ * Pra onde um bilhete, alforje ou esconderijo aponta, escolhido à mão pra bater com o texto: um achado
+ * (`finds()`), um marco (índice de `WAYMARKS`) ou outro miúdo (`minors()`, o elo seguinte de uma cadeia).
+ */
+export type MinorTarget = { type: "achado"; id: number } | { type: "marco"; index: number } | { type: "miudo"; id: number };
+
+/** Uma nota de miúdo que aponta. */
+export type PointNote = Note & { target: MinorTarget };
+
+const achado = (id: number): MinorTarget => ({ type: "achado", id });
+const marco = (index: number): MinorTarget => ({ type: "marco", index });
+const miudo = (id: number): MinorTarget => ({ type: "miudo", id });
+
+/**
+ * 21 bilhetes de quem perdeu a aljava, na ordem das aljavas de `minors()`. Três são o começo de uma cadeia (irmã,
+ * pescador, desertor) e apontam pro alforje seguinte; os outros apontam pro achado ou marco do texto.
+ */
+export const ALJAVA_NOTES: readonly PointNote[] = [
+  { title: "Bilhete do pescador", text: "“Minha mulher foi atrás do que a rede não pegou e levou o alforje. Se o achar, siga o rabisco: ela marcou o caminho de volta, e eu não soube andá-lo.”", target: miudo(25) },
+  { title: "Bilhete do caçador de corvos", text: "“Mirei numa gralha e errei de novo. Ela pousa no marco de pedras da crista, rindo; o baú ao pé é de quem subir.”", target: achado(1) },
+  { title: "Bilhete do mensageiro", text: "“Corro melhor sem peso. Meu recado era pro moledro do canto sul do vale; entregue por mim, se passar por lá.”", target: marco(4) },
+  { title: "Bilhete do viajante da serra", text: "“Deixei a aljava aqui e fui trocar sal no varal da serra. O vigia não gosta de visita: leve alguma coisa.”", target: marco(1) },
+  { title: "Bilhete do pastor", text: "“Fui pedir conselho ao ermitão da serra e deixei a aljava no caminho. A cabana já estava vazia; só a fogueira fria sabe pra onde ele foi.”", target: achado(12) },
+  { title: "Bilhete do menino", text: "“Falei meia hora com o ermitão que não fala. Voltei sem a aljava e com a sensação de ter sido ouvido.”", target: achado(5) },
+  { title: "Bilhete do vigia da estrada", text: "“Jurei guardar a estrada como a guarnição jurou, e larguei a aljava junto da ruína da sentinela, que não tem mais quem guarde.”", target: achado(9) },
+  { title: "Bilhete do pedreiro", text: "“Quem contou as pedras do muro sem teto sabe quanto custou. Eu contei, desisti e larguei a aljava.”", target: marco(2) },
+  { title: "Bilhete da pastora", text: "“Larguei a aljava e fui rezar na lápide da que foi atrás da ovelha. A pedra é fria, mas o chão em volta é mais.”", target: marco(10) },
+  { title: "Bilhete do carroceiro", text: "“Perdi a aljava no mesmo dia em que a carroça do tropeiro tombou. Passei por lá e não tive coragem de olhar dentro.”", target: achado(13) },
+  { title: "Bilhete da irmã", text: "“É a aljava do meu irmão. Ele disse que voltava antes do jantar. Uma viajante passou perguntando por ele, e marquei no verso onde ela deixou o alforje.”", target: miudo(47) },
+  { title: "Bilhete do desertor", text: "“Larguei a farda no riacho e a aljava aqui. Se quiser saber por quê, ache o alforje do soldado que foi ver a fumaça: marquei o lugar no verso.”", target: miudo(36) },
+  { title: "Bilhete do vaqueiro", text: "“Toquei a pedra rúnica do vau de dia e nada. Larguei a aljava de raiva. Dizem que ela só responde de noite.”", target: achado(14) },
+  { title: "Bilhete do barqueiro", text: "“Troquei minha aljava pelo frete do barqueiro. Ele deixou o bote encalhado rio acima, e o baú dele junto.”", target: achado(3) },
+  { title: "Bilhete do carregador de sal", text: "“Larguei a aljava pra carregar sal. A carroça do sal tombou ao sul das pedras de pé, e o sal é de quem puder levar.”", target: achado(19) },
+  { title: "Bilhete do romeiro", text: "“Prometi deixar a aljava na cova do peregrino, mas o fôlego acabou aqui. Cumpra por mim, se puder.”", target: achado(8) },
+  { title: "Bilhete do contador de ovelhas", text: "“Contei ovelhas até dormir e acordei sem a aljava. A cova do pastor, lá na nascente, tem uma a menos pra contar.”", target: achado(2) },
+  { title: "Bilhete do vigia do lago", text: "“Perdi a aljava subindo a colina da garça, perto do lago. De lá se vê quem vem; ninguém vinha, então relaxei.”", target: achado(17) },
+  { title: "Bilhete do credor", text: "“O mascate me devia dois virotes e nunca chegou. A carroça dele tombou entre a torre e o forte; fique com o que achar.”", target: achado(7) },
+  { title: "Bilhete do primo", text: "“Meu primo pescador não voltou do rio. O bote dele emborcou rio acima e eu fiquei com a aljava.”", target: achado(15) },
+  { title: "Bilhete da arqueira", text: "“Do mirante do falcão se vê o forte inteiro. Subi pra espiar e voltei sem aljava; o falcão levou, juro.”", target: achado(6) },
 ];
 
-/** 7 histórias de viajante, cada uma o fim de um caminho e com um couro riscado no fundo do alforje. */
-export const ALFORJE_NOTES: readonly Note[] = [
-  { title: "Alforje do tropeiro", text: "Um tropeiro levava sal pra além do forte e nunca chegou. No alforje, um couro riscado com o caminho que ele ia tomar e uma cruz onde ele não quis passar." },
-  { title: "Alforje da pescadora", text: "Ela saiu do lago com a rede cheia e o rio a levou pelas costas. O alforje ficou preso na raiz, com um mapa de onde os peixes grandes se escondem." },
-  { title: "Alforje do coletor de ervas", text: "Colhia pro Vau e achava tudo bonito demais pra deixar. Guardou no alforje um rabisco de onde a mata é mais fechada e não voltou pra buscá-lo." },
-  { title: "Alforje do soldado", text: "Um soldado do Forte foi ver a fumaça e achou o que não devia. O alforje guarda a última ordem, um pedaço de mapa e um nó que ele não desatou." },
-  { title: "Alforje do aprendiz de mapas", text: "Ele desenhava o vale sem sair do vale, e um dia saiu. Entre as tiras do alforje, a margem de um mapa com um ponto circulado três vezes." },
-  { title: "Alforje da viajante", text: "Ela veio de longe atrás de um irmão e parou aqui pra amarrar a bota. No alforje, uma seta de carvão aponta pro lugar onde o irmão sumiu." },
-  { title: "Alforje do vendedor de agulhas", text: "Vendeu tudo, menos a história. Está no alforje, em duas linhas e num desenho torto do que ele jurou que existia." },
+/**
+ * 7 histórias de viajante, na ordem dos alforjes. Os alforjes da viajante, da pescadora e do soldado são o elo do
+ * meio de uma cadeia e apontam pro esconderijo seguinte.
+ */
+export const ALFORJE_NOTES: readonly PointNote[] = [
+  { title: "Alforje do aprendiz de mapas", text: "Ele desenhava o vale sem sair do vale, e um dia saiu até o moledro do fim do mapa. No alforje, a margem de um mapa com um ponto circulado três vezes: o moledro.", target: marco(6) },
+  { title: "Alforje do coletor de ervas", text: "Colhia ervas pro Vau e achava tudo bonito demais pra deixar. Guardou no alforje um rabisco da cabana pequena do leste, no meio da mata, e não voltou pra buscá-lo.", target: achado(18) },
+  { title: "Alforje da pescadora", text: "Ela saiu do lago com a rede cheia e o rio a levou pelas costas. O alforje ficou preso na raiz, com um rabisco do esconderijo onde ela guardava o que não vendia.", target: miudo(34) },
+  { title: "Alforje do soldado", text: "Um soldado do Forte foi ver a fumaça e achou o que não devia. O alforje guarda a última ordem e um rabisco do esconderijo do guarda, onde ele tentou se proteger.", target: miudo(70) },
+  { title: "Alforje da viajante", text: "Ela veio de longe atrás de um irmão e parou aqui pra amarrar a bota. No alforje, uma seta de carvão leva ao esconderijo onde o irmão guardava o que não contava a ninguém.", target: miudo(67) },
+  { title: "Alforje do tropeiro", text: "Um tropeiro subiu a crista pra ver se o vale tinha fim. O alforje ficou na trilha, com um rabisco do mirante da gralha e uma cruz onde ele não quis passar.", target: achado(1) },
+  { title: "Alforje do vendedor de agulhas", text: "Vendia agulhas e jurou ter visto uma estátua se mexer. Está no alforje, em duas linhas e num desenho torto: a estátua sem nome, ao pé da serra.", target: marco(5) },
 ];
 
-/** 7 papéis de esconderijo (desfecho da toca): pagam um troco e apontam. */
-export const ESCONDERIJO_NOTES: readonly Note[] = [
-  { title: "Esconderijo do ladrão de galinhas", text: "“Aqui ficam três moedas e uma confissão. As moedas são suas. A confissão também, se tiver estômago.”" },
-  { title: "Esconderijo da noiva", text: "“Guardei o dote aqui pra ninguém levar. Ninguém levou: o noivo também não veio.”" },
-  { title: "Esconderijo do batedor", text: "“Marquei no verso o que vi da crista. Quem ler primeiro vence a corrida.”" },
-  { title: "Esconderijo dos meninos", text: "“Aqui moram o segredo de Joni e o de Maia. Os dois são o mesmo, só que escrito diferente.”" },
-  { title: "Esconderijo do ferreiro cansado", text: "“Escondi o troco do mês aqui pra Bram não achar. Se achou, finge que não.”" },
-  { title: "Esconderijo do guarda", text: "“O que o capitão não sabe: aqui tem um mapa do que ele esconde.”" },
-  { title: "Esconderijo do coveiro", text: "“Guardo um troco pro café dos mortos. Eles recusam, mas a gente insiste.”" },
+/**
+ * 7 papéis de esconderijo (desfecho da toca), na ordem das tocas desse desfecho: pagam um troco e apontam. Os da
+ * pescadora, do irmão e do guarda fecham as três cadeias e apontam cada um pro achado que a cadeia contava.
+ */
+export const ESCONDERIJO_NOTES: readonly PointNote[] = [
+  { title: "Esconderijo do ladrão de galinhas", text: "“Aqui ficam três moedas e uma confissão. As moedas são suas. A confissão está nas sacas da carroça do sal, que ninguém abre.”", target: achado(19) },
+  { title: "Esconderijo do batedor", text: "“Marquei no verso o que vi da crista: um varal de peles no fim do vale e o rastro de quem o pendurou. Quem ler primeiro vence a corrida.”", target: marco(7) },
+  { title: "Esconderijo do coveiro", text: "“Guardo um troco pro café dos mortos. Eles recusam, mas a gente insiste. A lápide do coveiro, lá no canto do vale, conhece o resto da conversa.”", target: marco(3) },
+  { title: "Esconderijo da noiva", text: "“Guardei o dote aqui pra ninguém levar. Ninguém levou: o noivo também não veio. Foi pedir ajuda ao contrabandista e não voltou.”", target: achado(10) },
+  { title: "Esconderijo da pescadora", text: "“Guardei aqui o que o rio devolveu e a última coisa que quis dizer. Está riscada na pedra que brilha de noite, no fundo da mata, onde ninguém lê.”", target: achado(4) },
+  { title: "Esconderijo do irmão", text: "“Três moedas e o fim da história: o lago não devolveu o remo, e eu fiquei. Quem me procura, procure a cova de pedras na beira, que fiz com as próprias mãos.”", target: achado(20) },
+  { title: "Esconderijo do guarda", text: "“O que o capitão não sabe: aqui tem um mapa do que ele esconde. É a estátua sem rosto, a leste do forte, e quem manda nela não é de pedra.”", target: achado(9) },
 ];
 
 /** Desfechos de uma toca (sorteados por id, ver `tocaOutcome`). */

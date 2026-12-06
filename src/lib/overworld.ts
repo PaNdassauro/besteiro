@@ -15,7 +15,7 @@ import {
   type Combat,
   type CombatEvent,
 } from "./rpg/actors";
-import { minorReward, marcoReward } from "./rpg/minorRewards";
+import { minorReward, marcoReward, squeezeHerbs, tocaOutcome } from "./rpg/minorRewards";
 import { findReward } from "./rpg/rewards";
 import {
   addItem,
@@ -24,6 +24,7 @@ import {
   createStory,
   damageTakenMult,
   DRAGON_GOLD,
+  duelBoltDamage,
   scalesHeld,
   scalesOwed,
   SCALE_ARMOR_TIERS,
@@ -115,6 +116,8 @@ export type Overworld = {
   marksRead: number[];
   /** Miúdos já pegos (ids de `minors()`). */
   minorsTaken: number[];
+  /** Tocas de lobo acordadas e os lobos de cada uma (id do miúdo → ids dos atores). Não se salva: recarregar deixa a toca intacta. A toca só vira pega quando todos morrem. */
+  awakeDens: Record<number, number[]>;
   /** Virotes cravados em cada bicho vivo (voltam no saque). */
   stuck: Record<number, number>;
   /** Ator → índice de nascença (quem renasce guarda o de quem substitui; -1 não renasce). */
@@ -241,6 +244,7 @@ export function createOverworld(seed = 1): Overworld {
     found: [],
     marksRead: [],
     minorsTaken: [],
+    awakeDens: {},
     stuck: {},
     origin,
     fallen: [],
@@ -343,17 +347,19 @@ function deathOutcome(s: Overworld): Death {
   const where = inside ? { x: s.player.pos.x, z: s.player.pos.z } : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
   const sackZone: Sack["zone"] = s.zone === "cripta" ? "cripta" : "mundo";
   // o saco novo substitui o velho: quem morre de novo antes de buscá-lo perde o que ficou nele
-  // couraça completa: não há mais escama a cobrar, então a derrota no duelo cobra o ouro de vez (sem saco pra buscar)
+  // sem escama a cobrar (couraça completa, ou dívida já no teto), a derrota no duelo cobra o ouro de vez (sem saco pra buscar)
   const inDuel = s.zone === "duelo";
   const armorFull = s.story.scaleArmor >= SCALE_ARMOR_TIERS;
-  const goldGone = inDuel && armorFull && lost > 0;
+  const debtFull = scalesOwed(s.story) >= SCALE_DEBT_MAX;
+  const noScaleToCharge = armorFull || debtFull;
+  const goldGone = inDuel && noScaleToCharge && lost > 0;
   const sack: Sack | null = lost > 0 && !goldGone ? { ...freeSpot(where.x, where.z, sackZone), gold: lost, zone: sackZone } : null;
   const odila = s.discovered.includes("vau") ? npcs().find((n) => n.id === "odila") : undefined;
   const base = odila ? { x: odila.x + 1.5, z: odila.z + 1.5 } : place("estrada");
   const home = freeSpot(base.x, base.z);
   // perder o duelo do dragão custa uma escama; sem escama sobrando vira dívida (até SCALE_DEBT_MAX) e a próxima camada
-  // da couraça só vem depois de paga. Com a couraça completa não há escama a cobrar: vale o ouro (acima).
-  const scaleLost = inDuel && !armorFull && scalesOwed(s.story) < SCALE_DEBT_MAX ? 1 : 0;
+  // da couraça só vem depois de paga. Sem escama a cobrar (couraça completa ou dívida no teto) vale o ouro (acima).
+  const scaleLost = inDuel && !noScaleToCharge ? 1 : 0;
   const scaleDebt = scaleLost > 0 && scalesHeld(s.story) === 0;
   return { lost, sack, home, atShrine: odila !== undefined, scaleLost, scaleDebt, goldGone };
 }
@@ -481,7 +487,7 @@ function findPrompt(s: Overworld): Prompt | null {
     if (!s.marksRead.includes(i) && near(m.x, m.z, WAYMARK_REACH)) return { kind: "waymark", label: "ler a inscrição do marco", id: i };
   }
   for (const m of minors()) {
-    if (!s.minorsTaken.includes(m.id) && near(m.x, m.z, MINOR_REACH)) return { kind: "minor", label: MINOR_LABEL[m.kind], id: m.id };
+    if (!s.minorsTaken.includes(m.id) && s.awakeDens[m.id] === undefined && near(m.x, m.z, MINOR_REACH)) return { kind: "minor", label: MINOR_LABEL[m.kind], id: m.id };
   }
   const st = place("pedras");
   if (!s.story.flags.runa && near(st.x, st.z, 3.6)) {
@@ -605,11 +611,12 @@ export function interact(s: Overworld): number | null {
     case "minor": {
       const m = minors()[pr.id];
       if (m && !s.minorsTaken.includes(m.id)) {
-        s.minorsTaken.push(m.id);
-        const r = minorReward(s.story, m, minors(), { found: s.found, marksRead: s.marksRead, hp: s.player.hp, maxHp: s.player.maxHp });
+        // a toca de lobo só vira pega quando os lobos que ela acordou morrem (ver `settleMinors`)
+        if (!(m.kind === "toca" && tocaOutcome(m) === "lobos")) s.minorsTaken.push(m.id);
+        const r = minorReward(s.story, m, minors(), { found: s.found, marksRead: s.marksRead, minorsTaken: s.minorsTaken, hp: s.player.hp, maxHp: s.player.maxHp });
         pushStory(s, r.events);
         if (r.effect?.type === "heal") s.player.hp = Math.min(s.player.maxHp, s.player.hp + r.effect.hp);
-        else if (r.effect?.type === "wolves") wakeWolves(s, m, r.effect.n);
+        else if (r.effect?.type === "wolves") s.awakeDens[m.id] = wakeWolves(s, m, r.effect.n);
       }
       return null;
     }
@@ -665,15 +672,30 @@ function spawnAmbusher(s: Overworld, a: Ambusher): void {
   s.origin[actor.id] = -1;
 }
 
-/** A toca era de lobo: `n` lobos acordam em volta dela, já de olho no besteiro (não renascem e não entram no save). */
-function wakeWolves(s: Overworld, m: Minor, n: number): void {
+/** A toca era de lobo: `n` lobos acordam em volta dela, já de olho no besteiro (não renascem e não entram no save). Devolve os ids. */
+function wakeWolves(s: Overworld, m: Minor, n: number): number[] {
+  const ids: number[] = [];
   for (let k = 0; k < n; k++) {
     const a = hash2(m.id, k, 61) * 2 * Math.PI;
     const spot = freeSpot(m.x + Math.cos(a) * 4, m.z + Math.sin(a) * 4);
     const wolf = spawn(s.combat, "lobo", "mundo", spot.x, spot.z, groundAt(spot.x, spot.z));
     wolf.alerted = true;
     s.origin[wolf.id] = -1;
+    ids.push(wolf.id);
   }
+  return ids;
+}
+
+/** Toca de lobo cujos lobos todos morreram vira pega; ervas guardadas viram frasco assim que a bolsa tem lugar. */
+function settleMinors(s: Overworld): void {
+  for (const [key, ids] of Object.entries(s.awakeDens)) {
+    const id = Number(key);
+    if (ids.some((a) => s.combat.actors.some((x) => x.id === a && x.state !== "dead"))) continue;
+    delete s.awakeDens[id];
+    if (!s.minorsTaken.includes(id)) s.minorsTaken.push(id);
+    s.events.push({ type: "toast", text: "os lobos da toca não vão mais incomodar ninguém." });
+  }
+  pushStory(s, squeezeHerbs(s.story));
 }
 
 /** Quem da emboscada ainda está de pé. */
@@ -749,7 +771,7 @@ function beginDuel(s: Overworld): void {
   let r: number;
   [r, s.rng] = rand(s.rng);
   const d = createGame(1 + Math.floor(r * 99999));
-  d.stats = { ...s.stats, boltDamage: s.stats.boltDamage + s.story.boltBonus };
+  d.stats = { ...s.stats, boltDamage: duelBoltDamage(s.stats.boltDamage, s.story.boltBonus, s.story.flags.pedraAcordada === true) };
   d.round = s.dragons + 1;
   d.dmgTaken = damageTakenMult(s.story);
   d.dragon = createDragon(d.round);
@@ -894,6 +916,7 @@ export function stepOverworld(s: Overworld, input: Input, dt: number): void {
   if (res.ammoUsed) addItem(s.story, "virote", -res.ammoUsed);
   if (res.ammoBack) addItem(s.story, "virote", res.ammoBack);
   for (const e of res.events) onCombat(s, e);
+  settleMinors(s);
 
   if (s.story.pendingPerks > 0 && s.perkOffers.length === 0 && !s.talk && !s.dead && !nearThreat(s)) {
     [s.perkOffers, s.rng] = offerUpgrades(s.rng);
@@ -935,6 +958,12 @@ export function hintedFinds(s: Pick<Overworld, "story" | "found">): { id: number
   return finds()
     .filter((f) => s.story.heardHints.includes(f.id) && !s.found.includes(f.id))
     .map((f) => ({ id: f.id, x: snap(f.x), z: snap(f.z) }));
+}
+
+/** Miúdos (elos de uma cadeia) de que um bilhete falou e que ainda não foram pegos, aproximados pra grade de `HINT_GRID`. */
+export function hintedMinors(s: Pick<Overworld, "story" | "minorsTaken">): { id: number; x: number; z: number }[] {
+  const snap = (v: number): number => (Math.floor(v / HINT_GRID) + 0.5) * HINT_GRID;
+  return minors().flatMap((m) => (s.story.heardMinors.includes(m.id) && !s.minorsTaken.includes(m.id) ? [{ id: m.id, x: snap(m.x), z: snap(m.z) }] : []));
 }
 
 /** Marcos de beira de vale de que um bilhete falou e que ainda não foram lidos, também aproximados pra grade de `HINT_GRID`. */

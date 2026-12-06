@@ -40,6 +40,9 @@ const FOG_HIGH_GAIN = 9;
 export /** Até onde (m) um miúdo ou marco liga o aro de figura. */
 const CUT_RANGE = 40;
 const EYE_DAY_SHRINK = 0.65;
+/** O encolhimento de dia vale inteiro até `NEAR` metros e some em `FAR`. */
+const EYE_SHRINK_NEAR = 8;
+const EYE_SHRINK_FAR = 18;
 /** Até aqui o fogo do farol tem o tamanho real; além, cresce junto com a distância (~4 células na tela). */
 const BEACON_FULL = 28;
 const MAX_BLOBS = 64; // sombras-disco de gente e bicho num quadro
@@ -449,7 +452,7 @@ export class WorldView {
       b.model.group.scale.setScalar(drawn);
       this.blob(a.pos.x, a.pos.y, a.pos.z, def.radius * 1.25 * drawn);
       // o aro só custa quando há figura no quadro
-      if (this.inView(a.pos.x, a.pos.y + def.height * 0.5, a.pos.z, def.height)) this.figures = true;
+      if (this.inView(a.pos.x, a.pos.y + def.height * drawn * 0.5, a.pos.z, def.height * drawn)) this.figures = true;
       b.pose.stride = a.stride;
       b.pose.moving = Math.min(1, a.speed / Math.max(0.1, def.speed * 0.6));
       b.pose.attack = a.attack;
@@ -458,7 +461,10 @@ export class WorldView {
       b.pose.talk = 0;
       // os olhos em acento do lobo crescem com a distância, mas só de noite por inteiro: de dia, olho
       // do tamanho de uma letra e meia era placa vermelha num bicho de tinta (o acento é do que brilha)
-      b.pose.dist = d * (1 - EYE_DAY_SHRINK * this.dayNow);
+      // de perto e de dia o olho encolhe (senão a brasa cobre a cabeça); de longe volta ao tamanho cheio, porque
+      // ali o corpo é um bloco de 2 linhas e o par de olhos é o que diz "bicho". O grupo já vem escalado: desconta
+      const far = Math.min(1, Math.max(0, (d - EYE_SHRINK_NEAR) / (EYE_SHRINK_FAR - EYE_SHRINK_NEAR)));
+      b.pose.dist = (d * (1 - EYE_DAY_SHRINK * this.dayNow * (1 - far))) / drawn;
       // o lobo que espreita mostra o flanco (corpo girado) e encara com a cabeça; some no bote
       const stalk = a.kind === "lobo" && a.state === "chase" ? -FLANK_BODY * flankTurn(a, d) : 0;
       const gaze = engaged ? Math.atan2(Math.sin(yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw), Math.cos(yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw)) : 0;

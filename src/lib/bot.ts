@@ -83,6 +83,12 @@ export const PERFECT_BOT: BotSkill = { reaction: 0, dodgeMiss: 0, aimError: 0, l
  */
 export const MEDIAN_BOT: BotSkill = { reaction: 0.25, dodgeMiss: 0.2, aimError: 0.05, leadError: 0.3, sideJitter: 0.5 };
 
+/**
+ * O jogador lento: mesmos erros do mediano, mas reage em 0,4 s (reflexo de quem joga cansado, no celular ou com
+ * ping). É o piso de quem ainda deve conseguir passar o primeiro dragão.
+ */
+export const SLOW_BOT: BotSkill = { ...MEDIAN_BOT, reaction: 0.4 };
+
 /** Quanto dura a esquiva ignorada (s): depois disso o bot tenta de novo se o perigo continua. */
 const MISS_WINDOW = 0.5;
 const AIM_SLICE = 0.4;

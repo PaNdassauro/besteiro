@@ -10,8 +10,8 @@ import type { Minor } from "../world/minor";
 import { hash2 } from "../world/noise";
 import { WAYMARKS } from "../world/sites";
 import { PEDRA_NOTES } from "./lore";
-import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS, type TocaOutcome } from "./minorLore";
-import { addNote, gainXp, grantGold, grantItem, hearHint, NOTES_TITLE, type Story, type StoryEvent } from "./story";
+import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS, type MinorTarget, type TocaOutcome } from "./minorLore";
+import { addNote, gainXp, grantGold, grantItem, NOTES_TITLE, type Story, type StoryEvent } from "./story";
 
 /** Virotes da aljava esquecida (cabe o que couber; aljava cheia vira um pouco de XP). Poucos: munição é recurso. */
 export const ALJAVA_BOLTS = 2;
@@ -19,9 +19,9 @@ export const ALJAVA_BOLTS = 2;
 export const ERVAS_PER_FLASK = 3;
 /** Ouro: pele de bicho que fugiu da toca (ou a carne, se a vida já está cheia) e o troco do esconderijo. */
 export const FUGA_GOLD = 2;
-export const ESCONDERIJO_GOLD = 3;
+export const ESCONDERIJO_GOLD = 2;
 /** Vida que a carne de uma toca devolve. */
-export const CARNE_HEAL = 15;
+export const CARNE_HEAL = 9;
 /** Experiência: aljava cheia, alforje, erva, pedra riscada (além da nota), ninho e marco lido. */
 export const ALJAVA_XP = 2;
 export const ALFORJE_XP = 4;
@@ -34,8 +34,8 @@ export const MARCOS_FLASKS = 1;
 
 const toast = (text: string): StoryEvent => ({ type: "toast", text });
 
-/** Quem sabe o que o miúdo precisa: achados e marcos que o besteiro já resolveu, e a vida dele agora. */
-export type MinorCtx = { found: readonly number[]; marksRead: readonly number[]; hp: number; maxHp: number };
+/** Quem sabe o que o miúdo precisa: achados, marcos e miúdos que o besteiro já resolveu, e a vida dele agora. */
+export type MinorCtx = { found: readonly number[]; marksRead: readonly number[]; minorsTaken: readonly number[]; hp: number; maxHp: number };
 
 /** O que sobra pra quem chama aplicar fora da história. */
 export type MinorEffect = { type: "heal"; hp: number } | { type: "wolves"; n: number };
@@ -74,25 +74,42 @@ export function minorText(m: Minor, all: readonly Minor[]): string | null {
   }
 }
 
-/**
- * Marca no mapa o achado ou o marco ainda não resolvido mais perto de `from` (cova inclusa: é um achado).
- * Devolve o que marcou, ou null se não há mais nada a apontar.
- */
-export function pointToNearest(story: Story, found: readonly number[], marksRead: readonly number[], from: { x: number; z: number }): "achado" | "marco" | null {
-  type Cand = { d: number; kind: "achado" | "marco"; id: number };
-  const cands: Cand[] = [
-    ...finds()
-      .filter((f) => !found.includes(f.id) && !story.heardHints.includes(f.id))
-      .map((f): Cand => ({ d: Math.hypot(f.x - from.x, f.z - from.z), kind: "achado", id: f.id })),
-    ...WAYMARKS.flatMap((w, i): Cand[] =>
-      marksRead.includes(i) || story.heardMarks.includes(i) ? [] : [{ d: Math.hypot(w.x - from.x, w.z - from.z), kind: "marco", id: i }],
-    ),
-  ];
-  const best = cands.sort((a, b) => a.d - b.d)[0];
-  if (!best) return null;
-  if (best.kind === "achado") hearHint(story, best.id);
-  else story.heardMarks.push(best.id);
-  return best.kind;
+/** O alvo fixo do bilhete, alforje ou esconderijo de um miúdo; null nos tipos que não apontam. */
+export function minorTarget(m: Minor, all: readonly Minor[]): MinorTarget | null {
+  const i = ordinal(m, all);
+  switch (m.kind) {
+    case "aljava":
+      return ALJAVA_NOTES[i]?.target ?? null;
+    case "alforje":
+      return ALFORJE_NOTES[i]?.target ?? null;
+    case "toca":
+      return tocaOutcome(m) === "esconderijo" ? (ESCONDERIJO_NOTES[i]?.target ?? null) : null;
+    default:
+      return null;
+  }
+}
+
+/** Posição de um alvo (o miúdo alvo vem de `all`). */
+export function targetPos(t: MinorTarget, all: readonly Minor[]): { x: number; z: number } | null {
+  if (t.type === "achado") return finds().find((f) => f.id === t.id) ?? null;
+  if (t.type === "marco") return WAYMARKS[t.index] ?? null;
+  return all.find((q) => q.id === t.id) ?? null;
+}
+
+/** O que o rabisco fez: marcou um lugar novo, repetiu um já marcado, ou mostrou um lugar que o besteiro já visitou. */
+export type PointResult = "novo" | "marcado" | "visitado";
+
+/** Marca no mapa o alvo fixo do rabisco (uma pista `*`), a menos que o besteiro já tenha estado lá. */
+export function pointTo(story: Story, target: MinorTarget, ctx: Pick<MinorCtx, "found" | "marksRead" | "minorsTaken">): PointResult {
+  const mark = (heard: number[], id: number, visited: boolean): PointResult => {
+    if (visited) return "visitado";
+    if (heard.includes(id)) return "marcado";
+    heard.push(id);
+    return "novo";
+  };
+  if (target.type === "achado") return mark(story.heardHints, target.id, ctx.found.includes(target.id));
+  if (target.type === "marco") return mark(story.heardMarks, target.index, ctx.marksRead.includes(target.index));
+  return mark(story.heardMinors, target.id, ctx.minorsTaken.includes(target.id));
 }
 
 /** Nota no diário (se nova) e o aviso com o título. */
@@ -100,10 +117,27 @@ function note(story: Story, id: string, ev: StoryEvent[], intro: string): void {
   if (addNote(story, id)) ev.push(toast(`${intro} Nota no diário: ${NOTES_TITLE(id)}.`));
 }
 
-/** O rabisco de mapa de um bilhete: marca o próximo achado ou marco, e conta o que fez. */
-function point(story: Story, ctx: MinorCtx, m: Minor, ev: StoryEvent[]): void {
-  const got = pointToNearest(story, ctx.found, ctx.marksRead, m);
-  ev.push(toast(got === "achado" ? "no verso, um rabisco de mapa: um achado novo marcado no seu mapa." : got === "marco" ? "no verso, um rabisco de mapa: um marco novo marcado no seu mapa." : "no verso, um rabisco de mapa, mas você já conhece o que ele mostra."));
+const POINT_TOAST: Readonly<Record<PointResult, string>> = {
+  novo: "no verso, um rabisco de mapa: um lugar novo marcado no seu mapa.",
+  marcado: "o rabisco aponta um lugar que já está marcado no seu mapa.",
+  visitado: "o rabisco mostra um lugar onde você já esteve.",
+};
+
+/** O rabisco de mapa de um bilhete: marca o alvo fixo do miúdo e conta o que fez. */
+function point(story: Story, ctx: MinorCtx, m: Minor, all: readonly Minor[], ev: StoryEvent[]): void {
+  const target = minorTarget(m, all);
+  if (target) ev.push(toast(POINT_TOAST[pointTo(story, target, ctx)]));
+}
+
+/** Espreme as ervas guardadas: a cada `ERVAS_PER_FLASK`, um frasco, enquanto houver lugar na bolsa. */
+export function squeezeHerbs(story: Story): StoryEvent[] {
+  const ev: StoryEvent[] = [];
+  while (story.herbs >= ERVAS_PER_FLASK && story.items.pocao < story.maxFlasks) {
+    story.herbs -= ERVAS_PER_FLASK;
+    grantItem(story, ev, "pocao", 1);
+    ev.push(toast("o sumo de três ervas guardadas enche um frasco vazio."));
+  }
+  return ev;
 }
 
 /**
@@ -121,20 +155,18 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
       if (room > 0) grantItem(story, ev, "virote", Math.min(ALJAVA_BOLTS, room));
       else gainXp(story, ev, ALJAVA_XP);
       note(story, id, ev, "uma aljava esquecida, com um bilhete.");
-      point(story, ctx, m, ev);
+      point(story, ctx, m, all, ev);
       break;
     }
     case "erva": {
       gainXp(story, ev, ERVA_XP);
       ev.push(toast(ERVA_TEXTS[i] ?? "uma erva de frasco."));
       story.herbs += 1;
-      if (story.herbs >= ERVAS_PER_FLASK && story.items.pocao < story.maxFlasks) {
-        story.herbs -= ERVAS_PER_FLASK;
-        grantItem(story, ev, "pocao", 1);
-        ev.push(toast("o sumo de três ervas enche um frasco vazio."));
-      } else if (story.herbs >= ERVAS_PER_FLASK) {
-        ev.push(toast(`${story.herbs} ervas guardadas: o sumo espera um frasco vazio (a próxima erva colhida o espreme).`));
-      } else {
+      const squeezed = squeezeHerbs(story);
+      ev.push(...squeezed);
+      if (squeezed.length === 0 && story.herbs >= ERVAS_PER_FLASK) {
+        ev.push(toast(`${story.herbs} ervas guardadas: o sumo espera um frasco vazio e enche o primeiro que esvaziar.`));
+      } else if (squeezed.length === 0) {
         const left = ERVAS_PER_FLASK - story.herbs;
         ev.push(toast(`${story.herbs} de ${ERVAS_PER_FLASK} ervas guardadas: ${left === 1 ? "mais uma" : `mais ${left}`} e dá um frasco.`));
       }
@@ -143,7 +175,7 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
     case "alforje":
       note(story, `alforje.${i}`, ev, "o alforje de um viajante que não chegou.");
       gainXp(story, ev, ALFORJE_XP);
-      point(story, ctx, m, ev);
+      point(story, ctx, m, all, ev);
       break;
     case "pedra": {
       const id = pedraNoteId(m, all);
@@ -164,7 +196,7 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
       } else if (o === "esconderijo") {
         note(story, `esconderijo.${i}`, ev, "um esconderijo de alguém.");
         grantGold(story, ev, ESCONDERIJO_GOLD);
-        point(story, ctx, m, ev);
+        point(story, ctx, m, all, ev);
       } else {
         ev.push(toast(TOCA_TEXTS.ninho[i] ?? "um ninho."));
         gainXp(story, ev, NINHO_XP);

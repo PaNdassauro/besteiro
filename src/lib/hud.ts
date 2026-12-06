@@ -58,7 +58,13 @@ export function compassMarks(yaw: number, width: number, span: number, markers: 
     const d = wrapAngle(m.yaw - yaw);
     if (Math.abs(d) <= span / 2) {
       if (m.pin) pinned.push(m);
-      else row[Math.round((0.5 - d / span) * (width - 1))] = m.glyph;
+      else {
+        // sinais colados viram "o o o" ilegível: quem chega depois e cairia a menos de 3 colunas de outro, fica de fora
+        const c = Math.round((0.5 - d / span) * (width - 1));
+        let free = true;
+        for (let k = Math.max(0, c - 2); k <= Math.min(width - 1, c + 2); k++) if (row[k] !== " ") free = false;
+        if (free) row[c] = m.glyph;
+      }
     } else if (m.pin && width >= 4) {
       // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
       if (d > 0) {

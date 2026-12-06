@@ -39,7 +39,7 @@ export type Species = {
 export const SPECIES: readonly Species[] = [
   { id: "rubro", name: "Dragão Rubro", fireRate: 1, swoopWeight: 1, tellMult: 1 },
   { id: "cinzento", name: "Dragão Cinzento", fireRate: 1.3, swoopWeight: 1, tellMult: 1 }, // sopro mais rápido
-  { id: "negro", name: "Dragão Negro", fireRate: 1, swoopWeight: 2, tellMult: 0.8 }, // investe mais, avisa menos
+  { id: "negro", name: "Dragão Negro", fireRate: 1, swoopWeight: 2, tellMult: 0.9 }, // investe mais, avisa menos
 ];
 
 /** O Rubro é o primeiro; dali em diante a linhagem alterna Cinzento e Negro. */

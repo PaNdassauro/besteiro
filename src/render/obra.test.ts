@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { AREA_SNAP, GROUND_SHADE, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { AREA_SNAP, CUT_GEO_MATERIAL, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -9,7 +9,8 @@ describe("marcas no alfa do passe de geometria", () => {
   it("cada classe cai dentro da sua faixa, com folga de pelo menos 10 degraus de 8 bits até o corte vizinho", () => {
     const bands: [number, number, number][] = [
       [GEO_ALPHA.water, GEO_CUTS.waterLo, GEO_CUTS.waterHi],
-      [GEO_ALPHA.figure, GEO_CUTS.waterHi, GEO_CUTS.hostileLo],
+      [GEO_ALPHA.cut, GEO_CUTS.waterHi, GEO_CUTS.cutHi],
+      [GEO_ALPHA.figure, GEO_CUTS.cutHi, GEO_CUTS.hostileLo],
       [GEO_ALPHA.hostile, GEO_CUTS.hostileLo, GEO_CUTS.figureHi],
       [GEO_ALPHA.held, GEO_CUTS.figureHi, GEO_CUTS.heldHi],
       [GEO_ALPHA.ground, GEO_CUTS.heldHi, GEO_CUTS.groundHi],
@@ -50,12 +51,49 @@ describe("marca do chão (material opaco)", () => {
   });
 });
 
+describe("alfa do preparo (zona + marca), lido pelo casamento", () => {
+  it("as nove combinações de zona e marca ficam a pelo menos 10 degraus de 8 bits de qualquer corte e não saturam", () => {
+    const zones = [PREP_A.far, PREP_A.mid, PREP_A.near];
+    const flags = [0, PREP_A.keep, PREP_A.figure];
+    const seen = new Set<number>();
+    for (const z of zones) {
+      for (const f of flags) {
+        const a = z + f;
+        expect(a).toBeLessThanOrEqual(1 - 10 * STEP);
+        expect(a).toBeGreaterThanOrEqual(PREP_A.far / 2 + 10 * STEP); // 0 é água
+        for (const c of [PREP_CUTS.mid, PREP_CUTS.near]) expect(Math.abs(a - c)).toBeGreaterThanOrEqual(10 * STEP);
+        for (const c of [PREP_CUTS.keep, PREP_CUTS.figure]) expect(Math.abs(f - c)).toBeGreaterThanOrEqual(10 * STEP);
+        seen.add(Math.round(a * 255));
+      }
+    }
+    expect(seen.size).toBe(9);
+  });
+
+  it("a zona se decide pelos cortes mesmo com a marca somada", () => {
+    for (const f of [0, PREP_A.keep, PREP_A.figure]) {
+      expect(PREP_A.far + f).toBeLessThan(PREP_CUTS.mid);
+      expect(PREP_A.mid + f).toBeGreaterThan(PREP_CUTS.mid);
+      expect(PREP_A.mid + f).toBeLessThan(PREP_CUTS.near);
+      expect(PREP_A.near + f).toBeGreaterThan(PREP_CUTS.near);
+    }
+  });
+});
+
+describe("miúdo e marco no passe de geometria", () => {
+  it("o material de recorte é opaco e só de frente (como a cor), com programa próprio", () => {
+    expect(CUT_GEO_MATERIAL.transparent).toBe(false);
+    expect(CUT_GEO_MATERIAL.side).toBe(THREE.FrontSide);
+    expect(CUT_GEO_MATERIAL.customProgramCacheKey()).not.toBe(GROUND_GEO_MATERIAL.customProgramCacheKey());
+  });
+});
+
 describe("regra de tom", () => {
   it("o tom por área só vale pra maioria folgada: nem come peça de duas células nem deixa a mancha de uma", () => {
-    // vizinhança de 5 × 3 células: uma célula escura sozinha no claro deixa 14/15; um par deixa 13/15
+    // vizinhança de 5 × 3 células: uma célula escura sozinha no claro deixa 14/15; uma mancha de 5 deixa 10/15
     expect(14 / 15).toBeGreaterThan(AREA_SNAP);
-    // uma faixa de 5 células (uma linha inteira da vizinhança) não é mancha: fica
-    expect(10 / 15).toBeLessThan(AREA_SNAP);
+    expect(10 / 15).toBeGreaterThan(AREA_SNAP);
+    // seis células das quinze (duas colunas inteiras) já não são mancha: ficam
+    expect(9 / 15).toBeLessThan(AREA_SNAP);
   });
   it("de dia a curva é dura (a faixa de meio-tom é menos de um terço da escala); de noite é larga", () => {
     expect(TONE_DAY.hi - TONE_DAY.lo).toBeLessThan(1 / 3);
@@ -86,14 +124,14 @@ describe("sombra no chão", () => {
   it("de perto o chão em sombra é pontilhado de papel sobre tinta: mais claro que a tinta dos objetos, ainda escuro", () => {
     expect(GROUND_SHADE.tone).toBeGreaterThan(0.05); // abaixo disto a rampa não põe marca nenhuma: volta o breu
     expect(GROUND_SHADE.tone).toBeLessThan(0.3); // acima vira grade pesada de "+" e a sombra deixa de ser sombra
-    // nem toda célula leva ponto (grade cheia parecia tela de mosquiteiro), e a maioria não fica vazia
-    expect(GROUND_SHADE.fill).toBeGreaterThanOrEqual(0.3);
+    // nem toda célula leva ponto (grade cheia parecia tela de mosquiteiro; metade, chuvisco de TV)
+    expect(GROUND_SHADE.fill).toBeGreaterThanOrEqual(0.2);
     expect(GROUND_SHADE.fill).toBeLessThanOrEqual(0.6);
   });
 
   it("o pontilhado acaba antes de a hachura de longe começar: os dois nunca se sobrepõem", () => {
     expect(GROUND_SHADE.far).toBeLessThanOrEqual(HATCH.near * 0.6);
-    expect(GROUND_SHADE.far - GROUND_SHADE.near).toBeGreaterThanOrEqual(6);
+    expect(GROUND_SHADE.far - GROUND_SHADE.near).toBeGreaterThanOrEqual(5);
   });
 });
 

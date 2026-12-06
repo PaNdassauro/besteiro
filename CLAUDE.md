@@ -20,7 +20,7 @@ npm run build
 
 Atalhos de URL do mundo (pra print e depuração): `?go` pula a abertura · `?new` ignora o jogo salvo ·
 `?at=x,z&yaw=&pitch=` põe o besteiro num ponto (sem passar pela colisão) · `?hour=` · `?pal=0..4` · `?cell=` ·
-`?tune=chave:valor,…` (parâmetros do filtro: `loDay`, `hiDay`, `hatch`, `hatchNear`, `groundFloor`, `area`, `puppet`, `waterInk`…) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
+`?tune=chave:valor,…` (parâmetros do filtro: `loDay`, `hiDay`, `hatch`, `hatchNear`, `groundFloor`, `groundFlat`, `area`, `puppet`, `waterInk`…) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
 `?panel=diario|bolsa|mapa` · `?mid` (jogo pelo meio: missões em curso, pistas, achados) · `?tour`. Em desenvolvimento a página expõe `window.__game`, `__view` e `__fps`.
 
 Teclas: WASD andar · mouse olhar · clique atirar · botão direito mirar · espaço pular · shift esquivar ·
@@ -43,9 +43,11 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     (achados à mão), `minor.ts` (os miúdos: ~77 achados pequenos, posições fixas geradas por `tools/miudos.ts`),
     `crypt.ts` (a masmorra), `collide.ts`. Cada marco de beira de vale tem uma inscrição (E: nota de lore + XP; ler os 12
     dá +1 frasco máximo) e cada miúdo uma interação única, com texto próprio e consequência de regra (`rpg/minorRewards.ts`, textos em
-    `rpg/minorLore.ts`; save: `marksRead`, `minorsTaken`, e na história `heardMarks` e `herbs`). Aljava: 2 virotes e um
-    bilhete que marca no mapa o achado ou marco mais perto; alforje: uma história que aponta; erva: três enchem um
-    frasco e a que sobra espera; toca: desfecho fixo por id (fuga, lobos, esconderijo ou ninho).
+    `rpg/minorLore.ts`; save: `marksRead`, `minorsTaken`, e na história `heardMarks`, `heardMinors` e `herbs`). Os 35 bilhetes,
+    alforjes e esconderijos apontam pra um alvo FIXO escolhido à mão pra bater com o texto (achado, marco ou outro
+    miúdo; até 200 m), e três cadeias de três (aljava → alforje → esconderijo) terminam num achado. Aljava: 2 virotes;
+    erva: três enchem um frasco e as que sobram viram frasco assim que a bolsa tem lugar; toca: desfecho fixo por id (fuga,
+    lobos, esconderijo ou ninho). A toca de lobo só vira pega quando os lobos que acordou morrem (`awakeDens`, fora do save).
   - `density.ts` — quão cheio é o vale, em número (`npx -y tsx tools/densidade.ts`): chão pisável, mato por
     hectare e a distância de cada ponto à coisa mais próxima, de dois jeitos: cenário (`densityReport`, tudo o que
     existe) e o que PAGA (`payoffReport`: lugar, achado, santuário, gente, bicho, marco, miúdo). `density.test.ts` trava
@@ -66,13 +68,14 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     tinta recortada por contorno, chão em papel), de noite é larga. Sem xadrez de polaridade nem mistura de glifos
     vizinhos. **Hachura** (`HATCH`): de dia e só de longe (entra entre ~24 e ~56 m), o relevo que cai na tinta
     ganha curvas de nível em papel, presas ao mundo, com passo em potência de 2 pela distância (`contourStep`);
-    de perto (até 12–20 m) o chão em sombra é pontilhado de papel preso ao mundo (`GROUND_SHADE`), e árvore,
-    pedra e casa (tinta) se soltam dele. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
+    de perto (até 8–14 m) o chão em sombra é pontilhado de papel preso ao mundo (`GROUND_SHADE`), e árvore,
+    pedra e casa (tinta) se soltam dele. De dia o chão tem só dois tons (`groundFlat`): ao sol, papel liso. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
     entorno de 5 × 3 células é quase todo de um tom vai junto. **Longe em dois tons**: entre `calmNear` e `calmFar`
     o meio-tom some; o céu é sempre dois tons lisos. **Teatro de sombras** (`PUPPET`): de dia, gente e bicho além
     de 2–4 m são silhueta de tinta com aro de papel (o risco do recorte fica, o de dentro some). De dia a água é
-    tinta com brilhos de papel e a besta é só contorno: o miolo segue o tom do fundo logo acima dela. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
-    malha: 0,25 água (tom liso, traços e margem), 0,5 gente, bicho, miúdos e marcos (aro de papel; `cut` no site, com `CUT_GEO_MATERIAL`, opaco), 0,6 inimigo em combate e
+    tinta com brilhos de papel. A besta fica fora do passe de cor (a `SILHOUETTE_LAYER` só entra no de geometria):
+    é só contorno, e por dentro se vê o mundo. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
+    malha: 0,25 água (tom liso, traços e margem), 0,42 miúdos e marcos (aro de papel, guardam o miolo; `cut` no site, `CUT_GEO_MATERIAL`, opaco), 0,5 gente e bicho (aro de papel e, de dia, silhueta), 0,6 inimigo em combate e
     dragão (aro em acento), 0,7 a besta (só silhueta), 0,85 o relevo (leva hachura), 1 o resto. Os cortes entre as classes saem das constantes
     (`GEO_CUTS`); material de marca é `transparent` + `NoBlending` + `forceSinglePass`, senão a marca some calada.
   - `worldView.ts` — a cena: relevo em ladrilhos, `world/propField.ts` (props instanciadas por pedaço, com

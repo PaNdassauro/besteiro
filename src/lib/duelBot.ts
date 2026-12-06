@@ -3,7 +3,7 @@ import { createDragon } from "./dragon";
 import { createGame, step, type State } from "./game";
 import { createPlayer } from "./player";
 import { ACTOR, type ActorKind } from "./rpg/actors";
-import { BESTA_MAX, BOLT_BONUS_STEP, dragonXp, MANOPLA_MULT, MAX_LEVEL, QUEST_XP, SCALE_ARMOR_MULT, SCALE_ARMOR_PRICES, SCALE_DEBT_MAX, xpForLevel } from "./rpg/story";
+import { BESTA_MAX, BOLT_BONUS_STEP, dragonXp, duelBoltDamage, MANOPLA_MULT, MAX_LEVEL, QUEST_XP, SCALE_ARMOR_MULT, SCALE_ARMOR_PRICES, SCALE_DEBT_MAX, xpForLevel } from "./rpg/story";
 import { T } from "./tuning";
 import { baseStats, UPGRADES, type Stats } from "./upgrades";
 
@@ -26,7 +26,7 @@ export const DUEL_LIMIT_SECONDS = 240;
 export const ARRIVAL_FLASKS_SPENT = 1;
 
 /** O que o besteiro leva pra um duelo. */
-export type Loadout = { stats: Stats; boltBonus: number; dmgTaken: number; flasks: number; level: number };
+export type Loadout = { stats: Stats; boltBonus: number; dmgTaken: number; flasks: number; level: number; pedra: boolean };
 
 export type DuelResult = { won: boolean; died: boolean; seconds: number; damage: number; potions: number; hits: number; maxHit: number };
 
@@ -34,6 +34,19 @@ export type DuelResult = { won: boolean; died: boolean; seconds: number; damage:
 export function valleyXp(kinds: readonly ActorKind[]): number {
   return kinds.reduce((a, k) => a + ACTOR[k].xp, 0) + Object.values(QUEST_XP).reduce((a, b) => a + b, 0) - QUEST_XP.linhagem;
 }
+
+/**
+ * PERFIL "SÓ A MISSÃO PRINCIPAL": quem vai direto de Odila ao cume e só faz o que a linhagem pede. Suposições
+ * (declaradas, não medidas): mata 3 lobos na estrada do Pico, os 4 mortos do túmulo e o Guardião, e entrega a Pedra a
+ * Odila (+80 de XP). Não fala com Bram (nenhum reforço), não pega a Manopla, não faz missão paralela nem forja couraça
+ * (ainda não matou dragão), chega ao cume com a vida cheia e um frasco a menos, como o perfil do vale fechado. O que
+ * o separa do vale fechado é o equipamento: sem reforço, o dano do virote é o piso da Pedra (`PEDRA_BOLT_FLOOR`).
+ */
+export const MAIN_ONLY_KILLS: readonly ActorKind[] = ["lobo", "lobo", "lobo", "morto", "morto", "morto", "morto", "guardiao"];
+export const MAIN_ONLY_XP = MAIN_ONLY_KILLS.reduce((a, k) => a + ACTOR[k].xp, 0) + 80;
+
+/** O equipamento do perfil "só a missão principal" na rodada 1: sem reforço de Bram, sem Manopla, sem couraça. */
+export const mainOnlyLoad = (): Loadout => loadoutAt(1, MAIN_ONLY_XP, { besta: 0, manopla: false });
 
 /** XP total na largada da rodada `round`: o vale, mais cada dragão anterior (o primeiro fecha a missão: +200). */
 export function xpAtRound(round: number, baseXp: number): number {
@@ -63,7 +76,7 @@ export function armorTiers(earned: number, lost = 0): number {
  * em rodízio na ordem de `UPGRADES`; os 3 reforços de Bram; Manopla; uma escama por dragão abatido (menos as perdidas
  * nas `deaths` derrotas anteriores), gasta em couraça. Chega como em `ARRIVAL_FLASKS_SPENT`.
  */
-export function loadoutAt(round: number, baseXp: number, opts: { manopla?: boolean; deaths?: number } = {}): Loadout {
+export function loadoutAt(round: number, baseXp: number, opts: { manopla?: boolean; deaths?: number; besta?: number } = {}): Loadout {
   const manopla = opts.manopla ?? true;
   const xp = xpAtRound(round, baseXp);
   let level = 1;
@@ -73,7 +86,8 @@ export function loadoutAt(round: number, baseXp: number, opts: { manopla?: boole
   const armor = armorTiers(round - 1, opts.deaths ?? 0);
   return {
     stats,
-    boltBonus: BESTA_MAX * BOLT_BONUS_STEP,
+    boltBonus: Math.min(BESTA_MAX, opts.besta ?? BESTA_MAX) * BOLT_BONUS_STEP,
+    pedra: true,
     dmgTaken: (manopla ? MANOPLA_MULT : 1) * SCALE_ARMOR_MULT ** armor,
     flasks: Math.max(0, stats.maxFlasks - ARRIVAL_FLASKS_SPENT),
     level,
@@ -83,7 +97,7 @@ export function loadoutAt(round: number, baseXp: number, opts: { manopla?: boole
 /** Joga um duelo da rodada `round` com a semente `seed`, do primeiro passo até a vitória, a morte ou o limite. */
 export function botDuel(round: number, seed: number, load: Loadout, skill: BotSkill = PERFECT_BOT): DuelResult {
   const s: State = createGame(seed);
-  s.stats = { ...load.stats, boltDamage: load.stats.boltDamage + load.boltBonus };
+  s.stats = { ...load.stats, boltDamage: duelBoltDamage(load.stats.boltDamage, load.boltBonus, load.pedra) };
   s.player = createPlayer(s.stats);
   s.player.flasks = load.flasks;
   s.round = round;
@@ -130,7 +144,11 @@ export type RoundStats = {
 
 /** Joga o duelo em várias sementes e resume: vitórias, pressão média, dano médio, golpes levados e duração. */
 export function measureRound(round: number, seeds: readonly number[], baseXp: number, skill: BotSkill = PERFECT_BOT, deaths = 0): RoundStats {
-  const load = loadoutAt(round, baseXp, { deaths: Math.round(deaths) });
+  return measureLoad(round, seeds, loadoutAt(round, baseXp, { deaths: Math.round(deaths) }), skill, deaths);
+}
+
+/** O mesmo resumo, com um equipamento dado (perfis como o de "só a missão principal", `mainOnlyLoad`). */
+export function measureLoad(round: number, seeds: readonly number[], load: Loadout, skill: BotSkill = PERFECT_BOT, deaths = 0): RoundStats {
   const rs = seeds.map((seed) => botDuel(round, seed, load, skill));
   const mean = (f: (r: DuelResult) => number): number => rs.reduce((a, r) => a + f(r), 0) / rs.length;
   return {

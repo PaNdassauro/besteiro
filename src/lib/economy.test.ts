@@ -20,7 +20,7 @@ import { T } from "./tuning";
 import { crypt } from "./world/crypt";
 import { finds } from "./world/finds";
 import { minors } from "./world/minor";
-import { ALJAVA_BOLTS, ERVAS_PER_FLASK, ESCONDERIJO_GOLD, FUGA_GOLD, MARCOS_FLASKS, tocaOutcome } from "./rpg/minorRewards";
+import { ALJAVA_BOLTS, CARNE_HEAL, ERVAS_PER_FLASK, ESCONDERIJO_GOLD, FUGA_GOLD, MARCOS_FLASKS, tocaOutcome } from "./rpg/minorRewards";
 
 /** Ouro médio que um tipo de inimigo solta (média de muitas sementes da tabela real). */
 function avgDrop(kind: string): number {
@@ -133,8 +133,11 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
   const miudos = minors();
   const ervas = miudos.filter((m) => m.kind === "erva").length;
   const tocas = miudos.filter((m) => m.kind === "toca").map(tocaOutcome);
-  // pior caso: toda carne de fuga encontra a vida cheia e vira ouro
-  const tocaGold = tocas.filter((o) => o === "fuga").length * FUGA_GOLD + tocas.filter((o) => o === "esconderijo").length * ESCONDERIJO_GOLD;
+  // fuga: ordem par é pele (ouro); ordem ímpar é carne, que vale a cura (fração de poção ao preço da loja) ou, com a vida cheia, o ouro: conta o maior
+  const fugas = tocas.filter((o) => o === "fuga").length;
+  const carnes = Math.floor(fugas / 2);
+  const carneValor = Math.max(FUGA_GOLD, (CARNE_HEAL / T.flaskHeal) * potionPrice);
+  const tocaGold = (fugas - carnes) * FUGA_GOLD + carnes * carneValor + tocas.filter((o) => o === "esconderijo").length * ESCONDERIJO_GOLD;
   const parts = {
     missoes: QUEST_GOLD.linhagem + (path === "vender" ? QUEST_GOLD.selovendido : QUEST_GOLD.selo) + QUEST_GOLD.peles + QUEST_GOLD.carta,
     achados: finds().length * avgChest,

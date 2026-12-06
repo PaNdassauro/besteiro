@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   createOverworld,
   hintedFinds,
-  hintedMarks,
+  hintedMinors,
   interact,
   loadGame,
   saveGame,
@@ -172,30 +172,95 @@ describe("tocas e bilhetes no mundo", () => {
     expect(t.player.hp).toBe(10 + CARNE_HEAL);
   });
 
-  it("o bilhete da aljava marca uma pista no mapa (achado ou marco), arredondada pra grade, e some quando o lugar é resolvido", () => {
+  it("o bilhete da aljava marca no mapa o alvo do texto, arredondado pra grade, e a pista some quando o lugar é resolvido", () => {
     const s = createOverworld();
-    const a = minors().find((q) => q.kind === "aljava");
-    if (!a) throw new Error("sem aljava");
+    const a = minors().filter((q) => q.kind === "aljava")[1]; // aponta o Mirante da Gralha (achado 1)
     s.prompt = { kind: "minor", label: "", id: a.id };
     interact(s);
-    const marcas = [...hintedFinds(s), ...hintedMarks(s)];
-    expect(marcas).toHaveLength(1);
-    if (s.story.heardMarks.length > 0) {
-      s.marksRead.push(s.story.heardMarks[0]);
-      expect(hintedMarks(s)).toHaveLength(0);
-    } else {
-      s.found.push(s.story.heardHints[0]);
-      expect(hintedFinds(s)).toHaveLength(0);
-    }
+    expect(hintedFinds(s).map((h) => h.id)).toEqual([1]);
+    s.found.push(1);
+    expect(hintedFinds(s)).toHaveLength(0);
+  });
+
+  it("o bilhete que abre uma cadeia deixa `*` no miúdo seguinte, que some quando ele é pego", () => {
+    const s = createOverworld();
+    const irma = minors().filter((q) => q.kind === "aljava")[10]; // aponta o alforje da viajante (id 47)
+    s.prompt = { kind: "minor", label: "", id: irma.id };
+    interact(s);
+    expect(hintedMinors(s).map((h) => h.id)).toEqual([47]);
+    s.prompt = { kind: "minor", label: "", id: 47 };
+    interact(s);
+    expect(hintedMinors(s).map((h) => h.id)).toEqual([67]); // a viajante aponta o esconderijo do irmão
+  });
+
+  it("recarregar não pula a toca de lobo: ela só é pega quando os lobos acordados morrem, e o save intacto acorda os lobos de novo", () => {
+    const s = createOverworld();
+    s.combat.actors = s.combat.actors.filter((a) => a.zone !== "mundo");
+    const m = toca("lobos", 1); // acorda dois lobos
+    stand(s, m.x + 0.8, m.z);
+    expect(s.prompt).toMatchObject({ kind: "minor", id: m.id });
+    interact(s);
+    expect(s.minorsTaken).not.toContain(m.id);
+    expect(s.awakeDens[m.id]).toHaveLength(2);
+    // enquanto os lobos vivem o aviso não volta (senão acordariam mais lobos)
+    stepOverworld(s, { ...NO_INPUT, yaw: s.player.yaw, pitch: s.player.pitch }, DT);
+    expect(s.prompt).toBeNull();
+    // salvar e recarregar no meio da briga: a toca está intacta e acorda os lobos outra vez
+    const back = loadGame(saveGame(s));
+    if (!back) throw new Error("save não carregou");
+    expect(back.minorsTaken).not.toContain(m.id);
+    expect(back.awakeDens).toEqual({});
+    back.combat.actors = back.combat.actors.filter((a) => a.zone !== "mundo");
+    expect(lobos(back)).toBe(0); // os lobos acordados não foram pro save
+    stand(back, m.x + 0.8, m.z);
+    expect(back.prompt).toMatchObject({ kind: "minor", id: m.id });
+    interact(back);
+    expect(lobos(back)).toBe(2);
+  });
+
+  it("matar os lobos da toca a deixa pega, e isso fica no save", () => {
+    const s = createOverworld();
+    s.combat.actors = s.combat.actors.filter((a) => a.zone !== "mundo");
+    const m = toca("lobos", 0);
+    s.prompt = { kind: "minor", label: "", id: m.id };
+    interact(s);
+    const [w] = s.awakeDens[m.id];
+    put(s, m.x + 30, m.z + 30);
+    stepOverworld(s, { ...NO_INPUT, yaw: s.player.yaw, pitch: s.player.pitch }, DT);
+    expect(s.minorsTaken).not.toContain(m.id);
+    const wolf = s.combat.actors.find((a) => a.id === w);
+    if (!wolf) throw new Error("lobo sumiu");
+    wolf.state = "dead";
+    stepOverworld(s, { ...NO_INPUT, yaw: s.player.yaw, pitch: s.player.pitch }, DT);
+    expect(s.minorsTaken).toContain(m.id);
+    expect(s.awakeDens[m.id]).toBeUndefined();
+    const back = loadGame(saveGame(s));
+    expect(back?.minorsTaken).toContain(m.id);
+  });
+
+  it("erva guardada vira frasco assim que a bolsa tem lugar (ao beber), sem colher outra", () => {
+    const s = createOverworld();
+    s.combat.actors = s.combat.actors.filter((a) => a.zone !== "mundo");
+    s.story.herbs = 3;
+    s.story.items.pocao = s.story.maxFlasks;
+    stepOverworld(s, { ...NO_INPUT, yaw: s.player.yaw, pitch: s.player.pitch }, DT);
+    expect(s.story.herbs).toBe(3);
+    s.player.hp = s.player.maxHp - 20;
+    s.story.items.pocao = s.story.maxFlasks - 1; // bebeu um frasco
+    stepOverworld(s, { ...NO_INPUT, yaw: s.player.yaw, pitch: s.player.pitch }, DT);
+    expect(s.story.herbs).toBe(0);
+    expect(s.story.items.pocao).toBe(s.story.maxFlasks);
   });
 
   it("save com marcos ouvidos e ervas guardadas devolve os dois", () => {
     const s = createOverworld();
     s.story.heardMarks = [3];
+    s.story.heardMinors = [47];
     s.story.herbs = 2;
     const back = loadGame(saveGame(s));
     if (!back) throw new Error("save não carregou");
     expect(back.story.heardMarks).toEqual([3]);
+    expect(back.story.heardMinors).toEqual([47]);
     expect(back.story.herbs).toBe(2);
   });
 });

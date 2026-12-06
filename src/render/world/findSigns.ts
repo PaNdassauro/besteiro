@@ -78,9 +78,11 @@ export function plumeRadius(u: number): number {
 }
 const FLAG_SEG = 5;
 const FLAG_RANGE = 280; // além disso (névoa) a bandeira nem se mexe
-/** O brilho de "tem o que pegar aqui" só aparece a esta distância (m): de longe quem chama é a forma da coisa. */
-export const SPARK_RANGE = 8;
+/** O brilho de "tem o que pegar aqui" aparece a esta distância (m). É papel, não acento, então pode chamar de mais longe. */
+export const SPARK_RANGE = 18;
 const SPARK_R = 0.2;
+/** O brilho nunca fica menor que ~1,4 célula de tela: raio mínimo por metro de distância. */
+const SPARK_K = 0.022;
 const LANTERN_R = 0.6;
 const LANTERN_FAR = 110;
 const BEAD_TRIS = 8; // octaedro
@@ -702,7 +704,7 @@ export class FindSigns {
       if (dist > SPARK_RANGE || (sp.set === 0 ? found : sp.set === 1 ? taken : read).includes(sp.id)) continue;
       const near = Math.min(1, (SPARK_RANGE - dist) / 2);
       d.position.set(sp.at[0], sp.at[1] + 0.08 * Math.sin(t * 2 + sp.id), sp.at[2]);
-      d.scale.setScalar(SPARK_R * near * (1 + 0.25 * Math.sin(t * 3 + sp.id)));
+      d.scale.setScalar(Math.max(SPARK_R, SPARK_K * dist) * near * (1 + 0.25 * Math.sin(t * 3 + sp.id)));
       d.rotation.y = t * 0.9;
       d.updateMatrix();
       this.glints.setMatrixAt(n++, d.matrix);
