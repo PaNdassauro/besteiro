@@ -3,16 +3,21 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Action RPG em ASCII 3D, primeira pessoa: um besteiro contra um dragão.",
+  "description": "RPG de mundo aberto em ASCII de 1 bit, primeira pessoa: um besteiro nas Terras de Brumafria.",
   "scripts": {
     "dev": "vite",
     "build": "tsc -p tsconfig.json && vite build",
     "preview": "vite preview",
     "typecheck": "tsc -p tsconfig.json",
-    "test": "vitest run"
+    "test": "vitest run",
+    "orcamento": "node tools/orcamento.mjs",
+    "sonda": "node tools/sonda.mjs",
+    "navegador": "node tools/sonda.mjs && node tools/orcamento.mjs",
+    "prepare": "git config core.hooksPath .githooks || true"
   },
   "dependencies": {
-    "three": "^0.187.0"
+    "three": "^0.187.0",
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@types/three": "^0.187.0",

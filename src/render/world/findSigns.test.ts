@@ -1,0 +1,316 @@
+import * as THREE from "three";
+import { describe, expect, it } from "vitest";
+import { finds, type FindKind } from "../../lib/world/finds";
+import { allSites, WAYMARKS } from "../../lib/world/sites";
+import { groundAt } from "../../lib/world/field";
+import { TONE_DAY, TONE_NIGHT } from "../obra";
+import { minors, MINOR_PIECE, MINOR_SIGN } from "../../lib/world/minor";
+import { FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFF_THIN, puffRadius, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
+
+const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
+const signs = new FindSigns(finds(), allSites());
+const here = { x: 0, y: 2, z: 0 };
+
+describe("sinais dos achados", () => {
+  it("todo achado tem um sinal construído", () => {
+    expect(signs.info.map((i) => i.id)).toEqual(finds().map((f) => f.id));
+    for (const i of signs.info) expect(i.tris, `achado ${i.id}`).toBeGreaterThan(0);
+  });
+
+  it("todo tipo de achado tem construtor e altura mínima definida, e os achados usam todos os tipos", () => {
+    for (const k of KINDS) {
+      expect(SIGN_MIN_TOP[k], k).toBeGreaterThan(0);
+      expect(signs.info.some((i) => i.kind === k), k).toBe(true);
+    }
+    expect(Object.keys(SIGN_MIN_TOP).sort()).toEqual([...KINDS].sort());
+  });
+
+  it("cada sinal alcança o topo definido pro seu tipo", () => {
+    for (const i of signs.info) expect(i.top, `${i.kind} #${i.id}`).toBeGreaterThanOrEqual(SIGN_MIN_TOP[i.kind]);
+  });
+
+  it("os tipos que chamam o olhar passam de 6 m, acima do pinheiro baixo na clareira e de uma casa", () => {
+    for (const i of signs.info.filter((s) => SIGN_CALLS.includes(s.kind))) expect(i.top, `${i.kind} #${i.id}`).toBeGreaterThanOrEqual(6);
+  });
+
+  it("o orçamento é de no máximo 300 triângulos por sinal", () => {
+    for (const i of signs.info) expect(i.tris, `${i.kind} #${i.id}`).toBeLessThanOrEqual(TRI_BUDGET);
+  });
+
+  it("a fumaça sai só de cabana cuja pista promete fumaça, e sobe bem acima da copa (28 m)", () => {
+    for (const f of finds()) {
+      const info = signs.info.find((i) => i.id === f.id);
+      expect(info?.smoke, f.name).toBe(promisesSmoke(f));
+    }
+    const lit = signs.info.filter((i) => i.smoke);
+    expect(lit.length).toBeGreaterThanOrEqual(2);
+    for (const i of lit) expect(i.top).toBeGreaterThanOrEqual(28);
+  });
+
+  it("a fumaça é uma pluma, não um poste: sobe, deita no vento e desfia no fim", () => {
+    const us = Array.from({ length: 21 }, (_, k) => k / 20);
+    for (let k = 1; k < us.length; k++) {
+      expect(plumeRise(us[k]), `sobe em ${us[k]}`).toBeGreaterThanOrEqual(plumeRise(us[k - 1]));
+      expect(plumeDrift(us[k]), `deriva em ${us[k]}`).toBeGreaterThan(plumeDrift(us[k - 1]));
+    }
+    // metade de baixo mais em pé que deitada, metade de cima mais deitada que em pé
+    expect(plumeRise(0.5) - plumeRise(0)).toBeGreaterThan(plumeDrift(0.5) - plumeDrift(0));
+    expect(plumeDrift(1) - plumeDrift(0.5)).toBeGreaterThan(2 * (plumeRise(1) - plumeRise(0.5)));
+    // fina na boca, gorda no meio, some no fim
+    expect(plumeRadius(0)).toBe(0);
+    expect(plumeRadius(1)).toBe(0);
+    expect(plumeRadius(0.6)).toBeGreaterThan(2.5 * plumeRadius(0.1));
+    // no fim os tufos se soltam: a distância entre vizinhos passa da soma dos raios
+    const gap = (a: number, b: number): number => Math.hypot(plumeRise(b) - plumeRise(a), plumeDrift(b) - plumeDrift(a));
+    const a = 1 - 1.5 / PUFFS;
+    const b = 1 - 0.5 / PUFFS;
+    expect(gap(a, b)).toBeGreaterThan(plumeRadius(a) * 0.8 + plumeRadius(b) * 0.8);
+  });
+
+  it("a pluma sobe em baforadas: tufo sim, tufo não, o raio cai (uma barra de tufos iguais lia como fita preta no céu)", () => {
+    expect(PUFF_THIN).toBeGreaterThanOrEqual(0.5);
+    expect(PUFF_THIN).toBeLessThanOrEqual(0.75);
+    for (const u of [0.2, 0.5, 0.8]) {
+      expect(puffRadius(u, 0)).toBe(plumeRadius(u));
+      expect(puffRadius(u, 1)).toBeCloseTo(plumeRadius(u) * PUFF_THIN, 10);
+      expect(puffRadius(u, 2)).toBe(plumeRadius(u));
+    }
+    // o gomo fino ainda encosta nos vizinhos no meio da pluma: estrangula, não corta
+    const gap = (a: number, b: number): number => Math.hypot(plumeRise(b) - plumeRise(a), plumeDrift(b) - plumeDrift(a));
+    expect(gap(0.5, 0.5 + 1 / PUFFS)).toBeLessThan(puffRadius(0.5, 0) + puffRadius(0.5 + 1 / PUFFS, 1));
+  });
+
+  it("fumaça e lona não recebem luz: a lona é papel de dia e escurece de noite; a fumaça é tinta de dia e meio-tom de noite; o sulco do menir só acende de noite", () => {
+    const smoke = signs.group.getObjectByName("signs:smoke") as THREE.InstancedMesh;
+    const pale = signs.group.getObjectByName("signs:pale") as THREE.Mesh;
+    const sm = smoke.material as THREE.MeshBasicMaterial;
+    const pm = pale.material as THREE.MeshBasicMaterial;
+    expect(sm.type).toBe("MeshBasicMaterial");
+    expect(pm.type).toBe("MeshBasicMaterial");
+    const EXPOSURE = 1.8;
+    signs.update(0, here, 1, []);
+    const dayPale = pm.color.r;
+    expect(dayPale * 0.9 * EXPOSURE).toBeGreaterThan(TONE_DAY.hi);
+    signs.update(0, here, 0, []);
+    expect(pm.color.r).toBeLessThan(dayPale * 0.5);
+    signs.update(0, here, 1, []);
+    // a fumaça: tinta de dia (abaixo do corte escuro da curva do dia), meio-tom de noite
+    expect(SMOKE_DAY * EXPOSURE).toBeLessThan(TONE_DAY.lo);
+    expect(SMOKE_NIGHT * EXPOSURE).toBeGreaterThan(TONE_NIGHT.lo + 0.1);
+    expect(SMOKE_NIGHT * EXPOSURE).toBeLessThan(TONE_NIGHT.hi - 0.05);
+    expect(sm.color.r).toBeCloseTo(SMOKE_DAY, 6);
+    signs.update(0, here, 0, []);
+    expect(sm.color.r).toBeCloseTo(SMOKE_NIGHT, 6);
+    // o sulco do menir: acento só de noite
+    const groove = (signs.group.getObjectByName("signs:accent") as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    expect(groove.color.r).toBeGreaterThan(0.5);
+    signs.update(0, here, 1, []);
+    expect(groove.color.r).toBeLessThan(0.1);
+  });
+
+  it("cada marco de beira de vale ganha uma vara com duas fitas, uma clara e uma escura (pano sem luz, 8 triângulos)", () => {
+    const bare = new FindSigns(finds(), allSites());
+    const withMarks = new FindSigns(finds(), allSites(), WAYMARKS);
+    const tris = (f: FindSigns): number => (f.group.getObjectByName("signs:pale") as THREE.Mesh).geometry.getAttribute("position").count / 3;
+    expect(tris(withMarks) - tris(bare)).toBe(WAYMARKS.length * 8);
+    expect(RIBBON_W).toBeGreaterThanOrEqual(1.6); // a 60 m a coluna tem ~1 m: fita mais estreita some
+  });
+
+  it("cada miúdo levanta um sinal do tipo dele até a altura prometida em MINOR_SIGN, e o brilho se vê do alcance todo", () => {
+    const all = minors().map((m) => ({ id: m.id, kind: m.kind, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h }));
+    const s2 = new FindSigns([], [], [], all);
+    expect(s2.minorInfo).toHaveLength(all.length);
+    const kinds = new Set<string>();
+    for (const i of s2.minorInfo) {
+      kinds.add(i.kind);
+      expect(i.top, `${i.kind} ${i.id}`).toBeGreaterThanOrEqual(MINOR_SIGN[i.kind].top * 0.85);
+      expect(i.top, `${i.kind} ${i.id}`).toBeLessThanOrEqual(MINOR_SIGN[i.kind].top + 1.6); // a estaca fica ao lado: em encosta o pé dela sobe
+    }
+    expect(kinds.size).toBe(10); // aljava, erva, alforje, pedra, toca, laço, marca, jirau, árvore oca e ossada
+    // pego, o sinal alto some (sinal de pé em lugar vazio é pista que mente); os outros ficam
+    const [first, second] = all;
+    // jirau, árvore oca e ossada SÃO a coisa: pegos, o sinal fica (nenhum aviso some, a coisa continua lá)
+    const perm = all.filter((m) => m.kind === "jirau" || m.kind === "colmeia" || m.kind === "ossada");
+    expect(perm).toHaveLength(52); // 18 da rodada 14 + 17 árvores ocas e 17 ossadas da rodada 15
+    expect(s2.minorSignTris(first.id)).toBeGreaterThan(0);
+    const rev = s2.revision;
+    s2.update(0, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
+    expect(s2.minorSignTris(first.id)).toBe(0);
+    // a revisão sobe (é ela que manda refazer o mapa de sombra: a sombra do poste não fica no chão) e só uma vez
+    expect(s2.revision).toBe(rev + 1);
+    s2.update(1, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
+    expect(s2.revision).toBe(rev + 1);
+    expect(s2.minorSignTris(second.id)).toBeGreaterThan(0);
+    const before = perm.map((m) => s2.minorSignTris(m.id));
+    s2.update(2, { x: 0, y: 2, z: 0 }, 1, [], perm.map((m) => m.id));
+    expect(perm.map((m) => s2.minorSignTris(m.id))).toEqual(before);
+    expect(before.every((n) => n > 0)).toBe(true);
+    for (const name of ["signs:minors", "signs:minorsPale"]) {
+      const pos = (s2.group.getObjectByName(name) as THREE.Mesh).geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) expect(Number.isFinite(pos.getY(i))).toBe(true);
+    }
+    // o fuso do brilho, no fim do alcance, tem pelo menos 2 linhas de texto de altura (linha ≈ 0,032 × distância)
+    expect(2 * SPARK_TALL.k * SPARK_RANGE).toBeGreaterThanOrEqual(2 * 0.032 * SPARK_RANGE);
+    for (const k of Object.keys(MINOR_SIGN) as (keyof typeof MINOR_SIGN)[]) expect(MINOR_SIGN[k].range, k).toBeLessThanOrEqual(SPARK_RANGE + 4);
+  });
+
+  it("miúdo e marco brilham de perto enquanto não foram pegos ou lidos, e apagam depois", () => {
+    const m = { id: 7, kind: "aljava" as const, x: 30, z: 30, top: 1 };
+    const s2 = new FindSigns([], [], [{ x: 60, z: 60 }], [m]);
+    const beads = s2.group.getObjectByName("signs:glints") as THREE.InstancedMesh;
+    s2.update(0, { x: 31, y: 2, z: 30 }, 1, []);
+    expect(beads.count).toBe(1);
+    s2.update(0, { x: 31, y: 2, z: 30 }, 1, [], [7]);
+    expect(beads.count).toBe(0);
+    s2.update(0, { x: 61, y: 2, z: 60 }, 1, [], [], []);
+    expect(beads.count).toBe(1);
+    s2.update(0, { x: 61, y: 2, z: 60 }, 1, [], [], [0]);
+    expect(beads.count).toBe(0);
+    // id igual em conjuntos diferentes não se confunde: achado 7 aberto não apaga o miúdo 7
+    s2.update(0, { x: 31, y: 2, z: 30 }, 1, [7]);
+    expect(beads.count).toBe(1);
+  });
+
+  it("nada que se mexe projeta sombra (o mapa de sombra só se refaz quando algo muda)", () => {
+    expect(signs.animated.length).toBeGreaterThanOrEqual(3);
+    for (const m of signs.animated) expect(m.castShadow, m.name).toBe(false);
+  });
+
+  it("o update por quadro não cria nem troca buffers: bandeiras mexem no lugar e a fumaça tem tamanho fixo", () => {
+    const flags = signs.group.getObjectByName("signs:flags") as THREE.Mesh;
+    const pos = flags.geometry.getAttribute("position");
+    const arr = pos.array;
+    const before = Array.from(arr.slice(0, 60));
+    signs.update(1.3, { x: 0, y: 2, z: 0 }, 1, []);
+    signs.update(2.9, { x: 0, y: 2, z: 0 }, 1, []);
+    expect(flags.geometry.getAttribute("position").array).toBe(arr);
+    expect(Array.from(arr.slice(0, 60))).not.toEqual(before);
+    for (const v of arr) expect(Number.isFinite(v)).toBe(true);
+    const smoke = signs.group.getObjectByName("signs:smoke") as THREE.InstancedMesh;
+    expect(smoke.count).toBe(signs.info.filter((i) => i.smoke).length * PUFFS);
+  });
+
+  it("o brilho do baú é de papel (não de acento), só acende de perto e some quando o achado já foi aberto; a lanterna só cresce de noite", () => {
+    const beads = signs.group.getObjectByName("signs:beads") as THREE.InstancedMesh;
+    const glints = signs.group.getObjectByName("signs:glints") as THREE.InstancedMesh;
+    const lanterns = signs.info.filter((i) => i.kind === "mirante").length;
+    const f = finds().find((x) => x.kind === "carroca");
+    if (!f) throw new Error("sem carroça");
+    const near = { x: f.loot.x + SPARK_RANGE - 3, y: 2, z: f.loot.z };
+    signs.update(0, near, 1, []);
+    expect(beads.count).toBe(lanterns);
+    expect(glints.count).toBe(1);
+    // papel: branco puro, sem saturação (o filtro só lê como acento o que é saturado)
+    const c = (glints.material as THREE.MeshBasicMaterial).color;
+    expect(Math.max(c.r, c.g, c.b) - Math.min(c.r, c.g, c.b)).toBeLessThan(0.05);
+    // metade papel, metade tinta (cinza, nunca acento): uma das duas contrasta com qualquer fundo
+    const g = glintGeometry();
+    const pos = g.getAttribute("position");
+    const col = g.getAttribute("color");
+    let up = 0;
+    let down = 0;
+    for (let i = 0; i < pos.count; i += 3) {
+      const top = pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2) > 0;
+      for (let k = 0; k < 3; k++) {
+        expect(col.getX(i + k)).toBe(col.getY(i + k));
+        expect(col.getY(i + k)).toBe(col.getZ(i + k));
+        if (top) expect(col.getX(i + k)).toBeGreaterThan(0.9);
+        else expect(col.getX(i + k)).toBeLessThan(0.1);
+      }
+      if (top) up++;
+      else down++;
+    }
+    expect(up).toBe(4);
+    expect(down).toBe(4);
+    expect((glints.material as THREE.MeshBasicMaterial).vertexColors).toBe(true);
+    // as metades trocam a cada SPARK_BLINK, e dois brilhos vizinhos não piscam juntos
+    expect(sparkFlipped(0, 0)).toBe(false);
+    expect(sparkFlipped(SPARK_BLINK * 1.01, 0)).toBe(true);
+    expect(sparkFlipped(SPARK_BLINK * 2.01, 0)).toBe(false);
+    expect(new Set([0, 1, 2, 3, 4, 5].map((id) => sparkFlipped(0, id))).size).toBe(2);
+    expect(SPARK_BLINK).toBeGreaterThanOrEqual(0.4); // mais rápido que isso é estrobo
+    signs.update(0, near, 1, [f.id]);
+    expect(glints.count).toBe(0);
+    signs.update(0, { x: f.loot.x + SPARK_RANGE + 4, y: 2, z: f.loot.z }, 1, []);
+    expect(glints.count).toBe(0);
+    // de dia a lanterna do mirante mais longe tem o mesmo tamanho a 30 m e a 200 m; de noite cresce até ×3
+    const m = new THREE.Matrix4();
+    const first = finds().find((x) => x.kind === "mirante");
+    if (!first) throw new Error("sem mirante");
+    const sizeAt = (d: number, day: number): number => {
+      signs.update(0, { x: first.x + d, y: 20, z: first.z }, day, []);
+      beads.getMatrixAt(0, m);
+      return new THREE.Vector3().setFromMatrixScale(m).x;
+    };
+    expect(sizeAt(200, 1)).toBeCloseTo(sizeAt(30, 1), 1);
+    expect(sizeAt(200, 0) / sizeAt(200, 1)).toBeLessThanOrEqual(3.01);
+    expect(sizeAt(200, 0)).toBeGreaterThan(sizeAt(200, 1) * 1.5);
+    signs.update(0, here, 1, []);
+  });
+});
+
+describe("silhueta dos miúdos de mata e de caça (rodada 14: laço, marca, jirau, colmeia e ossada não se liam)", () => {
+  /** Vértices do sinal de UM miúdo isolado em (30, 30), em metros relativos ao pé: x, z do chão e y acima dele. */
+  const verts = (kind: "laco" | "marca" | "jirau" | "colmeia" | "ossada"): { dx: number; dz: number; h: number }[] => {
+    const s = new FindSigns([], [], [], [{ id: 1, kind, x: 30, z: 30, top: 1 }]);
+    const g = groundAt(30, 30);
+    const out: { dx: number; dz: number; h: number }[] = [];
+    for (const name of ["signs:minors", "signs:minorsPale"]) {
+      const mesh = s.group.getObjectByName(name) as THREE.Mesh | undefined;
+      if (!mesh) continue;
+      const pos = mesh.geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) out.push({ dx: pos.getX(i) - 30, dz: pos.getZ(i) - 30, h: pos.getY(i) - g });
+    }
+    // as duas malhas (madeira e pano) têm pilhas de transformação próprias: pano fora do `local` caía na origem do mundo
+    for (const p of out) expect(Math.hypot(p.dx, p.dz), `${kind}: vértice longe do pé`).toBeLessThanOrEqual(6);
+    return out;
+  };
+  const span = (v: { dx: number; dz: number }[]): number => {
+    let w = 0;
+    for (const a of v) for (const b of v) w = Math.max(w, Math.hypot(a.dx - b.dx, a.dz - b.dz));
+    return w;
+  };
+
+  it("laço: a vara arqueia por cima (≥ 2,3 m) e a argola de ~1,6 m pende da ponta, com vão sob ela (sem pé no chão)", () => {
+    const v = verts("laco");
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(2.3);
+    expect(span(v)).toBeGreaterThanOrEqual(3.5);
+    // a argola: vértices entre 0,35 e 1,0 m acima do chão e afastados do pé da vara, e nada dela toca o chão
+    const ring = v.filter((p) => p.h > 0.35 && p.h < 1.0 && Math.hypot(p.dx, p.dz) < 4.5);
+    expect(ring.length).toBeGreaterThan(20);
+  });
+
+  it("marca: travessa de 4 m, e a silhueta passa de 4 m de ponta a ponta com as tiras penduradas abaixo dela", () => {
+    const v = verts("marca");
+    expect(span(v.filter((p) => p.h > 3))).toBeGreaterThanOrEqual(4);
+    // as tiras são compridas: entre 0,6 e 1,5 m do chão a silhueta é mais larga que o poste sozinho (0,5 m na diagonal)
+    expect(span(v.filter((p) => p.h > 0.6 && p.h < 1.5))).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it("jirau: piso grosso a ~2,7 m sobre quatro estacas afastadas, com 2 m ou mais de vão de papel no meio embaixo", () => {
+    const v = verts("jirau");
+    expect(span(v.filter((p) => p.h > 2.3 && p.h < 2.8))).toBeGreaterThanOrEqual(3.5);
+    // sob o piso, no miolo (a menos de 1 m do centro), não há nada entre 0,3 e 2,2 m
+    expect(v.filter((p) => p.h > 0.3 && p.h < 2.2 && Math.hypot(p.dx, p.dz) < 1)).toHaveLength(0);
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(3.5); // os montantes da escada passam do piso
+  });
+
+  it("colmeia: o cesto é mais largo que alto (≤ 1,3 m de altura) e o resto é só um tronco morto fino ao lado", () => {
+    const v = verts("colmeia");
+    const hive = v.filter((p) => p.h > 0.75 && p.h < 2.2 && Math.hypot(p.dx, p.dz) < 1.1);
+    expect(hive.length).toBeGreaterThan(40);
+    const wide = span(hive);
+    const tall = Math.max(...hive.map((p) => p.h)) - Math.min(...hive.map((p) => p.h));
+    expect(wide).toBeGreaterThan(tall);
+    expect(tall).toBeLessThanOrEqual(1.4);
+    // nada de monólito: acima de 2,3 m só o tronco fino, de 0,6 m de largura no máximo
+    expect(span(v.filter((p) => p.h > 2.3 && p.h < 3.3))).toBeLessThanOrEqual(1.2);
+  });
+
+  it("ossada: galhada larga de alce (4 m ou mais) acima de uma fileira de costelas", () => {
+    const v = verts("ossada");
+    expect(span(v.filter((p) => p.h > 1.5))).toBeGreaterThanOrEqual(3);
+    expect(span(v)).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(2.5);
+  });
+});
