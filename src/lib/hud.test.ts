@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
+import { growlLine, CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -670,5 +670,20 @@ describe("pontos cardeais do uivo", () => {
       expect(m.gain).toBeGreaterThan(0);
       expect(m.gain).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe("o rosnado: caça que começa de perto", () => {
+  const me = { x: 0, z: 0 };
+  // yaw 0 olha pra -z; +x é a direita
+  it("lobo à frente (até 30°): sem linha, ele já está na tela", () => {
+    expect(growlLine(me, 0, { x: 0, z: -12 })).toBeNull();
+    expect(growlLine(me, 0, { x: 5, z: -12 })).toBeNull();
+  });
+  it("de lado ou atrás: a mesma linha do uivo, com seta, dizendo rosnado", () => {
+    expect(growlLine(me, 0, { x: 12, z: 0 })).toBe("um rosnado, à direita >");
+    expect(growlLine(me, 0, { x: -12, z: 0 })).toBe("< um rosnado, à esquerda");
+    expect(growlLine(me, 0, { x: 2, z: 12 })).toBe("um rosnado, atrás >>");
+    expect(growlLine(me, 0, { x: -2, z: 12 })).toBe("<< um rosnado, atrás");
   });
 });

@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { TRAIL_FIELD, TRAIL_HALF, TRAIL_SEE } from "../lib/world/trails";
-import { GROUND_COLOR_ALPHA, stampColorAlpha, SHADE_EDGE, TRAIL_BAND, STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { SUN_SHADE, sunLowAt, GROUND_COLOR_ALPHA, stampColorAlpha, SHADE_EDGE, TRAIL_BAND, STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { sunDir } from "../lib/daylight";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -269,5 +270,30 @@ describe("aro de longe e tom por área ao longe", () => {
     expect((2 * FAR_AREA.rx + 1) * (2 * FAR_AREA.ry + 1)).toBeGreaterThan(15);
     expect(FAR_AREA.snap).toBeGreaterThan(0.5);
     expect(FAR_AREA.snap).toBeLessThan(AREA_SNAP);
+  });
+});
+
+describe("sombra do sol de verdade na encosta (SUN_SHADE)", () => {
+  it("ao meio-dia não há: o sol só conta como baixo depois das 15 h e antes das 9 h", () => {
+    for (const h of [9, 9.5, 10, 11, 12, 13, 14, 14.5, 15]) expect(sunLowAt(sunDir(h).y)).toBe(0);
+    for (const h of [7.5, 8.5, 15.5, 16.5, 17.5]) expect(sunLowAt(sunDir(h).y)).toBeGreaterThan(0);
+  });
+  it("entra aos poucos e já está cheia às 16h30 e às 7h30 (os quadros da tarde e da manhã)", () => {
+    const k = (h: number): number => Math.min(1, sunLowAt(sunDir(h).y) * SUN_SHADE.ramp);
+    expect(k(15.5)).toBeGreaterThan(0);
+    expect(k(15.5)).toBeLessThan(0.6);
+    expect(k(16.5)).toBe(1);
+    expect(k(7.5)).toBe(1);
+    let prev = 0;
+    for (let h = 14.5; h <= 18; h += 0.25) {
+      expect(k(h)).toBeGreaterThanOrEqual(prev);
+      prev = k(h);
+    }
+  });
+  it("chão plano nunca leva com o sol acima do horizonte: o corte é abaixo de zero, e só de longe", () => {
+    expect(SUN_SHADE.from).toBeLessThan(0);
+    expect(SUN_SHADE.full).toBeLessThan(SUN_SHADE.from);
+    // de perto as curvas abrem em leque (a mesma razão da hachura só de longe)
+    expect(SUN_SHADE.near).toBeGreaterThanOrEqual(40);
   });
 });

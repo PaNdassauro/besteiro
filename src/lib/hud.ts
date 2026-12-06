@@ -40,14 +40,23 @@ export const relativeBearing = (from: { x: number; z: number }, yaw: number, at:
  * A linha do uivo, relativa a quem ouve, com a seta no formato da bússola:
  * `um uivo, à frente` (±30°), `< um uivo, à esquerda` / `um uivo, à direita >` (até 120°) e
  * `<< um uivo, atrás` / `um uivo, atrás >>` (além disso, a seta dupla pro lado mais curto de virar).
+ * `what` troca o nome do som (o rosnado usa a mesma linha).
  */
-export function howlLine(from: { x: number; z: number }, yaw: number, at: { x: number; z: number }): string {
+export function howlLine(from: { x: number; z: number }, yaw: number, at: { x: number; z: number }, what = "um uivo"): string {
   const rel = relativeBearing(from, yaw, at);
   const abs = Math.abs(rel);
   const left = rel > 0;
-  if (abs <= HOWL_FRONT) return "um uivo, à frente";
-  if (abs <= HOWL_SIDE) return left ? "< um uivo, à esquerda" : "um uivo, à direita >";
-  return left ? "<< um uivo, atrás" : "um uivo, atrás >>";
+  if (abs <= HOWL_FRONT) return `${what}, à frente`;
+  if (abs <= HOWL_SIDE) return left ? `< ${what}, à esquerda` : `${what}, à direita >`;
+  return left ? `<< ${what}, atrás` : `${what}, atrás >>`;
+}
+
+/**
+ * A linha do rosnado (caça que começa de perto): só quando o lobo NÃO está à frente. Na frente ele já está na
+ * tela, e a linha seria ruído por cima do combate; de lado ou atrás é o único aviso. `null` = sem linha (o som sai).
+ */
+export function growlLine(from: { x: number; z: number }, yaw: number, at: { x: number; z: number }): string | null {
+  return Math.abs(relativeBearing(from, yaw, at)) <= HOWL_FRONT ? null : howlLine(from, yaw, at, "um rosnado");
 }
 
 /**

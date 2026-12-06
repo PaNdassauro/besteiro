@@ -749,6 +749,7 @@ export class WorldView {
       figures: this.figures,
       openNight: !under,
       skyPaper: under ? undefined : this.sky.paper,
+      sun: under ? undefined : this.sky.sunTrue,
       danger: !s.dead && p.hp < p.maxHp * 0.3 ? 1 : 0,
       focus: Math.min(1, p.focus),
       time: this.clock,

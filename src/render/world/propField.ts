@@ -120,6 +120,8 @@ export type PropGroup = {
   /** Quantas props do grupo projetam sombra (`castsShadow`): 0, todas, ou parte (grupo misto: `DEPTH_BY_INSTANCE`). */
   casting: number;
   props: Prop[];
+  /** `castsShadow` de cada prop, na ordem de `props`: calculado uma vez aqui (o `forestAt` é ruído em oitavas) e reusado na marca por instância. */
+  casts: boolean[];
   minX: number;
   maxX: number;
   minZ: number;
@@ -140,11 +142,13 @@ export function groupProps(props: readonly Prop[]): PropGroup[] {
     const key = `${sub},${p.kind},${variant}`;
     let g = groups.get(key);
     if (!g) {
-      g = { cx, cz, kind: p.kind, variant, casting: 0, props: [], minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+      g = { cx, cz, kind: p.kind, variant, casting: 0, props: [], casts: [], minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
       groups.set(key, g);
     }
+    const casts = castsShadow(p);
     g.props.push(p);
-    if (castsShadow(p)) g.casting++;
+    g.casts.push(casts);
+    if (casts) g.casting++;
     g.minX = Math.min(g.minX, p.x);
     g.maxX = Math.max(g.maxX, p.x);
     g.minZ = Math.min(g.minZ, p.z);
@@ -290,7 +294,7 @@ export class PropField {
       this.dummy.scale.setScalar(p.s);
       this.dummy.updateMatrix();
       mesh.setMatrixAt(i, this.dummy.matrix);
-      if (flags) flags.setX(i, castsShadow(p) ? 1 : 0);
+      if (flags) flags.setX(i, slot.group.casts[i] ? 1 : 0);
       // neve nas alturas clareia a planta; e cada uma um tiquinho diferente da vizinha
       // a linha da neve é uma linha: numa faixa de poucos metros a árvore passa de tinta a papel (subindo aos
       // poucos, a encosta do cume era papel picado: cada pinheiro de um lado do limiar)

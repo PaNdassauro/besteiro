@@ -154,7 +154,31 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
     - [x] 04 com a missão; uivo com seta; `%` no mapa; `?` com nome; diário limpo (vistos em print)
   - Ferramentas
     - [x] hook de pre-push testa o commit empurrado e liga sozinho
-- [ ] Galeria da rodada 14 e personas de novo; PR atualizado (sem merge: precisa de permissão).
+- [x] Galeria da rodada 14 e personas de novo (9 · 8 · 8,5 · 7,5 · 9; "ultra bonito" não, "ultra denso" não: `tasks/criticas.md`).
+- [ ] Rodada 15 (em andamento, antes das notas da 14 chegarem: pendências já conhecidas)
+  - [x] tarde com cara de tarde: encosta em papel de costas pro sol de verdade ganha curvas de nível em tinta
+        (`SUN_SHADE`), com sonda (3 controles negativos) e teste das horas; visto em print (vila às 16h30, 14h30, 7h30)
+  - [x] caça que começa de perto avisa: rosnado com lado, linha só se o lobo não está à frente (`growl`, `growlLine`)
+  - [x] tentado e descartado: gravura de linhas no céu com o sol baixo (do vale quase não se vê céu baixo)
+  - Imagem (filtro; Lúcia 1, 3, 4, 6; Kenji)
+    - [ ] `SUN_SHADE` pela metade, rareando até a crista, sem moiré (uma curva por passo de amostra), normal reusada
+    - [ ] vermelho só com dono: olho de 1 célula de noite, sem gaiola de `=` (07), sem vermelho solto (15, 22, 83, 88, 92)
+    - [ ] massas flutuando ao longe (30, 44) e o bloco do 15; ladrilho do 71; laje do 14
+    - [ ] MERGE: canto da tela, trava de voltas ímpares; Bayer em todos os níveis na sonda
+    - [ ] lobo largo sem cisalhamento e olho pelo ângulo certo, com teste de ortogonalidade; corpo na orla (41, 63)
+  - Mundo (Ragnar 1, 2, 3, 5)
+    - [ ] sem trilhas e sem peças de mata ≤ 5% e p90 ≤ 75 m; cegos por faixa ≤ 8 nas três faixas, total ≤ 50
+    - [ ] totem lido de dentro da mata a ≥ 20 m; alforje no 37 e moinho no 58 aparecem
+  - Peças (Lúcia 7, Ragnar 4, Marina)
+    - [ ] laço, colmeia, canoa, jirau, marca, ossada, forca do 71 e totem do 91 com silhueta que diz o que é
+  - Cume (Lúcia 5, Dário 3)
+    - [ ] portal dominante a 30 e 44 m, vão que não é buraco preto; nenhum vão > 40° sem marco na borda
+  - Regras (Dário 1, 2, 4)
+    - [ ] rasante: ≤ 3% de golpes perdidos na borda, nenhuma vértebra subindo > 1 m num quadro
+    - [ ] ouro de antes do primeiro dragão × reforços com minério a 25; evidência por golpe pro contador
+  - HUD (Marina, Dário)
+    - [ ] `?` da bússola com nome e distância; abertura explica `?`, `o`, "armada", "virote"; rosnado de trás cheio
+- [ ] Galeria da rodada 15 e personas de novo; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

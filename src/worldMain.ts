@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
+import { bar, compass, compassCaption, compassMarks, growlLine, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -916,6 +916,14 @@ function react(e: WorldEvent): void {
         const mix = howlMix(me, game.player.yaw, c.pos);
         sfx.howl(mix.pan, mix.gain);
         toast(howlLine(me, game.player.yaw, c.pos), false, true);
+      }
+      else if (c.type === "growl") {
+        // a caça começou de perto: rosnado com lado; a linha só sai se o lobo não está à frente (na frente já se vê)
+        const me = { x: game.player.pos.x, z: game.player.pos.z };
+        const mix = howlMix(me, game.player.yaw, c.pos);
+        sfx.growl(mix.pan, mix.gain);
+        const line = growlLine(me, game.player.yaw, c.pos);
+        if (line) toast(line, false, true);
       }
       else if (c.type === "noAmmo") toast("aljava vazia. o ferreiro de Vau do Corvo vende virotes.");
       else if (c.type === "hit") {

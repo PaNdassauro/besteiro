@@ -164,6 +164,8 @@ export type CombatEvent =
   | { type: "alert"; kind: ActorKind }
   /** Uma matilha passou a caçar o besteiro a mais de `HOWL_MIN_DIST` m: o uivo, uma vez por caça, de onde o lobo estava. */
   | { type: "howl"; pos: V3 }
+  /** A caça começou de PERTO (até `HOWL_MIN_DIST` m): um rosnado, uma vez por caça, de onde o lobo estava. */
+  | { type: "growl"; pos: V3 }
   | { type: "windup"; kind: ActorKind; blow: Blow; /** raio da área (esmagão) ou 0 */ r: number; /** duração do preparo, em s */ dur: number }
   | { type: "swing"; kind: ActorKind; blow: Blow; r: number }
   | { type: "arrow" }
@@ -478,10 +480,13 @@ function alertMates(c: Combat, a: Actor): void {
 const packHunting = (c: Combat, a: Actor): boolean =>
   c.actors.some((m) => m !== a && m.kind === "lobo" && m.zone === a.zone && m.state !== "dead" && !m.returning && !calm(m) && m.home.x === a.home.x && m.home.z === a.home.z);
 
-/** A matilha começa a caçar a mais de `HOWL_MIN_DIST` m do besteiro (`from`): uma vez por caça, sai o uivo. */
+/**
+ * A matilha começa a caçar: uma vez por caça sai um aviso, de onde o lobo estava. A mais de `HOWL_MIN_DIST` m do
+ * besteiro (`from`) é o uivo; mais perto, um rosnado (o lobo que vinha por trás, a 12 m, chegava sem som nenhum).
+ */
 function maybeHowl(c: Combat, a: Actor, ev: CombatEvent[], from: { x: number; z: number }): void {
-  if (a.kind !== "lobo" || hdist(a.pos.x, a.pos.z, from.x, from.z) <= HOWL_MIN_DIST || packHunting(c, a)) return;
-  ev.push({ type: "howl", pos: { ...a.pos } });
+  if (a.kind !== "lobo" || packHunting(c, a)) return;
+  ev.push({ type: hdist(a.pos.x, a.pos.z, from.x, from.z) <= HOWL_MIN_DIST ? "growl" : "howl", pos: { ...a.pos } });
 }
 
 /** Reparou no besteiro (ou apanhou): caça, e avisa o bando. `from` é onde o besteiro está. */

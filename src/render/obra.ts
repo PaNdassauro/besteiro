@@ -142,6 +142,17 @@ export function accentCompact(lit: (x: number, y: number) => boolean, x: number,
  * ordenado (alguns segundos de jogo), pra meia tela não piscar num quadro só.
  */
 export const SKY_FLIP = { from: 0.3, span: 0.03 } as const;
+/**
+ * Sombra do sol de verdade. A luz é presa em ~53°, então a encosta virada pro leste segue em papel às 17 h e a serra
+ * do poente era um paredão branco igual ao céu. Chão em papel cuja face dá as costas pro sol de verdade (produto
+ * escalar abaixo de `from`, cheio em `full`) ganha as curvas de nível da hachura em TINTA sobre o papel, a partir de
+ * `near` metros, com o passo entre curvas `finer` oitavas mais fino (são elas que fazem o tom), entrando aos poucos
+ * com o sol baixando (`ramp` × `sunLow`): de tarde a serra do poente se enche de linhas, de manhã a do nascente, ao
+ * meio-dia nenhuma. Chão plano não leva (a mesma regra da hachura).
+ */
+export const SUN_SHADE = { from: -0.02, full: -0.3, near: 60, duty: 0.9, finer: 2, ramp: 2.5, lowFrom: 0.62, lowTo: 0.12 } as const;
+/** Quão baixo está o sol: 0 acima de ~38° (`lowFrom`, altura do vetor unitário), 1 a ~7° (`lowTo`) e abaixo. */
+export const sunLowAt = (sunY: number): number => Math.min(1, Math.max(0, (SUN_SHADE.lowFrom - sunY) / (SUN_SHADE.lowFrom - SUN_SHADE.lowTo)));
 export const skyPaperAt = (skyK: number): number => Math.min(1, Math.max(0, (skyK - SKY_FLIP.from) / SKY_FLIP.span));
 export const HALO_FRONT = { near: 0.04, far: 0.008, from: 10, to: 25 } as const;
 /**
@@ -421,6 +432,8 @@ uniform float skyHi;
 uniform float puppet; // 0 sem teatro de sombras .. 1 dia claro
 uniform float heldOut; // 1 = a besta ficou fora do passe de cor (de dia): o miolo dela é o mundo, em dois tons
 uniform float skyPaper; // < 0: céu pelo tom de cada ponto; 0..1: quanto do céu é papel liso (ver SKY_FLIP)
+uniform vec3 sunDir; // rumo do sol de verdade (não o da luz, que é presa): ver SUN_SHADE
+uniform float sunLow; // 0 sol alto .. 1 sol baixo; < 0 desliga a sombra do sol de verdade
 uniform float puppetNight; // 1 = noite ao ar livre: figura hostil é tinta com contorno em papel (ver o bloco)
 uniform float puppetNear; // até aqui a figura tem detalhe; depois de puppetFar é silhueta
 uniform float puppetFar;
@@ -643,10 +656,13 @@ void main() {
   // paredão (ver STEEP): curva de nível desde perto, e sem pontos de sombra
   float steep = 1.0 - smoothstep(${STEEP.lo.toFixed(2)}, ${STEEP.hi.toFixed(2)}, up);
   float hNear = mix(hatchNear, ${STEEP.near.toFixed(1)}, steep);
-  if (hatch > 0.01 && v <= 0.0 && dist > hNear * 0.6 && dist < hatchFar && gnd && !trailClear) {
+  // encosta em papel virada contra o sol de verdade (ver SUN_SHADE): as mesmas curvas, em tinta
+  float facing = gnd && sunLow > 0.01 && v > 0.5 ? dot(camRot * nrm(q), sunDir) : 1.0;
+  bool sunShade = facing < ${SUN_SHADE.from.toFixed(2)} && dist > ${SUN_SHADE.near.toFixed(1)};
+  if (hatch > 0.01 && (v <= 0.0 || sunShade) && dist > hNear * 0.6 && dist < hatchFar && gnd && !trailClear) {
     hatched = true;
     if (up < hatchFlat) {
-      float t = log2(max(dist * hatchStep, 0.125));
+      float t = log2(max(dist * hatchStep, 0.125)) - (sunShade ? ${SUN_SHADE.finer.toFixed(1)} : 0.0);
       float h = exp2(floor(t));
       float w0 = invDepth(q);
       vec3 P = worldAt(q, w0);
@@ -669,6 +685,7 @@ void main() {
         float keep = hatchDuty * hatch;
         keep *= smoothstep(hNear * 0.6, hNear * 1.4, dist) * (1.0 - smoothstep(hatchFar * 0.6, hatchFar, dist));
         keep *= mix(0.6, 1.0, smoothstep(hatchFlat, 0.6, up));
+        if (sunShade) keep *= ${SUN_SHADE.duty.toFixed(2)} * min(1.0, sunLow * ${SUN_SHADE.ramp.toFixed(1)}) * smoothstep(${SUN_SHADE.from.toFixed(2)}, ${SUN_SHADE.full.toFixed(2)}, facing);
         // curva ímpar não existe na oitava seguinte: vai rareando ao longo desta, em vez de acabar num anel
         if (mod(k, 2.0) > 0.5) keep *= 1.0 - smoothstep(0.25, 0.85, fract(t));
         // as falhas são da curva (altura em metros e posição no mundo), não da oitava nem da câmera
@@ -1085,6 +1102,8 @@ export type Frame = {
   openNight?: boolean;
   /** Quanto do céu é papel liso, 0..1 (ver `SKY_FLIP`); sem o campo, o céu sai pelo tom de cada ponto. */
   skyPaper?: number;
+  /** Rumo do sol de verdade (unitário, mundo): liga a sombra do sol de verdade nas encostas (ver `SUN_SHADE`). */
+  sun?: { x: number; y: number; z: number };
 };
 
 type TuneKey =
@@ -1122,6 +1141,8 @@ type TuneKey =
   | "hatchDash"
   | "waterInk"
   | "puppet"
+  | "sunDir"
+  | "sunLow"
   | "skyPaper"
   | "puppetNear"
   | "puppetFar"
@@ -1255,6 +1276,8 @@ export class ObraPass {
         puppet: { value: 0 },
         puppetNight: { value: 0 },
         skyPaper: { value: -1 },
+        sunDir: { value: new THREE.Vector3(0, 1, 0) },
+        sunLow: { value: -1 },
         heldOut: { value: 1 },
         puppetNear: { value: PUPPET.near },
         puppetFar: { value: PUPPET.far },
@@ -1596,6 +1619,8 @@ export class ObraPass {
     this.matchMat.uniforms.area.value = this.areaDay * dayK;
     pu.puppet.value = this.puppetDay * dayK;
     pu.skyPaper.value = frame.skyPaper ?? -1;
+    if (frame.sun) (pu.sunDir.value as THREE.Vector3).set(frame.sun.x, frame.sun.y, frame.sun.z).normalize();
+    pu.sunLow.value = frame.sun ? sunLowAt(frame.sun.y) : -1;
     pu.puppetNight.value = frame.openNight === true && frame.day < 0.35 ? this.puppetDay : 0;
     pu.groundFloor.value = this.groundFloorDay * dayK;
     pu.groundFlat.value = this.groundFlatDay * dayK;

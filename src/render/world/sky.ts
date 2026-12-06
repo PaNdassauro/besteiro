@@ -77,6 +77,8 @@ export class Sky {
   readonly horizon = new THREE.Color();
   /** Quanto do céu o filtro pinta de papel liso agora (ver `SKY_FLIP`). */
   paper = 1;
+  /** Rumo do sol de verdade agora (a luz é presa em altura; este não): o filtro hachura a encosta que lhe dá as costas. */
+  readonly sunTrue = new THREE.Vector3(0, 1, 0);
   private tmpA = new THREE.Color();
   private tmpB = new THREE.Color();
   private tmpC = new THREE.Color();
@@ -207,6 +209,7 @@ export class Sky {
     (this.stars.material as THREE.PointsMaterial).opacity = 1;
     this.stars.visible = skyK < SKY_FLIP.from;
     this.paper = skyPaperAt(skyK);
+    this.sunTrue.set(s.x, s.y, s.z);
     this.moon.position.set(-s.x * 820, Math.max(-200, -s.y * 820 + 120), -s.z * 820 + 200);
     this.moon.visible = this.moon.position.y > -20;
 

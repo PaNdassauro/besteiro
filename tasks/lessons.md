@@ -162,3 +162,15 @@
   luar). Uma regra só ("miolo pontilhado") resolvia um e apagava o outro.
 - Dois agentes mexendo em arquivos vizinhos: quem muda a forma de uma peça (marca de batedor: tripé → trave) avisa
   dos textos que a descrevem em arquivo alheio; conferir com `grep` da palavra antiga antes do commit.
+
+## Rodada 15
+- **Antes de desenhar em cima de uma região da tela, confirme o que ela é.** Escrevi uma gravura de sol baixo "no
+  céu" e três prints saíram iguais: o que eu chamava de céu acima da vila é a face da serra ao sol (papel liso até
+  ~30° de altura; o céu de verdade era só o topo da tela). A classe do pixel se confere pintando-a, não olhando.
+- **Marca de depuração no filtro vai no canal de acento.** Pintar tinta (tom) em célula de longe não aparece: o tom
+  por área e o passe de maioria apagam mancha solta, que é o trabalho deles. O vermelho é protegido dos dois. Perdi
+  dois prints achando que a condição não disparava.
+- A descoberta valeu mais que a ideia: serra em papel igual ao céu era um defeito de leitura por si só, e a mesma
+  hachura de curvas de nível, em tinta, na face que dá as costas pro sol de verdade resolve "a tarde tem cara de
+  manhã" sem mexer na luz presa em 53°.
+

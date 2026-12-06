@@ -87,6 +87,37 @@ export function probeAccent(renderer: THREE.WebGLRenderer, obra: ObraPass, rando
   return { name: "bloco de acento (FINAL x accentCompact)", checked, blocks, misses };
 }
 
+/**
+ * O corte do bloco de acento nos dois bytes vizinhos de `ACCENT_SOLID`: um bloco 2 × 2 numa grade 5 × 5 com o acento um
+ * degrau de 8 bits ABAIXO do corte não vira bloco em célula nenhuma; no primeiro byte que alcança o corte, vira (a
+ * sonda grande só usava um valor folgado acima do corte, e um `>` trocado por `>=` passava).
+ */
+export function probeAccentCut(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
+  const p = PALETTES[obra.palette];
+  const accent = linear(p.accent);
+  const ink = linear(p.ink);
+  const n = 5;
+  const at = Math.ceil(ACCENT_SOLID * 255);
+  // um bloco 2 × 2 no meio: é a forma que o espelho aceita como brasa (grade toda acesa não é bloco pra ele)
+  const lit = (x: number, y: number): boolean => x >= 1 && x <= 2 && y >= 1 && y <= 2;
+  const blocksWith = (byte: number): number => {
+    const cells = new Uint8Array(n * n * 4);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (lit(x, y)) cells[(y * n + x) * 4 + 1] = byte;
+    const px = obra.probeFinal(renderer, cells, n, n);
+    let blocks = 0;
+    for (let i = 0; i < n * n; i++) if (dist2(px, i * 4, accent) < dist2(px, i * 4, ink)) blocks++;
+    return blocks;
+  };
+  const below = blocksWith(at - 1);
+  const on = blocksWith(at);
+  let want = 0;
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (lit(x, y) && accentCompact(lit, x, y)) want++;
+  return [
+    { name: `corte do bloco de acento: byte ${at - 1} (abaixo de ACCENT_SOLID) não vira bloco`, ok: below === 0, detail: `${below} de ${n * n} células em bloco` },
+    { name: `corte do bloco de acento: byte ${at} (o primeiro no corte) vira bloco como no espelho`, ok: on === want && want > 0, detail: `${on} células em bloco, o espelho quer ${want}` },
+  ];
+}
+
 /** Preparo sintético: `tone(sx, sy)` 0 tinta .. 1 papel e `line(sx, sy)` por amostra, tudo numa zona só. */
 function prepOf(cols: number, rows: number, zone: number, tone: (sx: number, sy: number) => number, line: (sx: number, sy: number) => boolean): Uint8Array {
   const w = cols * SUB_X;
@@ -450,7 +481,55 @@ export function probeFigure(renderer: THREE.WebGLRenderer, obra: ObraPass): FarA
   return checks;
 }
 
-export type ProbeReport = { accent: ProbeResult; strokes: StrokeRow[]; farArea: FarAreaCheck[]; prep: FarAreaCheck[]; merge: FarAreaCheck[]; figure: FarAreaCheck[] };
+/**
+ * Sombra do sol de verdade (ver `SUN_SHADE`), no PREP: uma encosta de 35° em papel, vista de frente a 60–400 m. Com
+ * o sol baixo atrás dela ganha curvas de nível em tinta e o tom não muda (o traço vai no canal de traço, a encosta
+ * segue papel: o tom do quadro é o mesmo do quadro sem curva); com o sol baixo de frente, com o sol
+ * alto, ou sem o rumo do sol no quadro, não ganha traço nenhum (controles negativos).
+ */
+export function probeSunShade(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
+  const scene = new THREE.Scene();
+  const mat = markGroundColor(new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace) }));
+  // normal (0,57 · 0,82 · 0): a encosta desce pro lado +x, onde está a câmera
+  const geo = new THREE.PlaneGeometry(900, 900).rotateX(-Math.PI / 2).rotateZ((-35 * Math.PI) / 180);
+  const slope = new THREE.Mesh(geo, mat);
+  slope.userData.geoMaterial = GROUND_GEO_MATERIAL;
+  scene.add(slope);
+  const camera = new THREE.PerspectiveCamera(60, 4 / 3, 0.1, 1400);
+  camera.position.set(150, 20, 0);
+  camera.lookAt(-40, 60, 0);
+  camera.updateMatrixWorld(true);
+  const measure = (sun: Frame["sun"]): { lines: number; rows: number; tone: number } => {
+    const { data, width, height } = obra.probePrep(renderer, scene, camera, { ...DAY, sun });
+    let lines = 0;
+    let rows = 0;
+    let tone = 0;
+    for (let y = 0; y < height; y++) {
+      let inRow = 0;
+      for (let x = 0; x < width; x++) {
+        if (data[(y * width + x) * 4 + 2] > 127) inRow++;
+        tone += data[(y * width + x) * 4];
+      }
+      lines += inRow;
+      if (inRow > width * 0.3) rows++;
+    }
+    return { lines, rows, tone: tone / (width * height * 255) };
+  };
+  const behind = measure({ x: -0.94, y: 0.34, z: 0 });
+  const front = measure({ x: 0.94, y: 0.34, z: 0 });
+  const high = measure({ x: -0.6, y: 0.8, z: 0 });
+  const off = measure(undefined);
+  geo.dispose();
+  mat.dispose();
+  return [
+    { name: "PREP · encosta de costas pro sol baixo: curvas de nível em tinta, tom em papel", ok: behind.rows >= 4 && Math.abs(behind.tone - front.tone) < 0.002, detail: `${behind.rows} linhas com traço em mais de 30% da largura (${behind.lines} amostras); tom do quadro ${behind.tone.toFixed(3)}, igual ao do quadro sem curva (${front.tone.toFixed(3)})` },
+    { name: "PREP · encosta de frente pro sol baixo: sem traço", ok: front.lines === 0, detail: `${front.lines} amostras com traço` },
+    { name: "PREP · sol alto: sem traço", ok: high.lines === 0, detail: `${high.lines} amostras com traço` },
+    { name: "PREP · sem rumo do sol no quadro: sem traço", ok: off.lines === 0, detail: `${off.lines} amostras com traço` },
+  ];
+}
+
+export type ProbeReport = { accent: ProbeResult; strokes: StrokeRow[]; farArea: FarAreaCheck[]; prep: FarAreaCheck[]; merge: FarAreaCheck[]; figure: FarAreaCheck[]; sunShade: FarAreaCheck[]; accentCut: FarAreaCheck[] };
 
 /** Roda todas as sondas num renderizador próprio. Falha alto se o WebGL2 não subir. */
 export function runProbes(): ProbeReport {
@@ -459,7 +538,7 @@ export function runProbes(): ProbeReport {
     const obra = new ObraPass();
     renderer.setSize(320, 240, false);
     obra.setSize(320, 240, 12);
-    return { accent: probeAccent(renderer, obra), strokes: measureStrokes(renderer, obra), farArea: probeFarArea(renderer, obra), prep: probePrep(renderer, obra), merge: probeMerge(renderer, obra), figure: probeFigure(renderer, obra) };
+    return { accent: probeAccent(renderer, obra), strokes: measureStrokes(renderer, obra), farArea: probeFarArea(renderer, obra), prep: probePrep(renderer, obra), merge: probeMerge(renderer, obra), accentCut: probeAccentCut(renderer, obra), sunShade: probeSunShade(renderer, obra), figure: probeFigure(renderer, obra) };
   } finally {
     renderer.dispose();
   }

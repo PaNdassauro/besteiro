@@ -1032,3 +1032,92 @@ Notas: **8,5 · 8 · 8,5 · 7,5 · 8,5** (Ragnar · Lúcia · Dário · Kenji ·
 | Marina | 04 mostra "? lugar novo" em vez da missão | **feito**: a legenda sempre mostra o objetivo. |
 | Marina | Não acha `%` no mapa; quatro `?` na bússola | **feito**: `%` e `?` em bloco destacado no mapa, com legenda; o `?` da bússola leva nome ("rastro do batedor") e distância. |
 | Marina | Diário com "dragões abatidos 0" e palavra sozinha na linha | **feito**. |
+
+## Rodada 14 (commit `b8b3415`, galeria de 93 prints; e à parte a leva na árvore de trabalho, 5 prints)
+Notas: Ragnar 9 · Lúcia 8 · Dário 8,5 · Kenji 7,5 · Marina 9 (rodada 13: 8,5 · 8 · 8,5 · 7,5 · 8,5).
+**"Ultra bonito"**: não (Lúcia). **"Ultra denso"**: não, "está perto" (Ragnar).
+
+### Ragnar (mundo aberto) — 9
+- Resolvidos: trilha no 53 (com ressalva: o ponto de vista foi trocado, não consertado no lugar), no 61 (larga demais
+  pra 1,2 m) e no 75; sem trilhas 4,4%; p90 67 m; mata 3,29%; anel visto de dentro (11, 77); uivo; miúdo que paga
+  informação; raiz (84), cogumelos (85) e carvoaria (87) se leem.
+- Em parte: oeste (os 15 piores pontos ainda em x ≤ −190; cegos por faixa 9 · 18 · 21 · 7 · 1 · 20 · 15); laço (73 lê
+  como arco de pedra) e marca (74 lê como poste com tiras); lobo a 30 m (41 segue dois blocos vermelhos separados; 63
+  um bloco; 82 com corpo); portal (93 trílito; 92 pequeno ao lado do paredão; 78 uma torre só).
+- Não: cruzamento do 49; tarde (21, 49 e 55 são o mesmo quadro; o 55 diz "crepúsculo" com cara de meio-dia); totem
+  de dentro da mata (91 é só um poste fino); cortina do 22.
+- **A queda de 10,0% pra 4,4% veio mais da metade das 40 peças que só se veem**: sem elas dá 7,6%, p90 104 m.
+- Peças novas que não se leem: colmeia (89, monólito), canoa (86, monte com pernas), jirau (88, emaranhado), ossada
+  (90). Velhos: alforje do 37 e moinho do 58 não aparecem nos próprios prints; fita do 44; lajes em escada no 15.
+- **Pra "ultra denso"**: (1) sem trilhas e sem peças de mata (só o que paga ou tem nome): ≤ 5% sem nada à vista
+  (hoje 7,6%) e p90 ≤ 75 m (hoje 104); (2) pontos cegos por faixa de x: ≤ 8 em −220..−140, −140..−60 e 100..180
+  (hoje 18, 21, 20), total ≤ 50 (hoje 91); (3) totem lido de dentro da mata a ≥ 20 m; (4) laço, colmeia e canoa
+  reconhecíveis sem legenda; (5) alforje visível no 37 e moinho no 58.
+- Leva seguinte: não muda a nota. A serra hachurada funciona olhando pro poente (48w × 14w); no 48 é sutil; no 49
+  quase nada. "Pra valer meio ponto o chão do 49 e do 55 tem que mudar com a hora, não só a serra ao fundo."
+
+### Lúcia (direção de arte) — 8
+- Resolvidos: trilha fora do sol (61, 75, 31, 37; "o 53 é dos melhores do jogo"); céu (22, sem babado); menires (77);
+  forca no 71; totem no 68; lobo em campo aberto (82).
+- Em parte: lobos à noite (07: corpo certo, mas olhos 2 × 2 e a "gaiola" de `=` vermelho seguem); 63; 15 (`|` fraco,
+  bloco solto, vermelho novo); 72.
+- Não: 41 (barra vermelha 3 × 1 sem corpo); 30 (retângulos flutuando); 44 (fita); 91 (vara fina, sem travessa);
+  portal no 78 e no 92 (o ombro do cume engole); tarde (46 = 23, 55 = 21, 48 = 47); laje do 14.
+- **Regressões e defeitos novos**: ladrilho de `+` no 71 (x260–380 y510–720); vermelho sem dono no 15, 88, 92, 22 e
+  83; peças novas que não leem (89 monólito, 86 corcova, 88 emaranhado, 73 "arco", 74 poste listrado pequeno);
+  chama do farol flutuando no 17; besta em cunha de papel sobre a água (64, 80).
+- **Pra "ultra bonito", por peso**: (1) vermelho só onde o `ACCENT_RUN` aprova: olho de 1 célula, sem gaiola (07),
+  nenhum vermelho sem dono; (2) corpo de lobo na orla (41, 63, fundo do 82); (3) massas flutuando (30, 44) e o
+  bloco do 15; (4) tarde com cara de tarde (46, 48, 55); (5) portal dominante (rebaixar o ombro do cume ou subir o
+  portal; o vão do 93 não pode ser buraco preto); (6) ladrilho do 71, laje do 14; (7) silhueta das peças novas e
+  totem do 91.
+- Leva seguinte: no 48 melhora (densidade certa porque a faixa é estreita); no 48w e no 47e suja (tracejado a cada
+  linha de célula, não afina perto da crista, casas perdem o recorte). "Pela metade: uma linha a cada duas células,
+  rareando de baixo pra cima até a crista, com a crista como contorno firme. Com a densidade corrigida vale +0,5."
+
+### Dário (sistemas) — 8,5
+- Resolvidos: marca fora da vista; `%` da toca vazia; economia 1,345 (preço de design, aceito); `holdRamp` 4; uivo
+  com rumo. Não: quem conta (2,5 a 2,75; `it.fails` honesto).
+- **Rasante × menires: em parte, e abriu um furo.** Medido por ele (rodadas 3 a 9, 8 rumos, 2 sementes, 7 jeitos de
+  mover): com a subida o rasante perde 7% dos golpes com o jogador a 0,7 do raio, 9% a 0,9 e 17% na borda; uma
+  vértebra salta até 6 m num quadro ao cruzar 34,3 m. "A borda virou abrigo", e o teste aceita perder 15%.
+- Furos: 83° de borda (49 m) sem marco do lado da chegada (`RING_MOUTH`); o minério a 25 sem teste de que a besta
+  cheia cabe no ouro de antes do primeiro dragão (`loadoutAt` supõe besta no máximo na rodada 1); print 81 sem nome
+  nem distância do `?`.
+- **Pra 9**: (1) golpes de rasante perdidos na borda ≤ 3% na grade dele e nenhuma vértebra subindo > 1 m num quadro
+  até 40 m do centro (tirar a subida da corrente); (2) teste do ouro de antes do primeiro dragão × três reforços com
+  minério a 25; (3) nenhum vão > 40° sem marco na borda, com teste; (4) evidência por golpe pro contador. **Pra
+  9,5**: contador com prejuízo ≥ 3× por golpe; sequência de quadros; janela de reação medida pro rosnado.
+- **Meta de 4 em 16**: aceita 2,5 a 2,75 com outra evidência: nos golpes com espera ≥ 0,3 s, rodadas 5 a 9, quem
+  conta leva ≥ 2× os acertos de quem reage; a contagem varia de 0,15 a 0,3 s; a diferença cresce da 3 à 9 sem cair.
+- Rosnado (leva seguinte): resolve em boa parte; +0,25 se o som de TRÁS não for o mais fraco (`howlMix` centraliza e
+  corta pra 55%); lobo à frente atrás de tronco fica sem linha.
+
+### Kenji (engenharia gráfica) — 7,5
+- Resolvidos: hook (ressalvas: `node_modules` da árvore, só a ponta de cada ref, `.catch` que engole falha do
+  config); viés do Bayer (a sonda mede um nível só; varrer os 17). Não: mip do `SHADE_EDGE`, `theirs`, FINAL por
+  célula, fumaça, MRT.
+- **Bugs**: (a) lobo largo ao longe sofre cisalhamento (escala `(wide,1,1)` no grupo com a raiz girando `flank`
+  dentro): pôr `j.root.scale.x = wide` e grupo uniforme; (b) olho compensado pelo ângulo errado (falta `flank` +
+  cabeça + balanço); (c) MERGE no canto da tela nunca troca (3 das 8 vizinhas são a própria célula): contar só
+  vizinhas dentro da grade; (d) número ímpar de voltas do MERGE deixaria o FINAL lendo o alvo velho: `throw` no
+  construtor; (e) com `RING_CUT_RANGE` 90 o `haloAt` roda na tela toda sempre que se olha pro anel.
+- **Pra 8,5 sem GPU, em ordem**: (1) cisalhamento e olho com teste de ortogonalidade em vitest; (2) MRT; (3) acento
+  por célula de carona no MERGE; (4) mip no `SHADE_EDGE`; (5) sondas no `npm test` + casos que faltam (`theirs`,
+  canto do MERGE, Bayer em todos os níveis); (6) custo relativo por passe com `gl.finish()`. 9 só com GPU real.
+- Leva seguinte: `SUN_SHADE` com `finer` 2 deixa mais de uma curva entre `q` e `q + 2` em encosta íngreme (tom
+  dependente de resolução, moiré); `flatShading` liga e desliga por faceta e a troca de LOD a 120/140 m estala;
+  `camRot * nrm(q)` calculado duas vezes; a `WeakMap` do `castsShadow` guarda uma entrada por prop (dezenas de MB):
+  calcular um vetor de `casts` no `groupProps`.
+
+### Marina (joga pouco) — 9
+- Resolvidos: legenda com a missão (04, 83); diário (76, 20); `?` e `%` no mapa (79); uivo (80).
+- Em parte: totem (68 "poste esquisito", 91 só mastro); trilha na sombra (61 "largo como um holofote"); `?` na
+  bússola (81: três `?` sem nome); pedras do dragão (93 bom mas "boca de caverna"; 78 torre; 92 pequeno).
+- Não: forca (71 "caixinha"); tarde (49 = 21).
+- Não entendeu: "armada", "virotes", "FÔLEGO" (01); o `?` e o `o` da bússola (02, 03); Torvo, Sága e Dago na bolsa
+  (19); o mapa é "um tapete de `^`, `"` e `#`" (18); o 28 (anéis vermelhos: fugir ou ficar?).
+- **Pra 9,5**: forca, totem, laço e jirau legíveis; `?` da bússola com nome e distância; tarde; portal de longe; o 01
+  explicar `?`, `o`, "armada" e "virote". Pra 10: trilha na sombra com a largura da trilha ao sol.
+- Leva seguinte: as linhas no 48 ajudam ("passo a ver encosta de montanha"); no 48w confundem ("parece chuva");
+  "<< um rosnado, atrás" entende na hora.

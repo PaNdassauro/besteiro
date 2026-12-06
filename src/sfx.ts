@@ -76,6 +76,41 @@ export class Sfx {
     }
   }
 
+  /**
+   * O rosnado: a caça que começa de perto. Serra grave e curta (~0,45 s) com tremor rápido; mesmo `pan` e `gain` do uivo.
+   */
+  growl(pan = 0, gain = 1): void {
+    const c = this.ctx;
+    if (!c || this.muted) return;
+    const out = c.createGain();
+    out.gain.value = Math.max(0, Math.min(1, gain));
+    if (typeof c.createStereoPanner === "function") {
+      const p = c.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      out.connect(p).connect(c.destination);
+    } else out.connect(c.destination);
+    const t = c.currentTime;
+    const dur = 0.45;
+    const o = c.createOscillator();
+    const g = c.createGain();
+    const trem = c.createOscillator();
+    const tremG = c.createGain();
+    o.type = "sawtooth";
+    o.frequency.setValueAtTime(78, t);
+    o.frequency.exponentialRampToValueAtTime(58, t + dur);
+    g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(0.16, t + 0.06);
+    g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+    trem.frequency.value = 28;
+    tremG.gain.value = 0.07;
+    trem.connect(tremG).connect(g.gain);
+    o.connect(g).connect(out);
+    o.start(t);
+    trem.start(t);
+    o.stop(t + dur);
+    trem.stop(t + dur);
+  }
+
   play(e: GameEvent): void {
     switch (e.type) {
       case "shot":

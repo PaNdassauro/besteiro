@@ -1444,12 +1444,26 @@ describe("o uivo: a matilha que passa a caçar de longe", () => {
     expect(HOWL(r)).toHaveLength(1);
   });
 
-  it("quando o lobo já estava perto (a 12 m, dentro de HOWL_MIN_DIST) a caça começa sem uivo", () => {
+  it("quando o lobo já estava perto (a 12 m, dentro de HOWL_MIN_DIST) a caça começa sem uivo, com UM rosnado", () => {
     expect(HOWL_MIN_DIST).toBe(18);
     const { r, wolves } = pack(12);
     tick(r, 120);
     expect(wolves.some((w) => w.state === "chase" || w.state === "windup" || w.state === "strike" || w.state === "recover")).toBe(true);
     expect(HOWL(r)).toHaveLength(0);
+    const growls = r.events.filter((e) => e.type === "growl");
+    expect(growls).toHaveLength(1);
+    const g = growls[0];
+    if (g.type !== "growl") throw new Error("sem rosnado");
+    expect(Math.hypot(g.pos.x - 0.75, g.pos.z)).toBeLessThan(5);
+    tick(r, 600); // a caça segue e o rosnado não repete
+    expect(r.events.filter((e) => e.type === "growl")).toHaveLength(1);
+  });
+
+  it("caça de longe uiva e não rosna: é um aviso ou o outro, nunca os dois", () => {
+    const { r } = pack(26);
+    tick(r, 600);
+    expect(HOWL(r)).toHaveLength(1);
+    expect(r.events.filter((e) => e.type === "growl")).toHaveLength(0);
   });
 
   it("uma vez por perseguição: depois que a matilha desiste e volta a caçar, uiva de novo; no meio da caça, não", () => {
