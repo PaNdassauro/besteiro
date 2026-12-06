@@ -45,6 +45,9 @@ const BUDGET: Record<StructureKind, number> = {
   chest: 300,
   banner: 300,
   statue: 600,
+  herb: 200,
+  bones: 500,
+  den: 300,
 };
 
 /** Os tipos de achados e marcos (peças que só existem fora das construções clássicas). */
@@ -63,11 +66,14 @@ const NEW_KINDS: readonly StructureKind[] = [
   "chest",
   "banner",
   "statue",
+  "herb",
+  "bones",
+  "den",
 ];
 
 const KINDS = Object.keys(STRUCTURE_SIZE) as StructureKind[];
 // peças baixas e leves, que só se enterram um pouco (o resto leva alicerce fundo)
-const NO_DEEP_FOUNDATION: readonly StructureKind[] = ["campfire", "signpost", "crates", "cart", "grave", "wreck", "boat", "rails", "chest"];
+const NO_DEEP_FOUNDATION: readonly StructureKind[] = ["campfire", "signpost", "crates", "cart", "grave", "wreck", "boat", "rails", "chest", "herb", "bones", "den"];
 
 function make(kind: StructureKind, seed = 1): Structure {
   const { w, d, h } = STRUCTURE_SIZE[kind];

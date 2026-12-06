@@ -78,7 +78,10 @@ export type StructureKind =
   | "beacon" // cesto de fogo alto num poste; o fogo brilha
   | "chest" // baú pequeno de madeira com ferragem
   | "banner" // estandarte rasgado num mastro, ~6 m
-  | "statue"; // estátua gasta de guerreiro sem rosto, ~4 m (seed múltipla de 5: quebrada)
+  | "statue" // estátua gasta de guerreiro sem rosto, ~4 m (seed múltipla de 5: quebrada)
+  | "herb" // tufo de erva de frasco, ~0,6 m (miúdo)
+  | "bones" // ossada de viajante com o alforje ao lado, ~2,6 m (miúdo)
+  | "den"; // toca: monte de terra baixo com a boca escura, ~0,9 m (miúdo)
 
 /**
  * Uma construção. (x, y, z) é o centro da base (y = chão no centro), `rot` gira em torno de y,

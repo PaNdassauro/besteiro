@@ -64,6 +64,8 @@ export type Story = {
   scales: number;
   /** Camadas de couraça de escama que Bram já forjou (0 a `SCALE_ARMOR_TIERS`); cada uma reduz o dano que se leva. */
   scaleArmor: number;
+  /** Escamas perdidas em duelos de dragão perdidos (uma por morte no duelo, enquanto houver escama não gasta). */
+  scalesLost: number;
 };
 
 export function createStory(): Story {
@@ -88,6 +90,7 @@ export function createStory(): Story {
     notes: [],
     scales: 0,
     scaleArmor: 0,
+    scalesLost: 0,
   };
 }
 
@@ -140,9 +143,9 @@ export const dragonXp = (round: number): number => Math.round(DRAGON_XP_BASE * M
 
 /** Experiência de um abate: uma fonte só, `ACTOR[kind].xp`. Tipo desconhecido não rende nada. */
 const killXp = (kind: string): number => (Object.prototype.hasOwnProperty.call(ACTOR, kind) ? ACTOR[kind as ActorKind].xp : 0);
-const QUEST_XP: Record<QuestId, number> = { linhagem: 250, peles: 100, selo: 150, besta: 100, carta: 80 };
+export const QUEST_XP: Record<QuestId, number> = { linhagem: 250, peles: 100, selo: 150, besta: 100, carta: 80 };
 
-function gainXp(s: Story, ev: StoryEvent[], n: number): void {
+export function gainXp(s: Story, ev: StoryEvent[], n: number): void {
   if (n <= 0) return;
   s.xp += n;
   ev.push({ type: "xp", n });
@@ -301,8 +304,8 @@ const QUEST_TITLE: Record<QuestId, string> = {
 
 const PELES_NEEDED = 5;
 const PELES_QUIVER_BONUS = 20;
-const BOLT_BONUS_STEP = 4;
-const BESTA_MAX = 3;
+export const BOLT_BONUS_STEP = 4;
+export const BESTA_MAX = 3;
 const BESTA_ORE = 3;
 /** Preço em ouro de cada rodada de reforço da besta (o minério vem à parte). */
 export const BESTA_PRICES: readonly number[] = [100, 220, 320];
@@ -312,13 +315,13 @@ const bestaPrice = (s: Story): number => BESTA_PRICES[Math.min(BESTA_PRICES.leng
 export const needsOre = (s: Story): boolean => bestaDone(s) < BESTA_MAX && s.items.minerio < BESTA_MAX * BESTA_ORE;
 
 /** Ouro que cada missão paga (a soma sai daqui, pro teste de economia). */
-export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 190, peles: 45, carta: 40, cartalida: 15 } as const;
+export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 220, peles: 45, carta: 40, cartalida: 15 } as const;
 /**
  * A escolha do selo, na conta de quem compra M poções daqui pra frente: devolver a Sága rende 80 + duas
- * poções e as outras saem a 20 (80 − 20·(M−2)); vender ao Dago rende 190 e as poções saem a 30 (190 − 30·M).
- * Empatam em M = 7: com menos compras que isso o selo vendido rende mais, com mais compras a amizade de Sága vence.
+ * poções e as outras saem a 20 (80 − 20·(M−2)); vender ao Dago rende 220 e as poções saem a 30 (220 − 30·M).
+ * Empatam em M = 10 (o modelo de poções de `economy.test.ts` dá ~10 numa partida): com menos compras que isso o selo vendido rende mais, com mais compras a amizade de Sága vence.
  */
-export const SEAL_BREAK_EVEN_POTIONS = 7;
+export const SEAL_BREAK_EVEN_POTIONS = 10;
 /** Ouro de cada dragão abatido (o primeiro e os da linhagem pagam o mesmo, sem escalar com a rodada). */
 export const DRAGON_GOLD = 120;
 /** Dano recebido com a Manopla do Guardião: −15%. */
@@ -333,8 +336,8 @@ export const SCALE_ARMOR_TIERS = SCALE_ARMOR_PRICES.length;
 export const SCALE_ARMOR_MULT = 0.92;
 /** Escamas que a couraça já gastou. */
 const scalesSpent = (s: Pick<Story, "scaleArmor">): number => SCALE_ARMOR_PRICES.slice(0, s.scaleArmor).reduce((a, b) => a + b, 0);
-/** Escamas na bolsa: as ganhas menos as que Bram forjou. */
-export const scalesHeld = (s: Pick<Story, "scales" | "scaleArmor">): number => Math.max(0, s.scales - scalesSpent(s));
+/** Escamas na bolsa: as ganhas, menos as que Bram forjou e as que a morte no duelo levou. */
+export const scalesHeld = (s: Pick<Story, "scales" | "scaleArmor" | "scalesLost">): number => Math.max(0, s.scales - scalesSpent(s) - s.scalesLost);
 /** Preço em escamas da próxima camada, ou null se a couraça já está inteira. */
 export const scaleArmorPrice = (s: Pick<Story, "scaleArmor">): number | null => SCALE_ARMOR_PRICES[s.scaleArmor] ?? null;
 /** Quanto do dano o besteiro leva (1 sem troféu de defesa): Manopla e couraça de escama se multiplicam. */
@@ -343,7 +346,7 @@ export const damageTakenMult = (s: Pick<Story, "flags" | "scaleArmor">): number 
 
 /** Troféus permanentes que a bolsa lista: o que vale, com nome e texto em português. */
 export type Trophy = { id: "manopla" | "escama" | "couraEscama"; name: string; desc: string; n: number };
-export function trophies(s: Pick<Story, "flags" | "scales" | "scaleArmor">): Trophy[] {
+export function trophies(s: Pick<Story, "flags" | "scales" | "scaleArmor" | "scalesLost">): Trophy[] {
   const out: Trophy[] = [];
   if (hasManopla(s)) {
     out.push({ id: "manopla", name: "Manopla do Guardião", desc: "Ossos e ferro frio do fundo do túmulo. Você apanha 15% menos, em qualquer luta.", n: 1 });
@@ -1448,6 +1451,7 @@ const storySchema = z
     notes: z.array(z.string()).default([]),
     scales: count.default(0),
     scaleArmor: count.max(SCALE_ARMOR_TIERS).default(0),
+    scalesLost: count.default(0),
   })
   .refine((s) => s.items.virote <= s.maxBolts, { message: "mais virotes que a aljava" });
 

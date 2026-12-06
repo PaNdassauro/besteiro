@@ -1,9 +1,9 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { finds, type FindKind } from "../../lib/world/finds";
-import { allSites } from "../../lib/world/sites";
+import { allSites, WAYMARKS } from "../../lib/world/sites";
 import { TONE_DAY, TONE_NIGHT } from "../obra";
-import { FindSigns, SMOKE_GREY, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, TRI_BUDGET } from "./findSigns";
+import { FindSigns, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -35,14 +35,14 @@ describe("sinais dos achados", () => {
     for (const i of signs.info) expect(i.tris, `${i.kind} #${i.id}`).toBeLessThanOrEqual(TRI_BUDGET);
   });
 
-  it("a fumaça sai só de cabana cuja pista promete fumaça, e passa da copa (16 m)", () => {
+  it("a fumaça sai só de cabana cuja pista promete fumaça, e sobe bem acima da copa (28 m)", () => {
     for (const f of finds()) {
       const info = signs.info.find((i) => i.id === f.id);
       expect(info?.smoke, f.name).toBe(promisesSmoke(f));
     }
     const lit = signs.info.filter((i) => i.smoke);
     expect(lit.length).toBeGreaterThanOrEqual(2);
-    for (const i of lit) expect(i.top).toBeGreaterThanOrEqual(16);
+    for (const i of lit) expect(i.top).toBeGreaterThanOrEqual(28);
   });
 
   it("a fumaça é uma pluma, não um poste: sobe, deita no vento e desfia no fim", () => {
@@ -65,7 +65,7 @@ describe("sinais dos achados", () => {
     expect(gap(a, b)).toBeGreaterThan(plumeRadius(a) * 0.8 + plumeRadius(b) * 0.8);
   });
 
-  it("fumaça e lona não recebem luz: a lona é papel de dia e escurece de noite; a fumaça cai no meio-tom das duas curvas", () => {
+  it("fumaça e lona não recebem luz: a lona é papel de dia e escurece de noite; a fumaça é tinta de dia e meio-tom de noite; o sulco do menir só acende de noite", () => {
     const smoke = signs.group.getObjectByName("signs:smoke") as THREE.InstancedMesh;
     const pale = signs.group.getObjectByName("signs:pale") as THREE.Mesh;
     const sm = smoke.material as THREE.MeshBasicMaterial;
@@ -79,12 +79,42 @@ describe("sinais dos achados", () => {
     signs.update(0, here, 0, []);
     expect(pm.color.r).toBeLessThan(dayPale * 0.5);
     signs.update(0, here, 1, []);
-    // a fumaça: acima do corte escuro e abaixo do claro, de dia e de noite
-    for (const t of [TONE_DAY, TONE_NIGHT]) {
-      expect(SMOKE_GREY * EXPOSURE).toBeGreaterThan(t.lo + 0.1);
-      expect(SMOKE_GREY * EXPOSURE).toBeLessThan(t.hi - 0.05);
-    }
-    expect(sm.color.r).toBeCloseTo(SMOKE_GREY, 6);
+    // a fumaça: tinta de dia (abaixo do corte escuro da curva do dia), meio-tom de noite
+    expect(SMOKE_DAY * EXPOSURE).toBeLessThan(TONE_DAY.lo);
+    expect(SMOKE_NIGHT * EXPOSURE).toBeGreaterThan(TONE_NIGHT.lo + 0.1);
+    expect(SMOKE_NIGHT * EXPOSURE).toBeLessThan(TONE_NIGHT.hi - 0.05);
+    expect(sm.color.r).toBeCloseTo(SMOKE_DAY, 6);
+    signs.update(0, here, 0, []);
+    expect(sm.color.r).toBeCloseTo(SMOKE_NIGHT, 6);
+    // o sulco do menir: acento só de noite
+    const groove = (signs.group.getObjectByName("signs:accent") as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    expect(groove.color.r).toBeGreaterThan(0.5);
+    signs.update(0, here, 1, []);
+    expect(groove.color.r).toBeLessThan(0.1);
+  });
+
+  it("cada marco de beira de vale ganha uma vara com duas fitas claras (pano sem luz, 8 triângulos)", () => {
+    const bare = new FindSigns(finds(), allSites());
+    const withMarks = new FindSigns(finds(), allSites(), WAYMARKS);
+    const tris = (f: FindSigns): number => (f.group.getObjectByName("signs:pale") as THREE.Mesh).geometry.getAttribute("position").count / 3;
+    expect(tris(withMarks) - tris(bare)).toBe(WAYMARKS.length * 8);
+  });
+
+  it("miúdo e marco brilham de perto enquanto não foram pegos ou lidos, e apagam depois", () => {
+    const m = { id: 7, x: 30, z: 30, top: 1 };
+    const s2 = new FindSigns([], [], [{ x: 60, z: 60 }], [m]);
+    const beads = s2.group.getObjectByName("signs:beads") as THREE.InstancedMesh;
+    s2.update(0, { x: 31, y: 2, z: 30 }, 1, []);
+    expect(beads.count).toBe(1);
+    s2.update(0, { x: 31, y: 2, z: 30 }, 1, [], [7]);
+    expect(beads.count).toBe(0);
+    s2.update(0, { x: 61, y: 2, z: 60 }, 1, [], [], []);
+    expect(beads.count).toBe(1);
+    s2.update(0, { x: 61, y: 2, z: 60 }, 1, [], [], [0]);
+    expect(beads.count).toBe(0);
+    // id igual em conjuntos diferentes não se confunde: achado 7 aberto não apaga o miúdo 7
+    s2.update(0, { x: 31, y: 2, z: 30 }, 1, [7]);
+    expect(beads.count).toBe(1);
   });
 
   it("nada que se mexe projeta sombra (o mapa de sombra só se refaz quando algo muda)", () => {

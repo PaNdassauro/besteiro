@@ -45,6 +45,9 @@ export const STRUCTURE_SIZE: Record<StructureKind, { w: number; d: number; h: nu
   chest: { w: 1.2, d: 0.8, h: 0.8 },
   banner: { w: 2.4, d: 1.2, h: 6 },
   statue: { w: 1.6, d: 1.6, h: 4 },
+  herb: { w: 1, d: 1, h: 0.6 },
+  bones: { w: 1.3, d: 2.6, h: 0.4 },
+  den: { w: 2.2, d: 2.2, h: 0.9 },
 };
 
 // ---- aleatório e tons ----------------------------------------------------------------------
@@ -1941,6 +1944,47 @@ function statue(s: Structure, m: Builder, r: Rng): void {
 
 // ---- despacho --------------------------------------------------------------------------------
 
+// ---- miúdos: erva, ossada com alforje e toca (achados pequenos, ver `lib/world/minor.ts`) -------------
+
+function herb(s: Structure, m: Builder, r: Rng): void {
+  const { w, h } = s;
+  m.box(w * 0.6, 0.3, w * 0.6, 0, -0.3, 0, r.t(EARTH), { skip: TOP | BOT });
+  // talos finos que abrem em leque, cada um com um botão claro na ponta
+  const n = 7;
+  for (let k = 0; k < n; k++) {
+    const an = (2 * PI * k) / n + r.r(-0.3, 0.3);
+    const lean = r.r(0.12, 0.3) * w;
+    const top = h * r.r(0.75, 1);
+    const tip: V3 = [Math.sin(an) * lean, top, Math.cos(an) * lean];
+    m.bar([Math.sin(an) * 0.04, 0, Math.cos(an) * 0.04], tip, 0.045, r.t(CLOTH));
+    m.box(0.11, 0.1, 0.11, tip[0], top - 0.02, tip[2], 0.92, { skip: BOT });
+  }
+}
+
+function bones(s: Structure, m: Builder, r: Rng): void {
+  const { w } = s;
+  m.box(w * 0.7, 0.3, 1.6, 0, -0.3, 0, r.t(EARTH), { skip: TOP | BOT });
+  skeleton(m, r, 0, -0.3);
+  // o alforje de couro, caído junto ao peito, com a tira e a aba
+  m.at(w * 0.3, 0, -0.35, r.r(-0.4, 0.4), () => {
+    m.prism(0.42, 0.3, 0.3, 0.2, 0.36, 0, 0, 0, r.t(IRON));
+    m.box(0.3, 0.05, 0.16, 0, 0.3, 0.03, r.t(PLANK), { skip: BOT });
+    m.bar([-0.2, 0.08, 0.02], [-0.55, 0.04, 0.3], 0.04, r.t(PLANK));
+  });
+}
+
+function den(s: Structure, m: Builder, r: Rng): void {
+  const { w, d, h } = s;
+  m.box(w * 0.8, 0.3, d * 0.8, 0, -0.3, 0, r.t(EARTH), { skip: TOP | BOT });
+  const top = h * 0.88;
+  m.prism(w * 0.92, d * 0.92, w * 0.5, d * 0.5, top, 0, 0, 0, r.t(EARTH));
+  m.box(w * 0.4, 0.06, d * 0.4, 0, top, 0, r.t(EARTH), { skip: BOT });
+  // a boca escura na frente, com duas pedras de cada lado e ossinhos no chão
+  m.box(0.74, 0.42, 0.2, 0, 0, d * 0.4, HOLE);
+  for (const sx of [-1, 1]) m.chunk(r, r.r(0.22, 0.32), sx * 0.55, 0, d * 0.4 + r.r(-0.05, 0.08), r.t(STONE_DARK), 0.3);
+  m.box(0.14, 0.04, 0.05, r.r(-0.3, 0.3), 0, d * 0.5, r.t(BONE), { ry: r.r(0, PI), skip: BOT });
+}
+
 function assertNever(k: never): never {
   throw new Error(`construção desconhecida: ${String(k)}`);
 }
@@ -2071,6 +2115,15 @@ export function buildStructure(s: Structure): ModelParts {
       break;
     case "statue":
       statue(s, m, r);
+      break;
+    case "herb":
+      herb(s, m, r);
+      break;
+    case "bones":
+      bones(s, m, r);
+      break;
+    case "den":
+      den(s, m, r);
       break;
     default:
       return assertNever(s.kind);

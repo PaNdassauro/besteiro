@@ -11,6 +11,7 @@ import { world } from "../world/world";
 import {
   ACTOR,
   createCombat,
+  flankTurn,
   HIP_SPREAD,
   segCapsule,
   SLAM_R,
@@ -1101,5 +1102,64 @@ describe("quem desiste da caça fica invulnerável e se cura até chegar em casa
     }
     expect(a.state).not.toBe("dead");
     expect(a.returning || a.hp > 30).toBe(true);
+  });
+});
+
+describe("lobo que espreita", () => {
+  const ang = (ax: number, az: number, bx: number, bz: number): number => Math.abs(Math.atan2(ax * bz - az * bx, ax * bx + az * bz));
+
+  it("anda de viés até o bote (0,3 a 0,5 rad da linha até o besteiro), o corpo no rumo em que anda, e chega", () => {
+    for (const seed of [1, 2]) {
+      const r = makeRig(seed);
+      const w = put(r, "lobo", 0, -28);
+      w.alerted = true;
+      const seen: number[] = [];
+      let reached = -1;
+      for (let i = 0; i < 12 * 120 && reached < 0; i++) {
+        const ox = w.pos.x;
+        const oz = w.pos.z;
+        tick(r);
+        const d = Math.hypot(w.pos.x - r.player.pos.x, w.pos.z - r.player.pos.z);
+        if (w.state === "windup") reached = i;
+        else if (d > 8 && d < 20 && i > 100) {
+          const mx = w.pos.x - ox;
+          const mz = w.pos.z - oz;
+          const off = ang(mx, mz, r.player.pos.x - w.pos.x, r.player.pos.z - w.pos.z);
+          seen.push(off);
+          // o corpo aponta pra onde anda (não pro jogador: senão é um caranguejo)
+          const heading = Math.atan2(-mx, -mz);
+          expect(Math.abs(Math.atan2(Math.sin(heading - w.yaw), Math.cos(heading - w.yaw)))).toBeLessThan(0.15);
+        }
+      }
+      expect(seen.length).toBeGreaterThan(60);
+      for (const off of seen) {
+        expect(off).toBeGreaterThan(0.3);
+        expect(off).toBeLessThan(0.5);
+      }
+      expect(reached).toBeGreaterThan(0);
+      expect(reached / 120).toBeLessThan(5); // o viés atrasa a chegada, mas pouco
+    }
+  });
+
+  it("de perto o viés fecha: ao armar o bote o lobo está de frente pro besteiro", () => {
+    const r = makeRig(3);
+    const w = put(r, "lobo", 0, -9);
+    w.alerted = true;
+    for (let i = 0; i < 6 * 120 && w.state !== "windup"; i++) tick(r);
+    expect(w.state).toBe("windup");
+    const want = Math.atan2(-(r.player.pos.x - w.pos.x), -(r.player.pos.z - w.pos.z));
+    expect(Math.abs(Math.atan2(Math.sin(want - w.yaw), Math.cos(want - w.yaw)))).toBeLessThan(0.6);
+  });
+
+  it("o lado da espiral depende da semente do lobo, e a espiral fecha junto do bote", () => {
+    const r = makeRig(1);
+    const a = put(r, "lobo", 0, -20);
+    const b = put(r, "lobo", 5, -20);
+    a.seed = 0;
+    b.seed = 1;
+    expect(flankTurn(a, 20)).toBe(1);
+    expect(flankTurn(b, 20)).toBe(-1);
+    expect(flankTurn(a, ACTOR.lobo.reach + 1.2)).toBe(0);
+    expect(flankTurn(a, ACTOR.lobo.reach + 2.2)).toBeCloseTo(0.5);
   });
 });

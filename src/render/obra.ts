@@ -65,39 +65,63 @@ const cut = (v: number): string => v.toFixed(4);
  */
 export const TONE_NIGHT = { lo: 0.04, hi: 0.95 } as const;
 export const TONE_DAY = { lo: 0.42, hi: 0.72 } as const;
+/**
+ * Teatro de sombras: de dia, gente e bicho além de `far` metros são silhueta de tinta lisa com aro de papel;
+ * aquém de `near` têm o detalhe de sempre (rosto, roupa). Entre os dois, a figura escurece aos poucos.
+ */
+export const PUPPET = { near: 3, far: 6 } as const;
+/**
+ * Tom por área: de dia, uma célula sem traço cujo entorno (5 × 3 células) está a mais desta fração num tom liso
+ * vai junto com ele. Abaixo de ~0,7 come peça fina de duas células; acima de ~0,8 não tira a mancha de uma.
+ */
+export const AREA_SNAP = 0.72;
 /** Um limiar da curva em S pro quanto é dia (0 noite e cripta, 1 sol alto). */
 export function toneAt(night: number, day: number, k: number): number {
   return night + (day - night) * Math.min(1, Math.max(0, k));
 }
 /**
  * A hachura, por escrito. Encosta em sombra de dia caía inteira na tinta lisa: meia tela preta, sem forma.
- * Agora o chão em tinta ganha **curvas de nível** em papel: um traço onde a altura do mundo cruza um múltiplo
- * do passo. O passo dobra a cada dobra de distância (a densidade na tela fica a mesma, e a curva de longe
- * continua na de perto); a curva é presa ao mundo, então não nada quando a câmera vira. Chão plano quase não
- * cruza curva e fica liso; só o relevo leva (árvore, pedra e casa seguem massa de tinta, e se soltam da encosta).
+ * Agora a serra em tinta ganha **curvas de nível** em papel: um traço onde a altura do mundo cruza um múltiplo
+ * do passo. O passo dobra a cada dobra de distância (a densidade na tela fica a mesma); a curva que não existe
+ * na oitava seguinte vai rareando ao longo da oitava, em vez de sumir num anel em volta do jogador. A curva é
+ * presa ao mundo (altura e posição, nada da câmera), então não nada quando a cabeça vira.
+ * **Só de longe**: de perto as curvas abrem em leque pro ponto de fuga e viram chuva; o chão em sombra perto
+ * do jogador segue massa de tinta. Chão plano não leva; árvore, pedra e casa seguem massa e se soltam da serra.
  */
 export const HATCH = {
   /** altura entre curvas, por metro de distância (antes de arredondar pra potência de 2) */
-  step: 0.11,
-  /** fração de cada curva que é traço (o resto é falha): encosta suave fica mais falhada */
-  duty: 0.75,
+  step: 0.16,
+  /** fração de cada curva que é traço (o resto é falha) */
+  duty: 0.9,
+  /** antes disto não há hachura (entra aos poucos, de 0,6× a 1,4× deste valor) */
+  near: 40,
   /** além disto a encosta volta a ser massa lisa; a serra do outro lado do vale ainda leva (a 300–500 m ela enche a tela) */
   far: 900,
   /** componente "pra cima" da normal acima da qual o chão é plano demais pra hachura */
   flat: 0.97,
+  /** comprimento (m) de cada trecho da curva que pode falhar */
+  dash: 9,
 } as const;
 /** O passo entre curvas de nível a uma distância: potência de 2, pra curva de longe cair em cima da de perto. */
 export function contourStep(dist: number, step: number = HATCH.step): number {
   return 2 ** Math.floor(Math.log2(Math.max(dist * step, 0.125)));
 }
-/** Material de geometria do relevo (`userData.geoMaterial` dos ladrilhos do chão). */
-export const GROUND_GEO_MATERIAL = new THREE.MeshNormalMaterial({
-  side: THREE.FrontSide,
-  transparent: true,
-  forceSinglePass: true,
-  opacity: GROUND_ALPHA,
-  blending: THREE.NoBlending,
-});
+/** Troca, no shader de normais do three, o "alfa = 1" do material opaco pela marca da classe. Falha alto se o three mudar. */
+export function stampAlpha(fragment: string, alpha: number): string {
+  const out = fragment.replace(/#ifdef OPAQUE\s+gl_FragColor\.a = 1\.0;\s+#endif/, `gl_FragColor.a = ${alpha.toFixed(4)};`);
+  if (out === fragment) throw new Error("obra: o shader de normais do three mudou; a marca de alfa do chão não entrou");
+  return out;
+}
+/**
+ * Material de geometria do relevo (`userData.geoMaterial` dos ladrilhos do chão). **Opaco**, com a marca escrita
+ * no shader: como "transparente" o relevo ia pro fim da fila, de trás pra frente, e nada atrás do morro era
+ * rejeitado cedo.
+ */
+export const GROUND_GEO_MATERIAL = new THREE.MeshNormalMaterial({ side: THREE.FrontSide });
+GROUND_GEO_MATERIAL.onBeforeCompile = (shader) => {
+  shader.fragmentShader = stampAlpha(shader.fragmentShader, GROUND_ALPHA);
+};
+GROUND_GEO_MATERIAL.customProgramCacheKey = () => "geo-chao";
 /** Material de geometria de inimigo em combate e do dragão: figura com aro em acento. */
 export const HOSTILE_GEO_MATERIAL = new THREE.MeshNormalMaterial({
   side: THREE.DoubleSide,
@@ -237,6 +261,14 @@ uniform float hatchStep;
 uniform float hatchDuty;
 uniform float hatchFar;
 uniform float hatchFlat;
+uniform float hatchNear;
+uniform float hatchDash;
+uniform float skyLo; // o céu usa sempre a curva dura, e depois vira dois tons lisos
+uniform float skyHi;
+uniform float puppet; // 0 sem teatro de sombras .. 1 dia claro
+uniform float puppetNear; // até aqui a figura tem detalhe; depois de puppetFar é silhueta
+uniform float puppetFar;
+uniform float waterInk; // 1 = a água é tinta com brilhos de papel também de dia (papel liso de dia lia como areia)
 uniform mat3 camRot; // rotação da câmera (espaço da câmera → mundo)
 uniform vec3 camPos;
 uniform vec2 tanFov; // tangente do meio ângulo de visão (x, y)
@@ -338,52 +370,82 @@ void main() {
   float accent = step(0.6, mx - mn) * step(0.6, mx);
   float lum = dot(c, vec3(0.299, 0.587, 0.114));
   // curva em S: luz vira luz, sombra vira sombra, o meio fica pro pontilhado
-  float v = smoothstep(lo, hi, pow(clamp(lum * exposure, 0.0, 1.0), gamma));
   float dist = 1.0 / max(invDepth(q), 1e-6);
+  bool sky = dist > clip.y * 0.98;
+  float v = smoothstep(sky ? skyLo : lo, sky ? skyHi : hi, pow(clamp(lum * exposure, 0.0, 1.0), gamma));
+  // o céu é chapado: papel ou tinta, com a fronteira onde o degradê cruza o meio (nada de grade de marcas no ar)
+  if (sky) v = step(0.5, v);
   // preto é preto e branco é branco: o pontilhado só vive no meio, e some com a distância
   float mid = step(black, v) * step(v, 1.0 - black);
   float calm = 1.0 - smoothstep(calmNear, calmFar, dist);
   v = clamp(v + (bayer4(p) - 0.5) * dither * mid * calm, 0.0, 1.0);
+  // ao longe o meio-tom acaba: a curva aperta até virar dois tons lisos (a serra na névoa do crepúsculo era uma
+  // parede de marcas que se lia como "céu em grade")
+  float wide = mix(0.5, 0.03, smoothstep(calmNear, calmFar, dist));
+  if (!sky) v = clamp((v - 0.5) / (2.0 * wide) + 0.5, 0.0, 1.0);
   if (v < black) v = 0.0;
   if (v > 1.0 - black) v = 1.0;
+  // teatro de sombras: de dia, gente e bicho a mais de uns passos são silhueta de tinta lisa, sem risco por
+  // dentro (o aro de papel os solta do fundo; olho e golpe armado seguem em acento). Com as quinas das 13 peças
+  // do lobo desenhadas, ele era um borrão de colchetes: três rodadas de "atirando em manchas"
+  float shade = 0.0;
+  if (puppet > 0.01 && accent < 0.5 && mark(q) > 0.5) {
+    shade = puppet * smoothstep(puppetNear, puppetFar, dist);
+    v = min(v, 1.0 - shade);
+  }
   float held = step(${cut(GEO_CUTS.figureHi)}, texelFetch(tNormal, q, 0).a) * step(texelFetch(tNormal, q, 0).a, ${cut(GEO_CUTS.heldHi)});
+  // a besta de dia é papel com contorno de tinta: em tinta era a maior massa preta da tela
+  if (held > 0.5 && day > 0.45) v = 1.0;
   // de perto e de dia, o escuro guarda um grão (a besta, silhueta chapada, fica de fora)
   v = max(v, nearFloor * (1.0 - smoothstep(calmNear * 0.5, calmNear * 1.4, dist)) * (1.0 - held));
 
   float line = 0.0;
-  // hachura: chão em tinta ganha curvas de nível em papel (ver HATCH)
+  // hachura: a serra em tinta ganha curvas de nível em papel (ver HATCH)
   bool hatched = false;
-  if (hatch > 0.01 && v <= 0.0 && dist < hatchFar && groundAt(q)) {
+  if (hatch > 0.01 && v <= 0.0 && dist > hatchNear * 0.6 && dist < hatchFar && groundAt(q)) {
     hatched = true;
-    float up = dot(camRot[1], nrm(q));
+    // "pra cima" do mundo: a normal sai do passe de geometria no espaço da câmera
+    float up = (camRot * nrm(q)).y;
     if (up < hatchFlat) {
-      float h = exp2(floor(log2(max(dist * hatchStep, 0.125))));
+      float t = log2(max(dist * hatchStep, 0.125));
+      float h = exp2(floor(t));
       float w0 = invDepth(q);
       vec3 P = worldAt(q, w0);
-      float band = floor(P.y / h);
+      float b0 = floor(P.y / h);
       ivec2 qu = q + ivec2(0, 2);
       ivec2 qr = q + ivec2(2, 0);
       float wu = invDepth(qu);
       float wr = invDepth(qr);
       // cruza uma curva entre esta amostra e a de cima ou a do lado (do mesmo pano de chão): traço de uma amostra
-      bool cross = (groundAt(qu) && abs(wu - w0) < w0 * 0.12 && floor(worldAt(qu, wu).y / h) != band) ||
-                   (groundAt(qr) && abs(wr - w0) < w0 * 0.12 && floor(worldAt(qr, wr).y / h) != band);
-      if (cross) {
-        // falhas ao longo da curva, presas ao mundo; mais falhada na encosta suave e lá longe
-        float along = floor((P.x + P.z * 0.6) / (h * 2.5));
-        float steep = smoothstep(hatchFlat, 0.55, up);
-        float fadeFar = 1.0 - smoothstep(hatchFar * 0.6, hatchFar, dist);
-        if (hash21(vec2(along, band)) < hatchDuty * hatch * mix(0.45, 1.0, steep) * fadeFar) line = 1.0;
+      float k = -1e9;
+      if (groundAt(qu) && abs(wu - w0) < w0 * 0.12) {
+        float bu = floor(worldAt(qu, wu).y / h);
+        if (bu != b0) k = max(b0, bu);
+      }
+      if (k < -1e8 && groundAt(qr) && abs(wr - w0) < w0 * 0.12) {
+        float br = floor(worldAt(qr, wr).y / h);
+        if (br != b0) k = max(b0, br);
+      }
+      if (k > -1e8) {
+        float keep = hatchDuty * hatch;
+        keep *= smoothstep(hatchNear * 0.6, hatchNear * 1.4, dist) * (1.0 - smoothstep(hatchFar * 0.6, hatchFar, dist));
+        keep *= mix(0.6, 1.0, smoothstep(hatchFlat, 0.6, up));
+        // curva ímpar não existe na oitava seguinte: vai rareando ao longo desta, em vez de acabar num anel
+        if (mod(k, 2.0) > 0.5) keep *= 1.0 - smoothstep(0.25, 0.85, fract(t));
+        // as falhas são da curva (altura em metros e posição no mundo), não da oitava nem da câmera
+        float along = floor((P.x + P.z * 0.6) / hatchDash);
+        if (hash21(vec2(along, k * h)) < keep) line = 1.0;
       }
     }
   }
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
     line = 1.0;
   }
+  if (shade > 0.5) line = 0.0;
   // água: tom liso (papel de dia, tinta de noite) e traços horizontais que correm e rareiam com a distância
   bool water = waterAt(q);
   if (water) {
-    v = day > 0.45 ? 1.0 : 0.0;
+    v = day > 0.45 && waterInk < 0.5 ? 1.0 : 0.0;
     accent = 0.0;
     ivec2 cw = ivec2(p.x / ${SUB_X}, p.y / ${SUB_Y});
     int sub = p.y - cw.y * ${SUB_Y};
@@ -406,9 +468,12 @@ void main() {
       accent = ring > 1.5 ? 1.0 : 0.0;
     }
   }
-  // alfa: 1 = de perto (todo glifo de traço), 0,5 = meia distância (meio-tom em xadrez), 0 = longe, céu e água
+  // alfa: distância (0,9 perto: todo glifo de traço; 0,5 meia distância; 0,1 longe e céu; 0 água) + 0,1 se a
+  // amostra é de figura, da besta ou de acento: o tom por área do casamento não mexe nelas
   // (chão hachurado nunca conta como "de perto": curva de nível é traço simples, colchete ali vira texto solto)
-  gl_FragColor = vec4(v, accent, line, water ? 0.0 : dist < simpleFar && !hatched ? 1.0 : dist < (calmNear + calmFar) * 0.45 ? 0.5 : 0.0);
+  float keepTone = (mark(q) > 0.5 || held > 0.5 || accent > 0.5) ? 0.1 : 0.0;
+  float zone = dist < simpleFar && !hatched ? 0.9 : dist < (calmNear + calmFar) * 0.45 ? 0.5 : 0.1;
+  gl_FragColor = vec4(v, accent, line, water ? 0.0 : zone + keepTone);
 }`;
 
 const MATCH = /* glsl */ `
@@ -421,6 +486,8 @@ uniform float flatness; // fração da célula em contorno acima da qual é borr
 uniform float cellDither; // pontilhado ordenado entre glifos vizinhos da rampa, por célula
 uniform float polDither; // faixa de tom em que a polaridade alterna entre células vizinhas (o cinza de 50%)
 uniform float rampGamma; // curva da densidade de marca (1 = linear)
+uniform float area; // 0 sem tom por área .. 1 de dia
+uniform float areaSnap; // fração da vizinhança num tom liso a partir da qual a célula sem traço vai junto
 
 void main() {
   ivec2 cell = ivec2(gl_FragCoord.xy);
@@ -431,6 +498,7 @@ void main() {
   float lines = 0.0;
   float near = 0.0;
   float midN = 0.0;
+  float prot = 0.0;
   for (int r = 0; r < ${SUB_Y}; r++) {
     // linha r do glifo (de cima) = linha ${SUB_Y - 1} - r do alvo (que cresce pra cima)
     int y = cell.y * ${SUB_Y} + ${SUB_Y - 1} - r;
@@ -443,6 +511,7 @@ void main() {
       acc += t.g;
       near += step(0.75, t.a);
       midN += step(0.25, t.a);
+      prot += (t.a > 0.95 || (t.a > 0.55 && t.a < 0.75) || (t.a > 0.15 && t.a < 0.35)) ? 1.0 : 0.0;
     }
     p[r] = row;
     l[r] = lrow;
@@ -462,6 +531,24 @@ void main() {
   float inv = mean + th * pol >= 0.5 && acc < 0.12 ? 1.0 : 0.0;
   // sem contorno na célula (ou contorno demais, um borrão de detalhe): tom pela rampa
   if (lines < 1.5 || lines > ${SUB_X * SUB_Y}.0 * flatness) {
+    // tom por área: de dia, célula sem traço num entorno quase todo de um tom liso vai junto com ele.
+    // A curva dura decide célula a célula e deixava manchas do tamanho de uma letra (o chiado de antes, em outra
+    // forma); assim a mancha solta some e a massa fica massa. Figura, besta e acento ficam de fora.
+    if (area > 0.01 && prot < 0.5 && acc < 0.02) {
+      ivec2 last = textureSize(tPrep, 0) - 1;
+      float sum = 0.0;
+      for (int dy = -1; dy <= 1; dy++) {
+        for (int dx = -2; dx <= 2; dx++) {
+          ivec2 o = (cell + ivec2(dx, dy)) * ivec2(${SUB_X}, ${SUB_Y});
+          // 6 das 24 amostras de cada célula vizinha (uma por linha, em diagonal) bastam pra média
+          for (int r = 0; r < ${SUB_Y}; r++) sum += texelFetch(tPrep, clamp(o + ivec2(r & 3, r), ivec2(0), last), 0).r;
+        }
+      }
+      float around = sum / ${15 * SUB_Y}.0;
+      if (around > areaSnap) mean = 1.0;
+      else if (around < 1.0 - areaSnap) mean = 0.0;
+      inv = mean >= 0.5 ? 1.0 : 0.0;
+    }
     // densidade de marca: 0 no tom liso (preto ou branco), 1 no meio-tom
     // (curva: a maior parte do cinza fica nas marcas mais leves)
     float d = pow(clamp((inv > 0.5 ? 1.0 - mean : mean) * 2.0, 0.0, 1.0), rampGamma);
@@ -531,12 +618,14 @@ void main() {
   fg = mix(fg, accentColor, rim * focus * 0.7);
   // o dano fica nos cantos e nas bordas: no meio da tela é onde está quem bateu
   vec2 qe = q * vec2(1.0, 1.25);
-  float side = dot(hurtDir, hurtDir) > 0.01 ? 0.25 + 0.75 * smoothstep(-0.1, 0.9, dot(normalize(qe + 1e-5), hurtDir)) : 1.0;
-  float hurtAmt = hurt * 0.85 * side * smoothstep(0.5, 0.86, length(qe));
+  // com direção, a moldura é uma faixa só, do lado de onde veio o golpe (em volta inteira ninguém lia o lado)
+  bool sided = dot(hurtDir, hurtDir) > 0.01;
+  float side = sided ? smoothstep(0.35, 0.9, dot(normalize(qe + 1e-5), hurtDir)) : 1.0;
+  float hurtAmt = hurt * 0.85 * side * smoothstep(sided ? 0.3 : 0.5, 0.86, length(qe));
   fg = mix(fg, accentColor, hurtAmt);
   // no escuro quase não há marca pra tingir: ali a moldura do dano semeia cruzes em acento nas células de tinta
   float seed = fract(sin(dot(cell, vec2(127.1, 311.7))) * 43758.5453);
-  if (cs.a <= 0.5 && seed < hurtAmt * 0.9) {
+  if (cs.a <= 0.5 && seed < hurtAmt * (sided ? 1.6 : 0.9)) {
     m = max(m, glyph(${SHAPE_GLYPHS.indexOf("+")}.0, cu));
     fg = accentColor;
   }
@@ -585,7 +674,15 @@ type TuneKey =
   | "hatchStep"
   | "hatchDuty"
   | "hatchFar"
-  | "hatchFlat";
+  | "hatchFlat"
+  | "hatchNear"
+  | "hatchDash"
+  | "waterInk"
+  | "puppet"
+  | "puppetNear"
+  | "puppetFar"
+  | "area"
+  | "areaSnap";
 
 export class ObraPass {
   private scene: THREE.WebGLRenderTarget;
@@ -596,6 +693,10 @@ export class ObraPass {
   private nearFloorDay = 0;
   /** Quanto de hachura com sol a pino (0 desliga; `?tune=hatch:0`). */
   private hatchDay = 1;
+  /** Quanto de tom por área com sol a pino (0 desliga; `?tune=area:0`). */
+  private areaDay = 1;
+  /** Quanto de teatro de sombras com sol a pino (0 desliga; `?tune=puppet:0`). */
+  private puppetDay = 1;
   private rot4 = new THREE.Matrix4();
   /** Curva de tom: de noite larga (o pouco de luz vira pontilhado), de dia dura (ver `TONE_DAY`). */
   private tone: { lo: number; hi: number; loDay: number; hiDay: number } = { lo: TONE_NIGHT.lo, hi: TONE_NIGHT.hi, loDay: TONE_DAY.lo, hiDay: TONE_DAY.hi };
@@ -679,6 +780,15 @@ export class ObraPass {
         hatchDuty: { value: HATCH.duty },
         hatchFar: { value: HATCH.far },
         hatchFlat: { value: HATCH.flat },
+        hatchNear: { value: HATCH.near },
+        hatchDash: { value: HATCH.dash },
+        skyLo: { value: TONE_DAY.lo },
+        skyHi: { value: TONE_DAY.hi },
+        waterInk: { value: 1 },
+        // `puppet` é reescrito a cada quadro (só de dia)
+        puppet: { value: 0 },
+        puppetNear: { value: PUPPET.near },
+        puppetFar: { value: PUPPET.far },
         camRot: { value: new THREE.Matrix3() },
         camPos: { value: new THREE.Vector3() },
         tanFov: { value: new THREE.Vector2(1, 1) },
@@ -700,6 +810,9 @@ export class ObraPass {
         cellDither: { value: 0 },
         polDither: { value: 0 },
         rampGamma: { value: 1.0 },
+        // `area` é reescrito a cada quadro (só de dia)
+        area: { value: 0 },
+        areaSnap: { value: AREA_SNAP },
       },
     });
     this.finalMat = new THREE.ShaderMaterial({
@@ -747,6 +860,14 @@ export class ObraPass {
       }
       if (name === "hatch") {
         this.hatchDay = v;
+        continue;
+      }
+      if (name === "area") {
+        this.areaDay = v;
+        continue;
+      }
+      if (name === "puppet") {
+        this.puppetDay = v;
         continue;
       }
       if (name === "lo" || name === "hi" || name === "loDay" || name === "hiDay") {
@@ -829,6 +950,10 @@ export class ObraPass {
     pu.day.value = frame.day;
     // a hachura é coisa do dia: no crepúsculo e de noite a encosta volta a ser massa (a noite já tem o meio-tom)
     pu.hatch.value = this.hatchDay * Math.min(1, Math.max(0, (frame.day - 0.35) / 0.4));
+    // o tom por área também: de noite a mancha solta é a luz da tocha, e é ela que conta
+    const dayK = Math.min(1, Math.max(0, (frame.day - 0.35) / 0.4));
+    this.matchMat.uniforms.area.value = this.areaDay * dayK;
+    pu.puppet.value = this.puppetDay * dayK;
     (pu.camRot.value as THREE.Matrix3).setFromMatrix4(this.rot4.extractRotation(camera.matrixWorld));
     (pu.camPos.value as THREE.Vector3).setFromMatrixPosition(camera.matrixWorld);
     const tanY = Math.tan((camera.fov * Math.PI) / 360) / camera.zoom;

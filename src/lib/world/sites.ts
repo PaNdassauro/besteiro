@@ -2,6 +2,7 @@ import { place, PLACES, ROADS, bridgeSpots, LAKE, roadDist, type PlaceId, type P
 import { hash2 } from "./noise";
 import { groundAt, waterLevel } from "./field";
 import { finds, type Find } from "./finds";
+import { MINOR_PIECE, minors } from "./minor";
 import { lakeRadius, riverAt } from "./terrain";
 import type { Structure, StructureKind } from "./types";
 
@@ -46,13 +47,21 @@ export const SIZE: Record<StructureKind, { w: number; d: number; h: number }> = 
   chest: { w: 1.2, d: 0.8, h: 0.8 },
   banner: { w: 2.4, d: 1.2, h: 6 },
   statue: { w: 1.6, d: 1.6, h: 4 },
+  herb: { w: 1, d: 1, h: 0.6 },
+  bones: { w: 1.3, d: 2.6, h: 0.4 },
+  den: { w: 2.2, d: 2.2, h: 0.9 },
 };
 
 /**
  * Construção com o lugar a que pertence (pra NPC, missão e descoberta). `place` é null fora de
  * qualquer lugar de `PLACES`; os achados de `finds.ts` ficam em null e guardam o `id` em `find`.
  */
-export type Site = Structure & { place: PlaceId | null; find?: number };
+export type Site = Structure & {
+  place: PlaceId | null;
+  find?: number;
+  /** Coisa pequena de pegar ou ler (miúdo, marco): o desenho a recorta do chão como recorta gente e bicho. */
+  cut?: true;
+};
 
 /** Giro que faz a frente (+z local) olhar de (x, z) para (tx, tz). */
 export const faceTo = (x: number, z: number, tx: number, tz: number): number => Math.atan2(tx - x, tz - z);
@@ -601,8 +610,8 @@ function findSites(b: Builder, f: Find): void {
 
 /**
  * Marcos de beira de vale: peças pequenas postas onde a medida de densidade (`src/lib/density.ts`) achou buraco,
- * isto é, chão pisável a mais de 80 m de qualquer coisa. Nada pra abrir nem pra ler: só o vale dizendo que
- * alguém passou por ali. Cada tipo é um arranjo de peças que já existem.
+ * isto é, chão pisável a mais de 80 m de qualquer coisa. Cada um tem uma inscrição pra ler (E, índice em
+ * `WAYMARKS` = `marco.<i>` em `rpg/lore.ts`, prêmio em `rpg/minorRewards.ts`). Cada tipo é um arranjo de peças que já existem.
  */
 export type WaymarkKind = "moledro" | "menir" | "ruina" | "estatua" | "varal" | "cova";
 export const WAYMARKS: readonly { x: number; z: number; kind: WaymarkKind }[] = [
@@ -627,8 +636,9 @@ function waymarks(b: Builder): void {
     const phi = faceTo(m.x, m.z, 0, 0);
     const fx = Math.sin(phi);
     const fz = Math.cos(phi);
-    const put = (kind: StructureKind, f: number, r: number, rot: number, size: Partial<{ w: number; d: number; h: number }> = {}): Site =>
-      b.put(kind, m.x + fx * f + fz * r, m.z + fz * f - fx * r, rot, size);
+    const put = (kind: StructureKind, f: number, r: number, rot: number, size: Partial<{ w: number; d: number; h: number }> = {}): void => {
+      b.put(kind, m.x + fx * f + fz * r, m.z + fz * f - fx * r, rot, size).cut = true;
+    };
     switch (m.kind) {
       case "moledro":
         put("cairn", 0, 0, phi);
@@ -659,6 +669,15 @@ function waymarks(b: Builder): void {
   }
 }
 
+/** Os miúdos (`minor.ts`): uma peça pequena em cada ponto, girada por um sorteio fixo do `id`. */
+function minorSites(b: Builder): void {
+  b.for(null);
+  for (const m of minors()) {
+    const { piece, ...size } = MINOR_PIECE[m.kind];
+    b.put(piece, m.x, m.z, hash2(m.id, 5, 91) * 2 * Math.PI, size).cut = true;
+  }
+}
+
 let cache: Site[] | null = null;
 
 /** Todas as construções de Brumafria, sempre as mesmas. */
@@ -669,6 +688,7 @@ export function allSites(): Site[] {
   sites(b);
   for (const f of finds()) findSites(b, f);
   waymarks(b);
+  minorSites(b);
   cache = b.out;
   return cache;
 }

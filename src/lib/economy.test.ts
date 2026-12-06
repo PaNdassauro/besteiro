@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { chestGold, createOverworld, respawnsAt } from "./overworld";
 import type { ActorKind } from "./rpg/actors";
+import { MEDIAN_BOT } from "./bot";
+import { botDuel, loadoutAt, valleyXp } from "./duelBot";
 import { expectedDamage, GAME_DAYS_LIVED, potionsBought, shrinePotions, type FoeGroup } from "./rpg/potionModel";
 import {
   BESTA_PRICES,
@@ -16,6 +18,8 @@ import {
 import { T } from "./tuning";
 import { crypt } from "./world/crypt";
 import { finds } from "./world/finds";
+import { minors } from "./world/minor";
+import { ALFORJE_GOLD, ERVAS_PER_FLASK, MARCOS_FLASKS } from "./rpg/minorRewards";
 
 /** Ouro médio que um tipo de inimigo solta (média de muitas sementes da tabela real). */
 function avgDrop(kind: string): number {
@@ -41,7 +45,31 @@ function foeGroups(): FoeGroup[] {
     g.n++;
     groups.set(key, g);
   }
+  // a tocaia da carta (2 bandidos e 1 arqueiro, nascem quando se recebe a carta) não está no mundo na largada
+  for (const [kind, n] of [["bandido", 2], ["arqueiro", 1]] as const) {
+    const g = groups.get(`${kind}:1`) ?? { kind, n: 0, fights: 1 };
+    g.n += n;
+    groups.set(`${kind}:1`, g);
+  }
   return [...groups.values()];
+}
+
+/** Rodadas da linhagem que uma partida joga (o jogador mediano para antes do fim) e sementes de cada medida. */
+const DRAGON_ROUNDS_PLAYED = 3;
+const DUEL_SEEDS = [1, 2, 3, 4];
+/**
+ * MEDIDO: dano médio que o bot MEDIANO da arena (reação 0,25 s, erra 1 esquiva em 5, mira com ~3° de erro: `bot.ts`)
+ * leva em cada duelo das rodadas 1..DRAGON_ROUNDS_PLAYED, com o equipamento que o besteiro teria na rodada
+ * (`loadoutAt`: nível, vantagens, Bram, Manopla e couraça já descontados no dano). Sem fator de palpite.
+ */
+function dragonDamage(): number {
+  const baseXp = valleyXp(createOverworld().combat.actors.map((a) => a.kind));
+  let total = 0;
+  for (let round = 1; round <= DRAGON_ROUNDS_PLAYED; round++) {
+    const load = loadoutAt(round, baseXp);
+    total += DUEL_SEEDS.reduce((a, seed) => a + botDuel(round, seed, load, MEDIAN_BOT).damage, 0) / DUEL_SEEDS.length;
+  }
+  return total;
 }
 
 /** Poções que o saque dá numa partida: bandidos e arqueiros abatidos (cada abate conta) × chance média de soltar. */
@@ -54,11 +82,14 @@ function lootPotions(groups: readonly FoeGroup[]): number {
 }
 
 /**
- * Poções que uma partida inteira COMPRA, saídas do modelo de `rpg/potionModel.ts` (dano esperado do mundo real
- * ÷ cura da poção, menos o santuário em `GAME_DAYS_LIVED` dias vividos e o saque). Arredondado: poção é inteira.
+ * Poções que uma partida inteira COMPRA, saídas do modelo de `rpg/potionModel.ts`. Medido: o dano do duelo do
+ * dragão (bot mediano da arena). Suposto: os golpes que um mediano leva dos inimigos do vale (`HITS_TAKEN_PER_FOE`), que o
+ * dano do vale vem antes da Manopla (conta cheio, a favor da poção), os dias vividos e as visitas ao santuário.
+ * Arredondado: poção é inteira.
  */
 const GROUPS = foeGroups();
-const POTIONS_BOUGHT = Math.round(potionsBought(GROUPS, { days: GAME_DAYS_LIVED, lootPotions: lootPotions(GROUPS) }));
+const DRAGON_DAMAGE = dragonDamage();
+const POTIONS_BOUGHT = Math.round(potionsBought(GROUPS, { days: GAME_DAYS_LIVED, lootPotions: lootPotions(GROUPS), extraDamage: DRAGON_DAMAGE }));
 
 type SealPath = "devolver" | "vender";
 
@@ -73,6 +104,11 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
     else kills += avgDrop(a.kind);
   }
   kills += 2 * avgDrop("bandido") + avgDrop("arqueiro"); // a emboscada da carta
+  // miúdos e marcos: o ouro do alforje e os frascos que de graça deixam de se comprar (ervas e o prêmio dos 12 marcos), ao preço da poção
+  const potionPrice = path === "vender" ? POTION_PRICE_ANGRY : POTION_PRICE_FRIEND;
+  const miudos = minors();
+  const alforjes = miudos.filter((m) => m.kind === "alforje").length;
+  const ervas = miudos.filter((m) => m.kind === "erva").length;
   const parts = {
     missoes: QUEST_GOLD.linhagem + (path === "vender" ? QUEST_GOLD.selovendido : QUEST_GOLD.selo) + QUEST_GOLD.peles + QUEST_GOLD.carta,
     achados: finds().length * avgChest,
@@ -81,6 +117,8 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
     abates: kills,
     matilha: respawning, // quem renasce, até o teto de abates
     dragao: DRAGON_GOLD, // só o primeiro: cada um da linhagem paga os mesmos 120 (ver overworld.rules.test.ts)
+    miudos: alforjes * ALFORJE_GOLD + Math.floor(ervas / ERVAS_PER_FLASK) * potionPrice, // aljava e toca pagam virote e XP: fora da conta
+    marcos: MARCOS_FLASKS * potionPrice, // ler os 12 marcos: +1 frasco máximo, que vem cheio
   };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts };
 }
@@ -123,6 +161,13 @@ describe("economia do ouro", () => {
     expect(Object.keys(sinks("vender").parts)).not.toContain("virotes");
   });
 
+  it.each(PATHS)("selo: %s. miúdos e marcos entram na renda e pagam pouco (menos de 10% dela): aljava e toca só dão virote e XP", (path) => {
+    const inc = income(path);
+    expect(inc.parts.miudos).toBeGreaterThan(0);
+    expect(inc.parts.marcos).toBeGreaterThan(0);
+    expect((inc.parts.miudos + inc.parts.marcos) / inc.total).toBeLessThan(0.1);
+  });
+
   it("o modelo de poções: dano esperado ÷ cura, menos o santuário em dias vividos, dá um número positivo e abaixo do que se precisaria sem santuário", () => {
     const damage = expectedDamage(GROUPS);
     const semSantuario = Math.round(damage / T.flaskHeal);
@@ -138,7 +183,7 @@ describe("economia do ouro", () => {
   const dago = (m: number): number => QUEST_GOLD.selovendido - POTION_PRICE_ANGRY * m;
 
   it("o ponto de empate do selo sai dos preços (não de um número escolhido)", () => {
-    // 80 − 20·(M−2) = 190 − 30·M  →  M = (190 − 80 − 40) / (30 − 20)
+    // 80 − 20·(M−2) = 220 − 30·M  →  M = (220 − 80 − 40) / (30 − 20)
     const empate = (QUEST_GOLD.selovendido - QUEST_GOLD.selo - 2 * POTION_PRICE_FRIEND) / (POTION_PRICE_ANGRY - POTION_PRICE_FRIEND);
     expect(empate).toBe(SEAL_BREAK_EVEN_POTIONS);
     expect(Math.abs(saga(empate) - dago(empate))).toBeLessThanOrEqual(5);
@@ -164,7 +209,7 @@ describe("economia do ouro", () => {
   it("os reforços da besta custam 100, 220 e 320, a poção 25 (20 pra amiga de Sága, 30 pra quem vendeu o selo) e o dragão paga 120 fixos", () => {
     expect([...BESTA_PRICES]).toEqual([100, 220, 320]);
     expect([POTION_PRICE, POTION_PRICE_FRIEND, POTION_PRICE_ANGRY]).toEqual([25, 20, 30]);
-    expect(QUEST_GOLD.selovendido).toBe(190);
+    expect(QUEST_GOLD.selovendido).toBe(220);
     expect(DRAGON_GOLD).toBe(120);
   });
 });

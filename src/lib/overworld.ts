@@ -15,6 +15,7 @@ import {
   type Combat,
   type CombatEvent,
 } from "./rpg/actors";
+import { minorReward, marcoReward } from "./rpg/minorRewards";
 import { findReward } from "./rpg/rewards";
 import {
   addItem,
@@ -44,7 +45,8 @@ import { barrowDoor, crypt, CRYPT_ENV, CRYPT_Y } from "./world/crypt";
 import { groundAt, waterLevel } from "./world/field";
 import { finds, type Find } from "./world/finds";
 import { HALF, PLACES, place, type PlaceId } from "./world/layout";
-import { allSites } from "./world/sites";
+import { MINOR_LABEL, MINOR_REACH, minors } from "./world/minor";
+import { allSites, WAYMARKS } from "./world/sites";
 import { world } from "./world/world";
 
 /** Onde o besteiro está: o vale, dentro do Túmulo de Ossofundo, ou no duelo com o dragão no cume. */
@@ -71,7 +73,11 @@ export type Prompt =
   /** `used`: este santuário já deu a água hoje (volta amanhã). */
   | { kind: "shrine"; label: string; used?: boolean }
   | { kind: "chest"; label: string; id: number }
-  | { kind: "find"; label: string; find: Find };
+  | { kind: "find"; label: string; find: Find }
+  /** `id`: índice em `WAYMARKS` (a inscrição de um marco de beira de vale). */
+  | { kind: "waymark"; label: string; id: number }
+  /** `id`: o `id` de `minors()` (um achado pequeno). */
+  | { kind: "minor"; label: string; id: number };
 
 /** Quem caiu: lobo e bandido de estrada (ver `respawnsAt`) voltam dias depois, longe dos olhos do besteiro. */
 export type Fallen = { origin: number; kind: ActorKind; x: number; z: number; t: number };
@@ -101,6 +107,10 @@ export type Overworld = {
   at: PlaceId | null;
   opened: number[]; // baús da cripta já abertos
   found: number[]; // achados já revirados
+  /** Marcos de beira de vale já lidos (índices de `WAYMARKS`). */
+  marksRead: number[];
+  /** Miúdos já pegos (ids de `minors()`). */
+  minorsTaken: number[];
   /** Virotes cravados em cada bicho vivo (voltam no saque). */
   stuck: Record<number, number>;
   /** Ator → índice de nascença (quem renasce guarda o de quem substitui; -1 não renasce). */
@@ -114,8 +124,8 @@ export type Overworld = {
   events: WorldEvent[];
   /** Dia do relógio (0 no começo; vira na meia-noite, esperando ou não). Só conta o calendário: não renova santuário. */
   day: number;
-  /** Santuário (índice em `shrines()`, como texto) → `time` em que deu a água. Renova depois de um dia vivido (`SHRINE_RENEW_SECONDS`). */
-  shrineAt: Record<string, number>;
+  /** `time` em que algum santuário deu a água (null: nunca). Um relógio só pra todos; renova depois de um dia vivido (`SHRINE_RENEW_SECONDS`). */
+  shrineAt: number | null;
   /** Hora do fim do passo anterior (acha a virada do dia, mesmo quando `T` pula uma hora). Não se salva. */
   prevHours: number;
 };
@@ -225,6 +235,8 @@ export function createOverworld(seed = 1): Overworld {
     at: null,
     opened: [],
     found: [],
+    marksRead: [],
+    minorsTaken: [],
     stuck: {},
     origin,
     fallen: [],
@@ -234,7 +246,7 @@ export function createOverworld(seed = 1): Overworld {
     rng: seed * 7919 + 13,
     events: [],
     day: 0,
-    shrineAt: {},
+    shrineAt: null,
     prevHours: START_HOURS,
   };
 }
@@ -307,7 +319,7 @@ function freeSpot(x: number, z: number, zone: Sack["zone"] = "mundo"): { x: numb
 }
 
 /** O que morrer custa e onde se acorda: o mesmo cálculo serve ao `respawn` e ao `saveGame` de quem está morto ou no duelo. */
-type Death = { lost: number; sack: Sack | null; home: { x: number; z: number }; atShrine: boolean };
+type Death = { lost: number; sack: Sack | null; home: { x: number; z: number }; atShrine: boolean; scaleLost: number };
 
 function deathOutcome(s: Overworld): Death {
   const lost = Math.floor(s.story.gold * DEATH_TAX);
@@ -321,7 +333,9 @@ function deathOutcome(s: Overworld): Death {
   const odila = s.discovered.includes("vau") ? npcs().find((n) => n.id === "odila") : undefined;
   const base = odila ? { x: odila.x + 1.5, z: odila.z + 1.5 } : place("estrada");
   const home = freeSpot(base.x, base.z);
-  return { lost, sack, home, atShrine: odila !== undefined };
+  // depois dos reforços de Bram o ouro não tem destino: perder o duelo do dragão custa uma escama (a que não foi forjada)
+  const scaleLost = s.zone === "duelo" && scalesHeld(s.story) > 0 ? 1 : 0;
+  return { lost, sack, home, atShrine: odila !== undefined, scaleLost };
 }
 
 /**
@@ -333,6 +347,7 @@ export function respawn(s: Overworld): void {
   if (!s.dead) return;
   const d = deathOutcome(s);
   s.story.gold -= d.lost;
+  s.story.scalesLost += d.scaleLost;
   s.sack = d.sack;
   const at = d.home;
   s.player.pos = v3(at.x, groundAt(at.x, at.z), at.z);
@@ -356,7 +371,9 @@ export function respawn(s: Overworld): void {
   s.stuck = {};
   const where = d.atShrine ? "no santuário" : "na estrada";
   s.events.push({ type: "respawn" });
-  s.events.push({ type: "toast", text: d.lost > 0 ? `você acorda ${where}. ${d.lost} de ouro ficaram onde você caiu.` : `você acorda ${where}.` });
+  const gold = d.lost > 0 ? ` ${d.lost} de ouro ficaram onde você caiu.` : "";
+  const scale = d.scaleLost > 0 ? " Uma escama de dragão se perdeu no cume." : "";
+  s.events.push({ type: "toast", text: `você acorda ${where}.${gold}${scale}` });
 }
 
 function nearestNpc(s: Overworld): { npc: NpcDef; dist: number } | null {
@@ -390,20 +407,23 @@ function nearestShrine(s: Overworld): { i: number; d: number } | null {
   return best;
 }
 
-/** Este santuário já deu a água no dia de jogo de hoje? (o HUD mostra "volta amanhã") */
 /**
  * Um dia vivido, em segundos de jogo simulado (`Overworld.time`): é o que o santuário leva pra dar a água de novo.
  * Vale um ciclo inteiro do relógio (`DAY_SECONDS`), mas conta tempo andado, não hora do relógio: a tecla T,
  * que só gira `hours`, não adianta nada.
  */
 export const SHRINE_RENEW_SECONDS = DAY_SECONDS;
-/** A água deste santuário ainda não renovou? (marca no futuro, de save estragado, não trava: conta como renovada) */
-export const shrineSpent = (s: Pick<Overworld, "time" | "shrineAt">, i: number): boolean => {
-  const at = s.shrineAt[String(i)];
-  return at !== undefined && s.time >= at && s.time - at < SHRINE_RENEW_SECONDS;
-};
+/**
+ * A água de Brumafria já se deu neste dia vivido? Vale pra todos os santuários juntos: eles ficam na mesma estrada, e
+ * um relógio por santuário daria 3 enchimentos em 30 s. (Marca no futuro, de save estragado, não trava: conta como renovada.)
+ */
+export const shrineSpent = (s: Pick<Overworld, "time" | "shrineAt">): boolean =>
+  s.shrineAt !== null && s.time >= s.shrineAt && s.time - s.shrineAt < SHRINE_RENEW_SECONDS;
 
 const guardianAlive = (s: Overworld): boolean => s.combat.actors.some((a) => a.kind === "guardiao" && a.state !== "dead");
+
+/** Raio (m) em volta de um marco de beira de vale em que se lê a inscrição (a peça barra o centro). */
+const WAYMARK_REACH = 3;
 
 function findPrompt(s: Overworld): Prompt | null {
   if (s.dead || s.talk || s.zone === "duelo") return null;
@@ -426,7 +446,7 @@ function findPrompt(s: Overworld): Prompt | null {
   const n = nearestNpc(s);
   const sh = s.story.items.pocao < s.story.maxFlasks ? nearestShrine(s) : null;
   if (sh !== null && (!n || sh.d < n.dist)) {
-    if (shrineSpent(s, sh.i)) return { kind: "shrine", label: "a água do santuário já se deu: volte depois de um dia de estrada", used: true };
+    if (shrineSpent(s)) return { kind: "shrine", label: "a água de Brumafria já se deu: volte depois de um dia de estrada", used: true };
     return { kind: "shrine", label: `beber da água do santuário: encher os frascos (${s.story.items.pocao}/${s.story.maxFlasks})`, used: false };
   }
   if (n) return { kind: "npc", label: `falar com ${n.npc.name}`, npc: n.npc };
@@ -434,6 +454,12 @@ function findPrompt(s: Overworld): Prompt | null {
   if (near(door.x, door.z, door.r)) return { kind: "door", label: "descer ao Túmulo de Ossofundo" };
   for (const f of finds()) {
     if (!s.found.includes(f.id) && near(f.loot.x, f.loot.z, 2.4)) return { kind: "find", label: `revirar: ${f.name}`, find: f };
+  }
+  for (const [i, m] of WAYMARKS.entries()) {
+    if (!s.marksRead.includes(i) && near(m.x, m.z, WAYMARK_REACH)) return { kind: "waymark", label: "ler a inscrição do marco", id: i };
+  }
+  for (const m of minors()) {
+    if (!s.minorsTaken.includes(m.id) && near(m.x, m.z, MINOR_REACH)) return { kind: "minor", label: MINOR_LABEL[m.kind], id: m.id };
   }
   const st = place("pedras");
   if (!s.story.flags.runa && near(st.x, st.z, 3.6)) {
@@ -505,7 +531,10 @@ export function rewardFind(s: Overworld, find: Find): void {
   [r, s.rng] = rand(s.rng);
   giveGold(s, chestGold(r));
   pushStory(s, findReward(s.story, s.stats, find, s.found));
+  // o fôlego atual sobe junto com o máximo (senão a barra abre incompleta até regenerar)
+  const gain = s.stats.maxStamina - s.player.maxStamina;
   s.player.maxStamina = s.stats.maxStamina;
+  if (gain > 0) s.player.stamina = Math.min(s.player.maxStamina, s.player.stamina + gain);
 }
 
 /**
@@ -545,17 +574,31 @@ export function interact(s: Overworld): number | null {
       rewardFind(s, pr.find);
       s.events.push({ type: "found", find: pr.find });
       return null;
+    case "waymark":
+      if (!s.marksRead.includes(pr.id)) {
+        s.marksRead.push(pr.id);
+        pushStory(s, marcoReward(s.story, s.stats, pr.id, s.marksRead, WAYMARKS.length));
+      }
+      return null;
+    case "minor": {
+      const m = minors()[pr.id];
+      if (m && !s.minorsTaken.includes(m.id)) {
+        s.minorsTaken.push(m.id);
+        pushStory(s, minorReward(s.story, m, minors(), s.minorsTaken));
+      }
+      return null;
+    }
     case "shrine": {
-      // o santuário enche os frascos uma vez por dia vivido (cada um): poção volta a custar ouro
+      // os santuários enchem os frascos uma vez por dia vivido, todos juntos: poção volta a custar ouro
       const near = nearestShrine(s);
-      if (near && shrineSpent(s, near.i)) {
-        s.events.push({ type: "toast", text: "a água já se deu. Volte depois de um dia de estrada." });
+      if (near && shrineSpent(s)) {
+        s.events.push({ type: "toast", text: "a água de Brumafria já se deu. Volte depois de um dia de estrada." });
         return null;
       }
       const missing = s.story.maxFlasks - s.story.items.pocao;
       if (missing > 0) give(s, "pocao", missing);
-      if (near) s.shrineAt[String(near.i)] = s.time;
-      s.events.push({ type: "toast", text: "a água do santuário é fria e amarga. Os frascos se enchem. Só volta a dar depois de um dia de estrada." });
+      if (near) s.shrineAt = s.time;
+      s.events.push({ type: "toast", text: "a água do santuário é fria e amarga. Os frascos se enchem. A água de Brumafria só volta depois de um dia de estrada." });
       return null;
     }
     case "sack":
@@ -641,6 +684,7 @@ export function choosePerk(s: Overworld, i: number): boolean {
   up.apply(s.stats);
   const p = s.player;
   p.maxHp = s.stats.maxHp;
+  p.stamina = Math.min(s.stats.maxStamina, p.stamina + Math.max(0, s.stats.maxStamina - p.maxStamina));
   p.maxStamina = s.stats.maxStamina;
   p.hp = p.maxHp;
   // no mundo aberto o frasco é a poção da bolsa: a vantagem sobe o teto da bolsa de vez (e o frasco novo já vem cheio)
@@ -867,6 +911,9 @@ const SaveSchema = z.object({
   discovered: z.array(z.string()),
   opened: z.array(z.number().int()),
   found: z.array(z.number().int()),
+  // campos novos: marcos de beira de vale lidos e miúdos pegos
+  marksRead: z.array(z.number().int().min(0)).default([]),
+  minorsTaken: z.array(z.number().int().min(0)).default([]),
   fallen: z.array(z.object({ origin: z.number().int(), t: z.number() })),
   sack: z
     .object({
@@ -880,7 +927,8 @@ const SaveSchema = z.object({
   // campos novos: dia de jogo e quando cada santuário deu a água pela última vez
   day: z.number().int().min(0).default(0),
   // `shrineDay` (dia do relógio) de saves antigos é ignorado: todos os santuários nascem prontos
-  shrineAt: z.record(z.string(), z.number().finite().min(0)).default({}),
+  // um número (relógio único); save antigo trazia um por santuário (registro), de que se usa o mais recente
+  shrineAt: z.union([z.number().finite().min(0), z.record(z.string(), z.number().finite().min(0))]).nullable().default(null),
   // campo novo (saves antigos não têm): quem da emboscada ainda está de pé
   ambush: z.array(z.object({ kind: z.enum(["bandido", "arqueiro"]), x: z.number().finite(), z: z.number().finite() })).default([]),
   stats: z.object({
@@ -915,7 +963,7 @@ export function saveGame(s: Overworld): string {
       : s.zone === "cripta"
         ? { x: door.x, z: door.z }
         : { x: c.x + DUEL_TRIGGER + 8, z: c.z };
-  const story = d ? { ...s.story, gold: s.story.gold - d.lost } : s.story;
+  const story = d ? { ...s.story, gold: s.story.gold - d.lost, scalesLost: s.story.scalesLost + d.scaleLost } : s.story;
   return JSON.stringify({
     v: 2,
     story: saveStory(story),
@@ -928,6 +976,8 @@ export function saveGame(s: Overworld): string {
     discovered: s.discovered,
     opened: s.opened,
     found: s.found,
+    marksRead: s.marksRead,
+    minorsTaken: s.minorsTaken,
     fallen: s.fallen.map((f) => ({ origin: f.origin, t: f.t })),
     sack: d ? d.sack : s.sack,
     day: s.day,
@@ -962,9 +1012,12 @@ export function loadGame(json: string): Overworld | null {
   s.discovered = r.data.discovered.filter(isPlace);
   s.opened = r.data.opened;
   s.found = r.data.found;
+  s.marksRead = r.data.marksRead;
+  s.minorsTaken = r.data.minorsTaken;
   s.sack = r.data.sack;
   s.day = r.data.day;
-  s.shrineAt = r.data.shrineAt;
+  const at = r.data.shrineAt;
+  s.shrineAt = typeof at === "object" && at !== null ? (Object.values(at).length > 0 ? Math.max(...Object.values(at)) : null) : at;
   s.prevHours = s.hours;
   // save de antes das escamas: cada dragão abatido já deixou a sua
   story.scales = Math.max(story.scales, s.dragons);

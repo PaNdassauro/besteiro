@@ -3,12 +3,12 @@
  * prêmio de verdade (`rewardFind`) e cada abate pela experiência de verdade (`notify`), como se tivesse sido jogado.
  */
 import { rewardFind, type Overworld } from "./overworld";
-import { notify } from "./rpg/story";
+import { grantGold, notify } from "./rpg/story";
 import { finds } from "./world/finds";
 import type { PlaceId } from "./world/layout";
 
 /** Achados já abertos, pistas ouvidas, lobos abatidos e lugares conhecidos nesse meio de jogo. */
-export const MID = { found: 4, hinted: 6, wolves: 3 } as const;
+export const MID = { found: 4, hinted: 6, wolves: 3, gold: 140 } as const;
 const MID_PLACES: readonly PlaceId[] = ["vau", "encruzilhada", "pedras", "lago", "acampamento", "tumulo"];
 
 export function midGame(s: Overworld): void {
@@ -17,7 +17,7 @@ export function midGame(s: Overworld): void {
   st.quests.peles.stage = 1;
   st.quests.selo.stage = 1;
   st.items.virote = 34;
-  st.gold = 140;
+  grantGold(st, [], MID.gold); // pela regra do ouro, não atribuído à mão
   const all = finds();
   for (const f of all.slice(0, MID.found)) {
     if (s.found.includes(f.id)) continue;

@@ -47,8 +47,11 @@ export function expectedDamage(groups: readonly FoeGroup[]): number {
 /** Poções que o santuário dá numa partida de `days` dias vividos. */
 export const shrinePotions = (days: number): number => days * SHRINE_VISITS_PER_DAY * FLASKS_REFILLED_PER_VISIT;
 
-/** Poções que uma partida inteira COMPRA (nunca negativo): dano ÷ cura da poção, menos santuário e saque. */
-export function potionsBought(groups: readonly FoeGroup[], opts: { days: number; lootPotions: number }): number {
-  const needed = expectedDamage(groups) / T.flaskHeal;
+/**
+ * Poções que uma partida inteira COMPRA (nunca negativo): dano ÷ cura da poção, menos santuário e saque.
+ * `extraDamage`: dano que não vem dos grupos de inimigos do vale (o duelo do dragão, medido com o bot).
+ */
+export function potionsBought(groups: readonly FoeGroup[], opts: { days: number; lootPotions: number; extraDamage?: number }): number {
+  const needed = (expectedDamage(groups) + (opts.extraDamage ?? 0)) / T.flaskHeal;
   return Math.max(0, needed - shrinePotions(opts.days) - opts.lootPotions);
 }

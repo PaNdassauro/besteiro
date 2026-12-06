@@ -312,3 +312,126 @@ de ~80 m só a lanterna do mirante à noite, no limite de uma célula. O horizon
 2. Achado que chame de longe de verdade (clareira em volta, sinal maior) e pague mais.
 3. Cor e geometria num passe (MRT) e medição em GPU de verdade: até lá "60 quadros em vídeo integrado" é leitura.
 4. Destino pro ouro no fim do jogo; duelo na borda do platô.
+
+## Rodada 5 — entrega E5 (imagem e densidade)
+
+Galeria de 34 prints do commit `d5a5a4b`, de uma cópia congelada, com os mesmos cinco críticos retomados. Notas:
+Ragnar 6 · Lúcia 6 · Dário 7 · Kenji 7 · Marina 6 (na rodada 4: 7, 6, 7, 7, 7). **A nota caiu em dois e não subiu em
+nenhum**: a hachura de encosta, que eu tinha por maior ganho da entrega, de perto foi lida como "chuva", "linha de
+velocidade" e "tela com defeito" por três dos cinco, e a medida de densidade foi desmontada pelo Ragnar.
+
+Vereditos, nas palavras deles:
+- **Ragnar**: "Não. `density.ts` mede quanta coisa existe no mapa, não quanto conteúdo importa. O vale é ultra denso
+  de mato e de marco decorativo, mas não de conteúdo. 21 achados, 11 lugares e 3 santuários em 30 ha dão uns 90 m
+  entre um ponto que paga e outro."
+- **Lúcia**: "Ainda não. Os quadros de noite, a cripta e o dragão se sustentam, os de dia ainda chiam."
+- **Dário**: "Do começo ao segundo dragão o combate aguenta, mas a economia não: quem anda os 30 s entre os três
+  santuários volta a ter poção de graça."
+- **Kenji**: "A hachura entrou com um bug de espaço de coordenadas e uma costura que anda com o jogador, e '60
+  quadros em vídeo integrado' continua sem medição."
+- **Marina**: "Mostraria pra uma amiga, mas escolhendo: o 16 e o 12. Esconderia o 31 e o 27, que parecem a tela com
+  defeito."
+
+### Ragnar (mundo aberto) — 6
+| Ponto | O que foi feito |
+|---|---|
+| Os 12 marcos repetem a forma dos achados e não pagam: "sinal mente" | **feito**: cada marco tem inscrição (nota de lore + XP), os 12 dão prêmio permanente, e uma vara com fitas claras marca "aqui tem o que ler" (`ribbon` em `findSigns.ts`). Ver "Conteúdo que paga" abaixo. |
+| `density.ts` conta peça de cenário como coisa | **feito**: medida nova só de conteúdo que paga (`payoffReport`), travada em teste; a antiga ficou como "cenário". |
+| Dobrar os pontos que pagam no miolo das matas | **feito**: miúdos (achados menores) postos por preenchimento guloso onde a medida nova tinha vazio. |
+| Lobo de frente ilegível (06, 07) | ver "Lobo, de novo" abaixo. |
+| Fumaça não convence (25, 33) | **feito**: voltou a ser tinta de dia (acima da copa recorta contra o céu), pluma mais gorda. Eu tinha posto em meio-tom pra não se confundir com a copa; em meio-tom ninguém achou. |
+| Duelo no meio do platô, pela terceira rodada | **adiado, de novo**: o platô do cume é chato e largo (raio 42 m) e a arena é ele inteiro; ver o vale atrás do dragão pede refazer o relevo do cume, e não coube. É dívida de desenho de fase, não de filtro. |
+| Mastro de 8 m atravessado no meio da lona (24) | **adiado**: é o mastro torto do próprio sinal; não mexi. |
+
+### Lúcia (direção de arte) — 6
+| Ponto | O que foi feito |
+|---|---|
+| A curva dura virou camuflagem: mancha preta e branca do tamanho de uma letra | **feito**: tom por área no casamento (`AREA_SNAP`): de dia, célula sem traço cujo entorno de 5 × 3 células está a mais de 72% num tom liso vai junto com ele. Figura, besta e acento ficam de fora. Não é a histerese que ela pediu; é a versão de um passe. |
+| De perto a hachura vira linha de velocidade; a estátua some no leque | **feito**: hachura só de longe (entra entre 24 e 56 m), contínua em vez de tracejada, passo maior. De perto o chão em sombra volta a ser massa de tinta. |
+| Chão de dia não é papel liso (`.:` e blocos `+`) | **feito em parte**: o tom por área limpa a marca solta; grama como traço esparso não fiz. |
+| A besta é a maior massa preta | **feito**: de dia a besta é papel com contorno de tinta. |
+| Crepúsculo: metade do céu em grade de `+` | **feito**: o céu usa sempre a curva dura e vira dois tons lisos (papel embaixo, tinta em cima, fronteira limpa). |
+| Cruz do altar em acento de dia (26) | **feito**: o sulco do menir só acende de noite (é o que a pista diz); de dia é risco de tinta. |
+| `+` vermelhos soltos na borda direita do 05 | **não era defeito de acento**: é a moldura de dano (o besteiro tinha levado um golpe). Mas ninguém leu como dano; ver Marina. |
+| Lume do farol solto no céu de noite (14) | **adiado**: a torre de noite é tinta sobre tinta. Pede aro de papel em construção acesa; não fiz. |
+| Parede clara chapada no lago de noite (14) | **recusado, de novo**: é a parede acesa pela lanterna do besteiro. |
+
+### Dário (sistemas) — 7
+| Ponto | O que foi feito |
+|---|---|
+| Três santuários na mesma estrada, um relógio cada: 9 frascos por dia | **feito**: um relógio só (`shrineAt` global); save antigo carrega com o mais recente. |
+| O modelo de poções deixa de fora o dragão e a tocaia | **feito**: dano do duelo medido com o bot (`src/lib/duelBot.ts`), tocaia somada; o teste diz o que é medido e o que é suposto. |
+| No fim do jogo morrer é de graça | **feito**: morrer no duelo custa uma escama ainda não forjada (salvar no meio não escapa). |
+| Nada prova que a linhagem não vira passeio | **feito, em duas voltas**: `lineage.test.ts`. A primeira volta calibrou o dragão contra um bot perfeito e deixou o segundo dragão com ×2,4 de dano (golpe único matava no terceiro); devolvi. Ver "Curva do dragão" abaixo. |
+| `?mid` põe ouro à mão; fôlego 105 com barra incompleta | **feito**: `grantGold`; o fôlego atual acompanha o máximo. |
+
+### Kenji (engenharia gráfica) — 7
+| Ponto | O que foi feito |
+|---|---|
+| **Bug**: a hachura usava `dot(camRot[1], n)`, o "cima" da câmera, e mudava quando a cabeça virava | **feito**: `(camRot * n).y`. Ele tinha razão e eu não tinha visto: em print parado não aparece. |
+| Costura de oitava: metade das curvas acabava num anel em volta do jogador | **feito**: a curva ímpar vai rareando ao longo da oitava; as falhas são semeadas pela altura da curva em metros e pela posição no mundo. |
+| Relevo "transparente" no passe de geometria (fim da fila, de trás pra frente) | **feito**: material opaco com a marca escrita no shader (`stampAlpha`), com teste que falha se o three mudar o shader. Figura e água seguem como estavam (são pequenas). |
+| Troca de malha do relevo a 120/140 m faz a curva pular | **adiado**: não medi o tamanho do pulo. |
+| Sombra ao correr: ~3,4 redesenhos por segundo | **adiado**. |
+| Medição em GPU de verdade, MRT, atores instanciados | **adiado**: continua sem medição; "60 quadros em vídeo integrado" segue sendo leitura de código. |
+
+### Marina (joga pouco) — 6
+| Ponto | O que foi feito |
+|---|---|
+| Riscos nas encostas parecem chuva, redemoinho, tela com defeito (27, 30, 31, 34, 15) | **feito**: ver Lúcia. |
+| O lado do golpe não se lê: cruz vermelha em todo canto (29) | **feito**: com direção, a moldura é uma faixa só, do lado de onde veio o golpe. |
+| Lobo de frente parece pessoa (06) | ver "Lobo, de novo". |
+| Fumaça: não achou em nenhum dos dois prints | **feito**: ver Ragnar. |
+| Lago de dia parece areia (13) | **feito**: a água é tinta com brilhos de papel também de dia. |
+| Faixa preta no céu do crepúsculo (22) | **feito em parte**: sem grade de marcas, fronteira limpa; a faixa escura do alto continua (é a noite descendo). |
+| Fôlego 105 com a barra incompleta (19) | **feito**: ver Dário. |
+| Bússola amontoada no 24 | **adiado**. |
+
+### Conteúdo que paga (Ragnar)
+A medida antiga contava peça de cenário. A nova (`payoffReport` em `src/lib/density.ts`) só conta o que se interage e
+rende algo: lugar, achado, santuário, gente, bicho, marco e miúdo.
+- **Marcos**: cada um dos 12 tem inscrição (E: nota de lore + 8 XP, "marco N de 12"); ler os 12 dá +1 frasco máximo.
+  Uma vara com duas fitas claras e um brilho de perto dizem "aqui tem o que ler".
+- **Miúdos** (`src/lib/world/minor.ts`): 77 achados pequenos (28 tocas, 21 aljavas, 14 pedras riscadas, 7 alforjes,
+  7 ervas), postos por preenchimento guloso onde a medida tinha vazio (`tools/miudos.ts`), posição fixa em dados.
+  Pagam pouco de propósito (virotes, XP, uma linha de lore; ouro e frasco só nos raros), e `economy.test.ts`
+  segue travando renda ≤ 1,4× gasto com as linhas `miudos` e `marcos`.
+- **Número**: 178 pontos que pagam em 29,7 ha; de qualquer chão pisável, o mais próximo fica a 21 m na mediana,
+  31 m no p90 e 44 m no pior caso; nenhum buraco de mais de 75 m. Travado em `density.test.ts`
+  (mediana ≤ 23, p90 ≤ 33, máxima ≤ 47).
+- **O que a medida não diz**: se o miúdo é bom. São cinco tipos repetidos; é densidade de coisa pra fazer, não de
+  coisa memorável.
+
+### Curva do dragão (Dário)
+`src/lib/lineage.test.ts`, com dois bots (`src/lib/bot.ts`): o perfeito e o mediano (reage em 0,25 s, erra 1
+esquiva em 5, mira com 0,05 rad de erro).
+- O perfeito vence todas as rodadas (a luta é sempre possível).
+- O mediano: rodada 2 ganha ≥ 7 de 8, rodada 5 entre 4 e 8, rodada 9 entre 1 e 5. A linhagem aperta, não vira
+  passeio nem parede.
+- Nenhum golpe mata de uma vez: no máximo 60% da vida cheia, 40% na rodada 2.
+- Valores em `tuning.ts`: `roundHp 2.3`, `roundDamage 0.3`, `roundHaste 0.15` (teto 2,2), `roundTell 0.05`
+  (piso 0,6). A primeira volta tinha `roundDamage 1.4`, calibrada só contra o perfeito; foi devolvida.
+- **Limite**: os dois bots são meus. Gente de verdade não jogou.
+
+### Lobo, de novo (Ragnar, Lúcia, Marina)
+- **Regra**: o lobo deixa de vir em linha reta; chega em espiral (`flankTurn`, 0,4 rad de desvio), então o jogador o
+  vê de lado, que é o perfil que se lê. O modelo vira o corpo pro rumo e a cabeça pro besteiro (`Pose.flank`/`look`).
+- **Desenho**: de dia, gente e bicho além de 3–6 m são silhueta de tinta lisa com aro de papel, sem risco interno
+  ("teatro de sombras", `PUPPET` em `obra.ts`); olho e golpe armado seguem em acento. O olho encolhe de dia
+  (`EYE_DAY_SHRINK`), senão a brasa cobria a cabeça.
+- **Estado honesto**: em print parado o lobo a menos de 5 m ainda é uma mancha; a 10–20 m, de lado, lê. Não tenho
+  como julgar em movimento daqui.
+
+### O que entrou depois das tabelas
+- **Longe em dois tons**: entre 25 e 110 m o meio-tom estreita até sumir (a "grade no céu" do crepúsculo era a
+  serra distante na névoa, não o céu).
+- **Fumaça**: pluma de 30 m (a de 18 só passava a ponta por cima da copa).
+- **Miúdos e marcos recortados**: têm a classe de figura no passe de geometria (`cut` no site, `CUT_PREFIX` em
+  `siteMeshes.ts`): aro de papel quando caem na sombra, silhueta ao longe. Antes eram tinta sobre tinta debaixo da
+  mata, e só o brilho aparecia. Cobre também a estátua do marco na sombra da parede do vale.
+
+### O que continua fraco (dito por mim, antes da rodada 6)
+1. Debaixo da mata, de dia, a tela é quase toda tinta: a regra "sombra é massa de tinta" custa a leitura do chão.
+2. A parede do vale de perto voltou a ser tinta chapada (a hachura de perto foi tirada a pedido).
+3. Custo do tom por área e da hachura em GPU de verdade: não medido.
+4. Arena do duelo, troca de malha do relevo, sombra ao correr, torre do farol de noite, bússola amontoada: adiados.

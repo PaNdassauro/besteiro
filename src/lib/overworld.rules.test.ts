@@ -622,7 +622,7 @@ describe("santuário: uma vez por dia vivido, por santuário", () => {
     expect(s.prompt).toMatchObject({ kind: "shrine", used: false });
     interact(s);
     expect(s.story.items.pocao).toBe(3);
-    expect(shrineSpent(s, 0)).toBe(true);
+    expect(shrineSpent(s)).toBe(true);
     // bebe tudo e volta: a água não se deu de novo
     s.story.items.pocao = 0;
     run(s, 1);
@@ -631,11 +631,11 @@ describe("santuário: uma vez por dia vivido, por santuário", () => {
     interact(s);
     expect(s.story.items.pocao).toBe(0);
     // falta meio segundo pro dia vivido fechar: ainda não; um segundo de passos depois, sim
-    s.time = (s.shrineAt["0"] ?? 0) + SHRINE_RENEW_SECONDS - 0.5;
+    s.time = (s.shrineAt ?? 0) + SHRINE_RENEW_SECONDS - 0.5;
     run(s, 1);
-    expect(shrineSpent(s, 0)).toBe(true);
+    expect(shrineSpent(s)).toBe(true);
     run(s, 120);
-    expect(shrineSpent(s, 0)).toBe(false);
+    expect(shrineSpent(s)).toBe(false);
     expect(s.prompt).toMatchObject({ kind: "shrine", used: false });
     interact(s);
     expect(s.story.items.pocao).toBe(3);
@@ -656,7 +656,7 @@ describe("santuário: uma vez por dia vivido, por santuário", () => {
       run(s, 1);
     }
     expect(s.day).toBeGreaterThan(day0);
-    expect(shrineSpent(s, 0)).toBe(true);
+    expect(shrineSpent(s)).toBe(true);
     s.story.items.pocao = 0;
     run(s, 1);
     interact(s);
@@ -665,7 +665,7 @@ describe("santuário: uma vez por dia vivido, por santuário", () => {
     expect(SHRINE_RENEW_SECONDS).toBe(DAY_SECONDS);
     s.time += SHRINE_RENEW_SECONDS;
     run(s, 1);
-    expect(shrineSpent(s, 0)).toBe(false);
+    expect(shrineSpent(s)).toBe(false);
     interact(s);
     expect(s.story.items.pocao).toBe(3);
   });
@@ -685,8 +685,8 @@ describe("santuário: uma vez por dia vivido, por santuário", () => {
     expect(s.day).toBe(1);
   });
 
-  it("cada santuário tem a sua água: beber num não gasta o outro", () => {
-    expect(shrines().length).toBeGreaterThanOrEqual(2);
+  it("um relógio só pra todos os santuários: beber num e correr pro outro não dá nada", () => {
+    expect(shrines().length).toBeGreaterThanOrEqual(3);
     const s = createOverworld();
     calm(s);
     near(s, 0);
@@ -694,15 +694,30 @@ describe("santuário: uma vez por dia vivido, por santuário", () => {
     run(s, 1);
     interact(s);
     expect(s.story.items.pocao).toBe(3);
-    s.story.items.pocao = 0;
-    near(s, 1);
+    // os outros dois, em seguida: a água de Brumafria já se deu
+    for (const i of [1, 2]) {
+      s.story.items.pocao = 0;
+      near(s, i);
+      run(s, 30 * 120); // 30 s de estrada
+      expect(s.prompt, `santuário ${i}`).toMatchObject({ kind: "shrine", used: true });
+      expect(s.prompt?.label).toContain("Brumafria");
+      interact(s);
+      expect(s.story.items.pocao, `santuário ${i}`).toBe(0);
+    }
+    // um dia vivido depois, qualquer um deles dá de novo (e só um dá)
+    s.time += SHRINE_RENEW_SECONDS;
+    near(s, 2);
     run(s, 1);
-    expect(s.prompt).toMatchObject({ kind: "shrine", used: false });
     interact(s);
     expect(s.story.items.pocao).toBe(3);
+    s.story.items.pocao = 0;
+    near(s, 0);
+    run(s, 1);
+    interact(s);
+    expect(s.story.items.pocao).toBe(0);
   });
 
-  it("o dia e a hora da água usada sobrevivem ao salvar e carregar; save antigo (shrineDay em dia do relógio) carrega com todos os santuários prontos, sem travar", () => {
+  it("a hora da água usada sobrevive ao salvar e carregar; save antigo (um relógio por santuário) usa o mais recente; sem marca, todos prontos", () => {
     const s = createOverworld();
     calm(s);
     s.day = 4;
@@ -713,27 +728,34 @@ describe("santuário: uma vez por dia vivido, por santuário", () => {
     interact(s);
     const back = loadGame(saveGame(s));
     expect(back?.day).toBe(4);
-    expect(back?.shrineAt["0"]).toBeCloseTo(s.shrineAt["0"], 6);
+    expect(back?.shrineAt).toBeCloseTo(s.shrineAt ?? -1, 6);
     if (!back) throw new Error("save não carregou");
-    expect(shrineSpent(back, 0)).toBe(true);
-    // save antigo: sem o campo novo, com o antigo (dia do relógio) que agora é ignorado
+    expect(shrineSpent(back)).toBe(true);
+    // save da versão anterior: um tempo por santuário; vale o mais recente
+    const prev = JSON.parse(saveGame(s)) as Record<string, unknown>;
+    prev.shrineAt = { "0": 100, "1": 5000.5, "2": 40 };
+    const loadedPrev = loadGame(JSON.stringify(prev));
+    expect(loadedPrev?.shrineAt).toBe(5000.5);
+    // save mais antigo ainda (sem o campo, com `shrineDay` em dia do relógio): ignora e deixa tudo pronto
     const old = JSON.parse(saveGame(createOverworld())) as Record<string, unknown>;
     delete old.day;
     delete old.shrineAt;
     old.shrineDay = { "0": 4, "1": 4 };
     const loaded = loadGame(JSON.stringify(old));
     expect(loaded?.day).toBe(0);
-    expect(loaded?.shrineAt).toEqual({});
+    expect(loaded?.shrineAt).toBeNull();
     if (!loaded) throw new Error("save antigo não carregou");
-    expect(shrineSpent(loaded, 0)).toBe(false);
-    expect(shrineSpent(loaded, 1)).toBe(false);
+    expect(shrineSpent(loaded)).toBe(false);
+    // registro vazio também não trava
+    prev.shrineAt = {};
+    expect(loadGame(JSON.stringify(prev))?.shrineAt).toBeNull();
   });
 
-  it("marca de água no futuro (save estragado) não trava o santuário pra sempre", () => {
+  it("marca de água no futuro (save estragado) não trava os santuários pra sempre", () => {
     const s = createOverworld();
     s.time = 100;
-    s.shrineAt = { "0": 1e9 };
-    expect(shrineSpent(s, 0)).toBe(false);
+    s.shrineAt = 1e9;
+    expect(shrineSpent(s)).toBe(false);
   });
 });
 
@@ -928,6 +950,53 @@ describe("dragão: escama gasta no Bram não volta ao carregar, e o XP segue a r
     expect(back?.story.scaleArmor).toBe(1);
     expect(back ? scalesHeld(back.story) : -1).toBe(0);
     expect(back?.story.items).toBeDefined();
+  });
+
+  it("perder o duelo do dragão custa uma escama não gasta (com aviso); sem escama, ou com todas forjadas, nada; recarregar não devolve", () => {
+    const lose = (s: Overworld): void => {
+      startFirstDuel(s);
+      if (!s.duel) throw new Error("sem duelo");
+      hurtPlayer(s.duel, 1e9);
+      run(s, 2);
+    };
+    const s = createOverworld();
+    calm(s);
+    winDuel(s);
+    winDuel(s);
+    winDuel(s);
+    expect(scalesHeld(s.story)).toBe(3);
+    // salvar no meio do duelo vale como perder: a escama já sai do save (não dá pra escapar fechando a aba)
+    startFirstDuel(s);
+    const saved = loadGame(saveGame(s));
+    expect(saved ? scalesHeld(saved.story) : -1).toBe(2);
+    expect(saved?.story.scales).toBe(3); // as ganhas não mudam: só a conta das perdidas
+    s.duel = null;
+    s.zone = "mundo";
+    lose(s);
+    const ev: WorldEvent[] = [];
+    const g = s.story.gold;
+    respawn(s);
+    ev.push(...s.events);
+    expect(scalesHeld(s.story)).toBe(2);
+    expect(s.story.scalesLost).toBe(1);
+    expect(s.story.gold).toBeLessThanOrEqual(g);
+    expect(ev.some((e) => e.type === "toast" && e.text.includes("escama"))).toBe(true);
+    const back = loadGame(saveGame(s));
+    expect(back ? scalesHeld(back.story) : -1).toBe(2);
+    // escama já forjada não se perde: com 2 gastas na couraça e 0 na mão, perder o duelo não custa nada
+    s.story.scaleArmor = 1;
+    expect(scalesHeld(s.story)).toBe(0);
+    lose(s);
+    respawn(s);
+    expect(s.story.scalesLost).toBe(1);
+    expect(s.events.some((e) => e.type === "toast" && e.text.includes("escama"))).toBe(false);
+    // e morrer fora do duelo (no mundo) nunca custa escama
+    const w = createOverworld();
+    calm(w);
+    w.story.scales = 2;
+    hurtWorld(w, 1e9);
+    respawn(w);
+    expect(scalesHeld(w.story)).toBe(2);
   });
 
   it("cada dragão da linhagem dá o XP da sua rodada (o segundo vale mais que o primeiro) e a couraça diminui o dano do duelo", () => {

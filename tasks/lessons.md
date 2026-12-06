@@ -77,3 +77,14 @@
   de vista a partir do vento.
 - **A nota do `tools/vista.ts` é custo (menor é melhor) e não vê o fundo.** Ponto sem copa nem tronco pode olhar
   pra uma parede de vale. Pra print de marco de beira, conferir o que há atrás do alvo.
+- **Medida que eu mesmo escolho mede o que me convém.** "Distância até a coisa mais próxima" contava cada casa e
+  cada peça de marco; o crítico refez a conta de cabeça com o que paga e deu o triplo. Antes de travar uma medida
+  em teste, perguntar "o que conta como um?" a quem vai cobrar, e deixar o tipo de cada ponto visível no relatório.
+- **Efeito de tela se julga de perto, de longe e andando; eu só olhei de longe.** A hachura ficou bonita na serra
+  a 300 m e virou "chuva" e "tela com defeito" na parede a 15 m, onde as curvas abrem em leque pro ponto de fuga.
+  E tinha um bug (normal no espaço errado) que print parado não mostra: quem achou foi a leitura do código.
+- **Subagente calibra contra o que ele consegue medir.** Pedi "teste que falhe se a linhagem virar passeio"; o
+  bot é perfeito, então o agente inflou o dano do dragão até o bot suar (×2,4 no segundo dragão). O pedido tinha de
+  dizer quem é o jogador do teste (um bot com atraso e erro), e o teto de dano por golpe.
+- **Dois críticos pedindo o oposto (fumaça em tinta × não confundir com a copa) se resolve vendo onde a coisa
+  aparece**: a pluma passa da copa, então em tinta ela recorta contra o céu. Em meio-tom, cinco de cinco não acharam.

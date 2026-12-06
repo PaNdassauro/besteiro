@@ -64,9 +64,13 @@ export type Pose = {
   time: number;
   /** Metros até a câmera (0 = não se sabe: tamanho real). Os olhos em acento crescem com ela. */
   dist: number;
+  /** Rad: pra onde o bicho olha, em relação ao corpo, quando encara alguém (o lobo vira só a cabeça). */
+  look: number;
+  /** Rad: giro extra do corpo todo em y (o lobo que espreita mostra o flanco). */
+  flank: number;
 };
 
-export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0 };
+export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0, look: 0, flank: 0 };
 
 /** Cor das partes que brilham (olhos dos mortos, brasa). */
 export const ACTOR_GLOW = 0xff6a18;
@@ -1134,8 +1138,10 @@ const EAR_X = 0.1;
 
 // olhos em acento: crescem com a distância pra nunca ficarem menores que ~1 célula (ver `accentRadius`)
 const EYE_BASE = 0.03; // raio real
-const EYE_K = 0.0095; // ~1 célula de diâmetro a qualquer distância (campo de visão 72°, célula ~13 px)
-const EYE_MAX = 0.3;
+const EYE_K = 0.016; // ~1,6 célula de diâmetro a qualquer distância (campo de visão 72°, célula ~10 px): um bloco cheio, não um ponto
+const EYE_MAX = 0.5;
+/** Giro máximo da cabeça sobre o pescoço (rad). */
+const WOLF_HEAD_TURN = 1.1;
 const EYE_SPREAD = 2; // meia-distância entre os olhos, em raios (o vão cresce junto, senão viram uma mancha só)
 
 type WolfPart = "body" | "neck" | "jaw" | "tail" | "frontU" | "frontL" | "hindU" | "hindL" | "eyes";
@@ -1441,9 +1447,11 @@ function poseWolf(j: Joints, p: Pose): void {
   j.body.position.set(0, BODY_Y + 0.03 * mv * Math.cos(2 * phase) + 0.006 * breath * k - 0.25 * c * (1 - l) - 0.03 * l, -0.45 * l - 0.05 * hurt);
   j.body.rotation.set(-0.03 * Math.sin(2 * phase) * mv - 0.12 * c + 0.3 * l + 0.25 * hurt, 0.06 * sn * mv, 0);
 
+  // espreitando, o corpo gira de lado (`flank`) e só a cabeça segue o alvo (`look` em relação ao corpo antes do giro)
+  const head = Math.min(WOLF_HEAD_TURN, Math.max(-WOLF_HEAD_TURN, p.look - p.flank)) * k;
   j.neck.rotation.set(
     -0.05 * Math.sin(2 * phase) * mv - 0.1 * c + 0.25 * l + 0.3 * hurt + 0.03 * Math.sin(p.time * 1.1) * k,
-    0.12 * Math.sin(p.time * 0.6) * (1 - mv) * (1 - a) * k - 0.06 * sn * mv,
+    0.12 * Math.sin(p.time * 0.6) * (1 - mv) * (1 - a) * k - 0.06 * sn * mv + head,
     0,
   );
   j.jaw.rotation.set(-0.65 * open - 0.5 * hurt - 0.25 * d, 0, 0);
@@ -1478,7 +1486,7 @@ function poseWolf(j: Joints, p: Pose): void {
   j.kneeHL.rotation.x = hindL(-cs);
 
   // rola de lado
-  j.root.rotation.set(0, 0, (Math.PI / 2) * d);
+  j.root.rotation.set(0, p.flank * k, (Math.PI / 2) * d);
 }
 
 // ---- o modelo ------------------------------------------------------------------

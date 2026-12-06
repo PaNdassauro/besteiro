@@ -72,8 +72,15 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
 - [x] Dragão: aro em acento só no golpe armado (de dia é silhueta de tinta com olho em brasa).
 - [x] Densidade medida (`src/lib/density.ts`, `tools/densidade.ts`) e travada em teste; 12 marcos de beira de vale
       onde havia buraco de mais de 80 m.
-- [ ] Galeria da cópia congelada e **Personas** (rodada 5).
-- [ ] Correções da rodada 5, revisão final.
+- [x] Galeria da cópia congelada e **Personas** (rodada 5): notas 6·6·7·7·6, caíram (ver `tasks/criticas.md`).
+- [x] Correções da rodada 5: hachura só de longe, tom por área, longe em dois tons, teatro de sombras, água em
+      tinta, moldura de dano com lado, fumaça de 30 m, conteúdo que paga (77 miúdos, 12 inscrições, medida nova),
+      relógio único de santuário, morte no duelo custa escama, curva do dragão com dois bots, lobo em espiral,
+      miúdos e marcos recortados do chão.
+
+### E6: conferência das correções
+- [ ] Galeria nova da cópia congelada e **Personas** (rodada 6), conferindo item por item das tabelas da rodada 5.
+- [ ] O que sair da rodada 6; revisão final; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

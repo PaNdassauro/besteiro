@@ -29,7 +29,7 @@ const POSES: Record<string, Pose> = {
   dead: { ...REST, dead: 1 },
   talk: { ...REST, talk: 1, time: 0.7 },
   hurt: { ...REST, hurt: 1 },
-  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12 },
+  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12, look: 0.6, flank: -0.4 },
 };
 
 function meshes(m: ActorModel): THREE.Mesh[] {
@@ -203,7 +203,7 @@ describe.each(ACTOR_LOOKS)("%s", (look) => {
     };
     try {
       for (let i = 0; i < 1000; i++) {
-        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40 });
+        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40, look: ((i % 9) - 4) / 4, flank: ((i % 5) - 2) / 5 });
       }
     } finally {
       THREE.BufferGeometry.prototype.setAttribute = origSet;
@@ -391,11 +391,12 @@ describe("lobo: silhueta que se lê", () => {
       return m.joints.eyes.scale.x;
     };
     expect(size(0)).toBeCloseTo(0.03, 5); // sem câmera: tamanho real
-    expect(size(3)).toBeCloseTo(0.03, 5); // de perto: tamanho real
+    expect(size(1.5)).toBeCloseTo(0.03, 5); // de perto: tamanho real
     expect(size(30)).toBeGreaterThan(size(10));
     expect(size(10)).toBeGreaterThan(size(3));
-    expect(size(30) * 2).toBeGreaterThan(0.5); // a 30 m, ~1 célula (~0,6 m) de diâmetro
-    expect(size(5000)).toBeLessThanOrEqual(0.3);
+    expect(size(10) * 2).toBeGreaterThan(0.25); // a 10 m (célula ~0,2 m): mais de 1 célula de diâmetro
+    expect(size(30) * 2).toBeGreaterThan(0.8); // a 30 m (célula ~0,6 m): mais de 1 célula de diâmetro
+    expect(size(5000)).toBeLessThanOrEqual(0.5);
     m.pose({ ...REST, dead: 1 });
     expect(m.joints.eyes.visible).toBe(false);
   });
@@ -410,6 +411,34 @@ describe("lobo: silhueta que se lê", () => {
     const l = new THREE.Box3().setFromObject(m.joints.kneeFL, true);
     const r = new THREE.Box3().setFromObject(m.joints.kneeFR, true);
     expect(r.min.x - l.max.x).toBeGreaterThan(0.2);
+  });
+
+  it("espreitando, o corpo gira de lado e a cabeça fica virada pro alvo", () => {
+    const m = new ActorModel("lobo");
+    const heading = (flank: number, look: number): number => {
+      m.pose({ ...REST, flank, look });
+      m.group.updateMatrixWorld(true);
+      // direção em que o focinho aponta, no plano do chão, relativa ao -z do bicho (yaw do grupo = 0)
+      const a = new THREE.Vector3();
+      const b = new THREE.Vector3();
+      m.joints.neck.getWorldPosition(a);
+      m.joints.jaw.getWorldPosition(b);
+      return Math.atan2(-(b.x - a.x), -(b.z - a.z));
+    };
+    const bodyYaw = (flank: number): number => {
+      m.pose({ ...REST, flank });
+      m.group.updateMatrixWorld(true);
+      const f = new THREE.Vector3();
+      const t = new THREE.Vector3();
+      m.joints.neck.getWorldPosition(f);
+      m.joints.tail.getWorldPosition(t);
+      return Math.atan2(-(f.x - t.x), -(f.z - t.z));
+    };
+    expect(Math.abs(bodyYaw(-0.8) - bodyYaw(0))).toBeGreaterThan(0.6); // o corpo gira
+    // a cabeça compensa: com o corpo girado -0.8 e o alvo a -0.2 do rumo original, o focinho fica perto de -0.2
+    expect(Math.abs(heading(-0.8, -0.2) - -0.2)).toBeLessThan(0.15);
+    // sem alvo e sem giro, tudo reto
+    expect(Math.abs(heading(0, 0))).toBeLessThan(0.05);
   });
 
   it("tem 13 malhas: o corpo, a cabeça, a mandíbula, a cauda, os olhos e oito segmentos de pata", () => {

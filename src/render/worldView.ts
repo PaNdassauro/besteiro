@@ -3,7 +3,7 @@ import { dayK } from "../lib/daylight";
 import type { GameEvent } from "../lib/game";
 import { yawTo } from "../lib/hud";
 import { isNight, summit, type Overworld } from "../lib/overworld";
-import { ACTOR, type Actor } from "../lib/rpg/actors";
+import { ACTOR, FLANK_BODY, flankTurn, type Actor } from "../lib/rpg/actors";
 import { npcs, type NpcDef } from "../lib/rpg/story";
 import { T } from "../lib/tuning";
 import type { V3 } from "../lib/vec";
@@ -11,6 +11,8 @@ import { crypt, CRYPT_Y } from "../lib/world/crypt";
 import { finds } from "../lib/world/finds";
 import { groundAt } from "../lib/world/field";
 import { place } from "../lib/world/layout";
+import { MINOR_PIECE, minors } from "../lib/world/minor";
+import { WAYMARKS } from "../lib/world/sites";
 import { world } from "../lib/world/world";
 import { ActorModel, REST, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
@@ -34,6 +36,10 @@ const FOG_FAR = 300;
 /** Acima desta altura (m) a névoa recua `FOG_HIGH_GAIN` metros por metro subido. */
 const FOG_HIGH_FROM = 35;
 const FOG_HIGH_GAIN = 9;
+/** Quanto o olho em acento do lobo encolhe com sol alto (0 = igual à noite). */
+export /** Até onde (m) um miúdo ou marco liga o aro de figura. */
+const CUT_RANGE = 90;
+const EYE_DAY_SHRINK = 0.65;
 /** Até aqui o fogo do farol tem o tamanho real; além, cresce junto com a distância (~4 células na tela). */
 const BEACON_FULL = 28;
 const MAX_BLOBS = 64; // sombras-disco de gente e bicho num quadro
@@ -69,6 +75,8 @@ export class WorldView {
   private frameNo = 0;
   private skyLights = this.sky.lights();
   private terrain: TerrainLod | null = null;
+  /** o quanto é dia no último quadro desenhado (0 noite e cripta, 1 sol alto) */
+  private dayNow = 1;
   /** Quando o mapa de sombra do sol se refaz (ver shadowGate.ts). */
   private shadowGate = new ShadowGate();
   private shadowIn = newShadowInput();
@@ -82,6 +90,8 @@ export class WorldView {
   private slam = new THREE.Group();
   private slamFill = new THREE.Mesh();
   private figures = false;
+  /** miúdos e marcos (classe de figura no filtro): com um deles à vista, o aro liga */
+  private readonly cuts: readonly { x: number; y: number; z: number; h: number }[];
   // gente e bicho não entram no mapa de sombra (quem se mexe o refazia 4× por segundo): cada um tem um disco no chão
   private blobs: THREE.InstancedMesh;
   private blobN = 0;
@@ -147,6 +157,7 @@ export class WorldView {
     far.userData.geoMaterial = GROUND_GEO_MATERIAL;
     this.props = new PropField(w);
     const sites = buildSites(w.sites);
+    this.cuts = w.sites.filter((t) => t.cut).map((t) => ({ x: t.x, y: t.y, z: t.z, h: t.h }));
     for (const o of sites.children) if (o.name === RUNE_GLOW) this.runes.push(o);
     // o fogo de cada farol: um lume que cresce com a distância pra nunca caber em menos de umas células
     // (de longe a chama de verdade tem um pixel e perde o acento na média)
@@ -160,7 +171,12 @@ export class WorldView {
       this.beacons.push(fire);
       sites.add(fire);
     }
-    this.signs = new FindSigns(finds(), w.sites); // sinal de longe de cada achado (fumaça, mastros, cruz...)
+    this.signs = new FindSigns(
+      finds(),
+      w.sites,
+      WAYMARKS,
+      minors().map((m) => ({ id: m.id, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h })),
+    ); // sinal de longe de cada achado (fumaça, mastros, cruz...)
     this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.water.group, this.sky.group);
     this.scene.add(this.outdoors, ...this.sky.lights());
 
@@ -367,6 +383,17 @@ export class WorldView {
   }
 
   /** A esfera toca o que a câmera vê? */
+  /** Há miúdo ou marco à vista a menos de `CUT_RANGE` metros? (além disso o aro não chega a uma célula) */
+  private cutNear(): boolean {
+    const c = this.camera.position;
+    for (const t of this.cuts) {
+      const dx = t.x - c.x;
+      const dz = t.z - c.z;
+      if (dx * dx + dz * dz < CUT_RANGE * CUT_RANGE && this.inView(t.x, t.y + t.h * 0.5, t.z, t.h)) return true;
+    }
+    return false;
+  }
+
   private inView(x: number, y: number, z: number, r: number): boolean {
     this.sphere.center.set(x, y, z);
     this.sphere.radius = r;
@@ -427,7 +454,14 @@ export class WorldView {
       b.pose.hurt = Math.min(1, a.hurtT * 4);
       b.pose.dead = a.state === "dead" ? Math.min(1, a.deadT / 0.7) : 0;
       b.pose.talk = 0;
-      b.pose.dist = d; // os olhos em acento do lobo crescem com a distância
+      // os olhos em acento do lobo crescem com a distância, mas só de noite por inteiro: de dia, olho
+      // do tamanho de uma letra e meia era placa vermelha num bicho de tinta (o acento é do que brilha)
+      b.pose.dist = d * (1 - EYE_DAY_SHRINK * this.dayNow);
+      // o lobo que espreita mostra o flanco (corpo girado) e encara com a cabeça; some no bote
+      const stalk = a.kind === "lobo" && a.state === "chase" ? -FLANK_BODY * flankTurn(a, d) : 0;
+      const gaze = engaged ? Math.atan2(Math.sin(yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw), Math.cos(yawTo(a.pos.x, a.pos.z, p.x, p.z) - a.yaw)) : 0;
+      b.pose.flank += (stalk - b.pose.flank) * 0.2;
+      b.pose.look += (gaze - b.pose.look) * 0.3;
       b.pose.time = this.clock + a.id;
       b.model.pose(b.pose);
       b.model.group.position.set(a.pos.x, a.pos.y, a.pos.z);
@@ -585,6 +619,7 @@ export class WorldView {
     this.outdoors.visible = !under;
     this.cryptGroup.visible = under;
     const day = under ? 0 : dayK(s.hours);
+    this.dayNow = day;
     if (under) {
       // debaixo da terra: sem céu, sem sol; só a lanterna e as tochas, e o breu logo adiante
       this.sky.update(0, this.clock, this.camera.position, this.focusV.set(p.pos.x, CRYPT_Y, p.pos.z));
@@ -602,7 +637,7 @@ export class WorldView {
       this.props.update(p.pos.x, p.pos.z, this.clock);
       this.terrain?.update(this.camera.position.x, this.camera.position.z);
       this.water.update(this.clock);
-      this.signs.update(this.clock, this.camera.position, day, s.found);
+      this.signs.update(this.clock, this.camera.position, day, s.found, s.minorsTaken, s.marksRead);
       for (const f of this.beacons) {
         const d = f.position.distanceTo(this.camera.position);
         // de dia é só a chama no topo da torre (crescida, virava um quadrado vermelho solto no céu); o lume cresce com a noite
@@ -624,6 +659,7 @@ export class WorldView {
     this.blobN = 0;
     this.drawActors(s);
     this.drawFolk(s);
+    if (!this.figures && !under) this.figures = this.cutNear();
     this.blobs.count = this.blobN;
     this.blobs.visible = !under && day > 0.3 && this.blobN > 0;
     this.blobs.instanceMatrix.needsUpdate = true;

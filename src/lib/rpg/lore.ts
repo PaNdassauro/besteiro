@@ -5,6 +5,44 @@
  */
 export type Note = { title: string; text: string };
 
+/**
+ * Inscrições dos 12 marcos de beira de vale (`WAYMARKS`, id = índice): `marco.<i>`. Ler dá a nota e um pouco de XP.
+ */
+export const MARCO_NOTES: readonly Note[] = [
+  { title: "Menir da beira oeste", text: "Riscado no menir, em três mãos: “Aqui a neve chegou primeiro.” “Aqui chegou o lobo.” “Aqui ninguém mais chegou.”" },
+  { title: "Couro do vigia da serra", text: "Num couro esticado, em carvão: “Troco pele por sal. Se eu sumir, o sal é de quem achar. Não me procurem pelo pico.”" },
+  { title: "Muro sem teto", text: "No que restou do muro: “Cada pedra veio a pé do Forte. Cada uma custou um dia. Nenhuma custou o que custou a primeira baixa.”" },
+  { title: "Lápide do coveiro", text: "Na pedra, mais fundo que o resto: “Cavei trinta e uma. A de baixo é a minha. Deixei a pá virada pro vale, caso alguém precise.”" },
+  { title: "Pano do moledro sul", text: "No pano preso ao mastro, ainda legível: “Quem ergue um moledro jura voltar pra desmanchar. Este ninguém desmanchou.”" },
+  { title: "Pé da estátua sem nome", text: "Na base: “Ele não teve nome porque pediu que não tivesse. Pediu que o vale lembrasse do que ele guardava. O vale esqueceu.”" },
+  { title: "Marco do fim do mapa", text: "Nas pedras, em letras gastas: “Daqui pra lá o mapa velho acaba. O que vem depois foi riscado por quem tinha medo.”" },
+  { title: "Varal do caçador de ninhos", text: "Entre as caveiras de lobo, um couro riscado: “Contei sete ninhos de dragão. O inverno longo levou quatro. Os outros eu não conto mais.”" },
+  { title: "Menir das duas estradas", text: "Dois sulcos em cruz, um que diz “ir” e outro que diz “ficar”. O vento gastou o de “ficar” até quase sumir." },
+  { title: "Muro da guarda da cinza", text: "Gravado no alto do muro: “Quando a luz do cume apagar, descem as brasas. Quando as brasas descerem, desce o dragão.”" },
+  { title: "Lápide da pastora", text: "Na pedra: “Aqui jaz quem foi atrás da ovelha que faltava ao pastor da nascente. Achou. Não voltou.”" },
+  { title: "Pé da estátua do capitão", text: "Na base, em letra miúda: “Quem esculpiu este homem nunca o viu. Quem o viu não voltou pra esculpir.”" },
+];
+
+/** Riscos das pedras riscadas (miúdos de tipo `pedra`): `pedra.<n>`, n = ordem entre as pedras de `minors()`. */
+export const PEDRA_NOTES: readonly Note[] = [
+  { title: "Contagem riscada", text: "Riscos de quatro em quatro, trinta e duas fileiras. A última está pela metade." },
+  { title: "Aviso de lobos", text: "Rabiscado fundo: “Lobos de manhã na crista. De tarde, no vale. De noite, em todo lugar.”" },
+  { title: "Dívida na pedra", text: "“Devo doze moedas ao ferreiro e uma desculpa ao burro.” Embaixo, em outra letra: “O burro perdoou.”" },
+  { title: "Mão pequena", text: "O contorno de uma mão pequena, gravado no musgo da pedra. Dentro dele, uma palavra só: “fica.”" },
+  { title: "Seta pra água", text: "Uma seta e uma palavra: “água.” A seta aponta uma encosta seca. Quem riscou mentia, ou chegou tarde." },
+  { title: "Reza curta", text: "“Que a brasa do cume não desça no meu tempo.” Embaixo, mais velho: “Nem no meu.”" },
+  { title: "Marca de caçador", text: "Três pontos em triângulo, a marca de um caçador de peles. Quem a vê sabe que ali a caça foi limpa e é hora de passar de largo." },
+  { title: "Receita de bota", text: "“Casca de bétula, sal e cera: serve pra bota, pra corda e pra ferida. Pra saudade, nada.”" },
+  { title: "Relógio de sol torto", text: "Um círculo com uma haste, riscado na pedra. Marca a hora certa só no dia em que o dia e a noite se igualam, e quem riscou sabia." },
+  { title: "O que o rio diz", text: "“O rio sobe quando o lago esquece.” Ninguém sabe o que isso quer dizer, mas todo mundo que passa risca embaixo." },
+  { title: "Nome raspado", text: "Um nome raspado a faca e, por cima, de outra mão: “não precisa.”" },
+  { title: "Conta de dragões", text: "Sete riscos, cinco cortados. Embaixo: “faltam dois. ou faltam sete. depende de quem conta.”" },
+  { title: "Pedra de espera", text: "“Esperei aqui três dias por um amigo. No quarto, comi a comida dele.”" },
+  { title: "Três pegadas", text: "Duas pegadas gravadas lado a lado e uma terceira, menor, atrás. Ninguém sabe se é aviso ou despedida." },
+  { title: "Bilhete pra quem lê", text: "“Se está lendo isto, você está perdido ou também é curioso. De todo jeito, bem-vindo.”" },
+  { title: "Primeira neve", text: "“Aqui a primeira neve cai doze dias antes que no Vau.” Embaixo, outra letra: “E a última derrete doze depois.”" },
+];
+
 export const NOTES: Readonly<Record<string, Note>> = {
   "diario.7": {
     title: "Página do mascate",
@@ -30,6 +68,8 @@ export const NOTES: Readonly<Record<string, Note>> = {
     title: "A carta de Ilse",
     text: "“Hakon, desça pro jantar. Se não descer, procure a cabana do Ermitão da Serra, a oeste da vila: lá ficou o mapa velho do nosso pai. Peixe e saudade, Ilse.”",
   },
+  ...Object.fromEntries(MARCO_NOTES.map((n, i): [string, Note] => [`marco.${i}`, n])),
+  ...Object.fromEntries(PEDRA_NOTES.map((n, i): [string, Note] => [`pedra.${i}`, n])),
 };
 
 export const noteIds = (): string[] => Object.keys(NOTES);

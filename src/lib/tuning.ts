@@ -54,9 +54,13 @@ export const T = {
   burnDamage: 4,
   burnHeight: 0.5, // acima disso (pulando) o fogo do chão não pega
   maxBurns: 60,
-  // cada rodada o dragão volta mais forte
-  roundHp: 0.45,
-  roundDamage: 0.15,
-  roundHaste: 0.1,
-  maxHaste: 1.6,
+  // cada rodada o dragão volta mais forte. A dificuldade vem de vida, pressa e aviso mais curto, NÃO do dano de um
+  // golpe (nenhum golpe passa de 60% da vida do besteiro equipado: lineage.test.ts). Calibrado com dois bots
+  // (o perfeito vence sempre até a rodada 9; o mediano sua na 5 e perde parte das vezes na 9).
+  roundHp: 2.3,
+  roundDamage: 0.3,
+  roundHaste: 0.15,
+  maxHaste: 2.2,
+  roundTell: 0.05, // o aviso (sopro e rasante) encurta 5% por rodada...
+  minTell: 0.6, // ...até 60% do original, ainda legível
 } as const;

@@ -44,21 +44,22 @@ export function promisesSmoke(f: Find): boolean {
 
 /** Rumo do vento no plano (rad, atan2(z, x)): a fumaça e as bandeiras vão pra lá. */
 const WIND_YAW = 0.6;
-export const PUFFS = 9;
-/** Tom da fumaça (linear, sem luz). */
-export const SMOKE_GREY = 0.35;
+export const PUFFS = 12;
 const PUFF_TRIS = 20; // icosaedro sem subdivisão
-const SMOKE_RISE = 18; // de ~3,9 m (boca da chaminé) a ~22 m: passa da copa (pinheiros de 8–11 m) mesmo de trás de uma fileira
-const SMOKE_R0 = 0.8;
-const SMOKE_R1 = 3.2;
-const SMOKE_DRIFT = 18;
+const SMOKE_RISE = 30; // de ~3,9 m (boca da chaminé) a ~34 m: uns 20 m de pluma acima da copa (pinheiros de 8–11 m). Com 18 só a ponta aparecia
+const SMOKE_R0 = 0.9;
+const SMOKE_R1 = 3.4;
+const SMOKE_DRIFT = 24;
 const SMOKE_RATE = 0.06; // voltas por segundo: um tufo leva ~17 s pra subir
 // a fumaça não recebe luz: com luz, cada tufo tem topo claro e barriga escura, e a coluna vira um poste listrado.
-// o tom é o terceiro da regra (a marca leve): em tinta ela se confunde com a copa, em papel some no céu.
-// vale de dia e de noite, porque cai no meio das duas curvas (× a exposição do filtro, 1,8)
-const SMOKE_TONE = SMOKE_GREY;
+// de dia é tinta: acima da copa ela recorta contra o céu de papel (em meio-tom ninguém a achou). De noite clareia
+// até o meio da curva larga, pra não sumir no céu de tinta
+export const SMOKE_DAY = 0.03;
+export const SMOKE_NIGHT = 0.3;
 // a lona também não: debaixo da mata a luz não chega e o claro saía tinta. de noite escurece junto com o resto
 const PALE_NIGHT = 0.22;
+const GROOVE_DAY = new THREE.Color(0.02, 0.02, 0.02);
+const GROOVE_NIGHT = new THREE.Color(GLOW_COLOR);
 
 /** Altura de um tufo na fração `u` da vida (0 na boca da chaminé, 1 no fim): sobe depressa e vai parando. */
 export function plumeRise(u: number): number {
@@ -166,6 +167,9 @@ class Frame {
   }
 }
 
+type Spark = { id: number; set: 0 | 1 | 2; at: V3 };
+const NONE: readonly number[] = [];
+
 type Ctx = { acc: Acc; fr: Frame; sites: readonly Site[] };
 
 const ground = (x: number, z: number): V3 => [x, groundAt(x, z), z];
@@ -177,6 +181,32 @@ function pole(acc: Acc, x: number, z: number, h: number, lx: number, lz: number,
   acc.solid.bar([x, y - 0.3, z], top, thick, tone, ENDS);
   acc.extraTop = Math.max(acc.extraTop, top[1]);
   return top;
+}
+
+/**
+ * Vara de romeiro: uma vara torta com duas fitas claras, ao lado de cada marco de beira de vale. A fita é o
+ * vocabulário de "aqui tem o que ler": pano sem luz, que sai papel mesmo na sombra da parede do vale (o marco
+ * em si, de pedra, some na tinta).
+ */
+export const RIBBON_POLE = 4.6;
+function ribbon(acc: Acc, x: number, z: number): void {
+  const a = jit(x, z) * Math.PI * 2;
+  const px = x + Math.cos(a) * 1.7;
+  const pz = z + Math.sin(a) * 1.7;
+  const top = pole(acc, px, pz, RIBBON_POLE, Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.2, WOOD_PALE);
+  const wx = Math.cos(WIND_YAW);
+  const wz = Math.sin(WIND_YAW);
+  for (let k = 0; k < 2; k++) {
+    const len = 2.1 - k * 0.7;
+    const y = top[1] - 0.15 - k * 0.55;
+    const w = 0.55;
+    const a0: V3 = [top[0], y, top[2]];
+    const b0: V3 = [top[0] + wx * w, y - 0.1, top[2] + wz * w];
+    // a ponta de baixo vai um pouco com o vento
+    const a1: V3 = [top[0] + wx * 0.35, y - len, top[2] + wz * 0.35];
+    const b1: V3 = [top[0] + wx * (w + 0.45), y - len + 0.15, top[2] + wz * (w + 0.45)];
+    acc.pale.quad2(a0, b0, b1, a1, CANVAS_PALE);
+  }
 }
 
 /** Pedra bruta no chão, com giro e tamanho reproduzíveis. */
@@ -378,14 +408,21 @@ export class FindSigns {
   private smokeAt: V3[] = [];
   private beads: THREE.InstancedMesh;
   private lanterns: V3[] = [];
-  private sparks: { id: number; at: V3 }[] = [];
+  /** brilho do que ainda não foi pego: baú de achado (0), miúdo (1) ou marco não lido (2) */
+  private sparks: Spark[] = [];
   private dummy = new THREE.Object3D();
-  private smokeMat = new THREE.MeshBasicMaterial({ color: new THREE.Color(SMOKE_TONE, SMOKE_TONE, SMOKE_TONE), fog: false });
+  private smokeMat = new THREE.MeshBasicMaterial({ fog: false });
+  private grooveMat = new THREE.MeshBasicMaterial({ fog: false });
   private paleMat = new THREE.MeshBasicMaterial({ vertexColors: true });
 
-  constructor(finds: readonly Find[], sites: readonly Site[]) {
+  constructor(
+    finds: readonly Find[],
+    sites: readonly Site[],
+    marks: readonly { x: number; z: number }[] = [],
+    minors: readonly { id: number; x: number; z: number; top: number }[] = [],
+  ) {
     const acc = new Acc();
-    const sparkOf: { id: number; at: V3 }[] = [];
+    const sparkOf: Spark[] = [];
     for (const f of finds) {
       const fixed = [acc.solid, acc.accent, acc.pale];
       const trisBefore = fixed.reduce((n, b) => n + b.triCount, 0);
@@ -401,7 +438,7 @@ export class FindSigns {
         for (let i = starts[n] + 1; i < b.pos.length; i += 3) top = Math.max(top, b.pos[i]);
       });
       const chest = sites.find((s) => s.find === f.id && s.kind === "chest");
-      if (chest) sparkOf.push({ id: f.id, at: [chest.x, chest.y + 1.25, chest.z] });
+      if (chest) sparkOf.push({ id: f.id, set: 0, at: [chest.x, chest.y + 1.25, chest.z] });
       const nFlags = acc.flags.length - flags0;
       const nSmoke = acc.smoke.length - smoke0;
       const nLant = acc.lanterns.length - lanterns0;
@@ -414,6 +451,11 @@ export class FindSigns {
         flags: nFlags,
       });
     }
+    marks.forEach((m, i) => {
+      ribbon(acc, m.x, m.z);
+      sparkOf.push({ id: i, set: 2, at: [m.x, groundAt(m.x, m.z) + 2.3, m.z] });
+    });
+    for (const m of minors) sparkOf.push({ id: m.id, set: 1, at: [m.x, groundAt(m.x, m.z) + m.top + 0.45, m.z] });
     this.flags = acc.flags;
     this.smokeAt = acc.smoke;
     this.lanterns = acc.lanterns;
@@ -439,7 +481,7 @@ export class FindSigns {
     if (acc.accent.triCount > 0) {
       const g = acc.accent.build();
       for (const name of ["normal", "color"]) g.deleteAttribute(name);
-      const m = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: GLOW_COLOR, fog: false }));
+      const m = new THREE.Mesh(g, this.grooveMat);
       m.layers.set(NO_OUTLINE_LAYER);
       m.name = "signs:accent";
       this.group.add(m);
@@ -525,11 +567,21 @@ export class FindSigns {
   }
 
   /** Por quadro: balança as bandeiras, sobe a fumaça, cresce as lanternas de noite e acende o baú que falta abrir. Sem alocar. */
-  update(clock: number, cam: { x: number; y: number; z: number }, day: number, found: readonly number[]): void {
+  update(
+    clock: number,
+    cam: { x: number; y: number; z: number },
+    day: number,
+    found: readonly number[],
+    taken: readonly number[] = NONE,
+    read: readonly number[] = NONE,
+  ): void {
     this.updateFlags(clock, cam.x, cam.z);
     this.paleMat.color.setScalar(PALE_NIGHT + (1 - PALE_NIGHT) * day);
+    this.smokeMat.color.setScalar(SMOKE_NIGHT + (SMOKE_DAY - SMOKE_NIGHT) * day);
+    // o sulco do menir só brilha de noite (a pista diz isso); de dia é um risco de tinta na pedra
+    this.grooveMat.color.copy(GROOVE_DAY).lerp(GROOVE_NIGHT, Math.min(1, Math.max(0, (0.5 - day) / 0.3)));
     this.updateSmoke(clock);
-    this.updateBeads(clock, cam, day, found);
+    this.updateBeads(clock, cam, day, found, taken, read);
   }
 
   private updateFlags(t: number, cx: number, cz: number): void {
@@ -606,7 +658,14 @@ export class FindSigns {
     mesh.instanceMatrix.needsUpdate = true;
   }
 
-  private updateBeads(t: number, cam: { x: number; y: number; z: number }, day: number, found: readonly number[]): void {
+  private updateBeads(
+    t: number,
+    cam: { x: number; y: number; z: number },
+    day: number,
+    found: readonly number[],
+    taken: readonly number[],
+    read: readonly number[],
+  ): void {
     const d = this.dummy;
     d.rotation.set(0, 0, 0);
     let n = 0;
@@ -625,7 +684,7 @@ export class FindSigns {
     for (let i = 0; i < this.sparks.length; i++) {
       const sp = this.sparks[i];
       const dist = Math.hypot(sp.at[0] - cam.x, sp.at[2] - cam.z);
-      if (dist > SPARK_RANGE || found.includes(sp.id)) continue;
+      if (dist > SPARK_RANGE || (sp.set === 0 ? found : sp.set === 1 ? taken : read).includes(sp.id)) continue;
       const near = Math.min(1, (SPARK_RANGE - dist) / 3);
       d.position.set(sp.at[0], sp.at[1] + 0.08 * Math.sin(t * 2 + sp.id), sp.at[2]);
       d.scale.setScalar(SPARK_R * near * (1 + 0.25 * Math.sin(t * 3 + sp.id)));

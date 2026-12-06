@@ -1,13 +1,16 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import type { Site } from "../../lib/world/sites";
-import { NO_OUTLINE_LAYER } from "../obra";
+import { FIGURE_GEO_MATERIAL, NO_OUTLINE_LAYER } from "../obra";
 import { buildStructure } from "../structures";
 
 /** Cor das brasas, chamas e janelas acesas: saturada de propósito, o filtro lê como acento. */
 export const GLOW_COLOR = 0xff6a18;
 /** Nome das malhas de brilho das pedras rúnicas (`userData.at` diz onde cada uma está). */
 export const RUNE_GLOW = "sites:rune";
+
+/** Prefixo do nome das malhas de miúdos e marcos (as que o filtro recorta do chão). */
+export const CUT_PREFIX = "recorte:";
 
 /**
  * Todas as construções, já no lugar, fundidas numa malha por lugar (vila, forte...) pra pouca
@@ -25,7 +28,8 @@ export function buildSites(sites: readonly Site[]): THREE.Group {
     const parts = buildStructure(s);
     m.compose(new THREE.Vector3(s.x, s.y, s.z), q.setFromAxisAngle(up, s.rot), new THREE.Vector3(1, 1, 1));
     // o pedaço de mundo em que cai: lugares têm o seu; o resto, por quadrado de 128 m
-    const key = s.place ?? `${Math.floor(s.x / 128)},${Math.floor(s.z / 128)}`;
+    const tile = `${Math.floor(s.x / 128)},${Math.floor(s.z / 128)}`;
+    const key = s.cut ? `${CUT_PREFIX}${tile}` : (s.place ?? tile);
     const g = parts.solid.clone().applyMatrix4(m);
     let list = solid.get(key);
     if (!list) solid.set(key, (list = []));
@@ -45,6 +49,8 @@ export function buildSites(sites: readonly Site[]): THREE.Group {
     mesh.castShadow = true;
     mesh.receiveShadow = true;
     mesh.name = `sites:${key}`;
+    // miúdos e marcos: classe de figura no passe de geometria (aro de papel na sombra, silhueta ao longe)
+    if (key.startsWith(CUT_PREFIX)) mesh.userData.geoMaterial = FIGURE_GEO_MATERIAL;
     group.add(mesh);
   }
   if (glow.length) {

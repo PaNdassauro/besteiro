@@ -166,6 +166,17 @@ const BOTE: Partial<Record<ActorKind, { range: number; dist: number; windup: num
   bandido: { range: 3.5, dist: 5, windup: 0.5, t: 0.28, recover: 0.4, cooldown: 4 },
   chefe: { range: 4, dist: 5.5, windup: 0.6, t: 0.3, recover: 0.4, cooldown: 4.5 },
 };
+/** O lobo que espreita anda a este ângulo da linha até o besteiro (0,4 rad ≈ 23°: mais que isso o besteiro em fuga nunca é alcançado; o resto do viés é do desenho), fechando nos últimos metros. */
+export const FLANK_ANGLE = 0.4;
+/** Giro extra do corpo que o desenho acrescenta ao viés do rumo (rad): o rumo real só pode desviar um pouco, senão o lobo nunca alcança quem foge. */
+export const FLANK_BODY = 0.45;
+const FLANK_RAMP = 2; // metros, além do alcance do bote, em que o ângulo vai de 0 ao máximo
+const FLANK_CLOSE = 1.2; // metros além do alcance do golpe em que a espiral já fechou (vai reto pro bote)
+/** Quanto ao lado o lobo espreita, de -1 a 1 (o sinal é o lado da espiral, fixo por lobo): 0 junto do bote, cheio a partir de `FLANK_RAMP` além. */
+export function flankTurn(a: Actor, d: number): number {
+  const k = clamp((d - (ACTOR.lobo.reach + FLANK_CLOSE)) / FLANK_RAMP, 0, 1);
+  return a.seed % 2 === 0 ? k : -k;
+}
 const LUNGE_DIST = 3; // o bote do lobo anda ~3 m durante o golpe
 const LUNGE_T = 0.3;
 const STRIKE_T = 0.12;
@@ -724,7 +735,7 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
         giveUp(a);
         break;
       }
-      turn(a, v.want, dt);
+      if (a.kind !== "lobo") turn(a, v.want, dt); // o lobo vira pro rumo em que anda (de viés), ver abaixo
       const ux = dx / Math.max(d, 1e-6);
       const uz = dz / Math.max(d, 1e-6);
       if (def.ranged) {
@@ -758,14 +769,15 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
       }
       let mx = ux;
       let mz = uz;
-      if (a.kind === "lobo" && d < 7 && d > def.reach + 1.2) {
-        // roda em volta antes de saltar
-        const side = a.seed % 2 === 0 ? 1 : -1;
-        mx = ux * 0.5 - uz * side;
-        mz = uz * 0.5 + ux * side;
-        const l = Math.hypot(mx, mz);
-        mx /= l;
-        mz /= l;
+      if (a.kind === "lobo") {
+        // espreita de viés: anda em espiral, o corpo atravessado à linha até o besteiro (de longe se vê o flanco,
+        // não uma coluna de frente); a cabeça é que olha pra ele. Perto do bote a espiral fecha e ele vai reto.
+        const ang = FLANK_ANGLE * flankTurn(a, d);
+        const cs = Math.cos(ang);
+        const sn = Math.sin(ang);
+        mx = ux * cs - uz * sn;
+        mz = ux * sn + uz * cs;
+        turn(a, yawTo(0, 0, mx, mz), dt);
       }
       walk(a, mx, mz, def.speed, ctx);
       break;

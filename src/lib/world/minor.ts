@@ -1,0 +1,125 @@
+/**
+ * Miúdos: achados pequenos que tapam os vazios da medida de densidade (`src/lib/density.ts`), principalmente o
+ * miolo das matas. Cada um tem um objeto no chão e uma interação única (E) que paga pouco. Posições fixas em
+ * dados, geradas por `tools/miudos.ts` (preenchimento guloso: o ponto pisável mais longe de qualquer coisa que
+ * paga); `minor.test.ts` confere que seguem em chão seco, alcançável e livre. Nada aqui lê o mundo: `world()`
+ * depende dos sites, e os sites (`sites.ts`) desenham os miúdos a partir daqui.
+ */
+import type { StructureKind } from "./types";
+
+export type MinorKind = "aljava" | "erva" | "alforje" | "pedra" | "toca";
+
+/** A ordem em que o gerador reparte os tipos (a cada 11 miúdos: 4 tocas, 3 aljavas, 2 pedras, 1 alforje e 1 erva; o que rende ouro e frasco é raro de propósito, ver `economy.test.ts`). */
+export const MINOR_CYCLE: readonly MinorKind[] = ["aljava", "toca", "pedra", "alforje", "toca", "aljava", "erva", "pedra", "toca", "toca", "aljava"];
+
+export type Minor = { id: number; kind: MinorKind; x: number; z: number };
+
+/** Raio (m) em volta do miúdo em que a tecla de interagir o alcança. */
+export const MINOR_REACH = 2.2;
+
+/** A peça que desenha cada tipo (e o tamanho dela): as que já existem, e três pequenas só deles. */
+export const MINOR_PIECE: Readonly<Record<MinorKind, { piece: StructureKind; w: number; d: number; h: number }>> = {
+  aljava: { piece: "crates", w: 1.4, d: 1.4, h: 1 },
+  erva: { piece: "herb", w: 1, d: 1, h: 0.6 },
+  alforje: { piece: "bones", w: 1.3, d: 2.6, h: 0.4 },
+  pedra: { piece: "standingStone", w: 1.1, d: 0.8, h: 1.8 },
+  toca: { piece: "den", w: 2.2, d: 2.2, h: 0.9 },
+};
+
+/** O que o aviso do HUD chama cada tipo. */
+export const MINOR_LABEL: Readonly<Record<MinorKind, string>> = {
+  aljava: "revirar a aljava esquecida",
+  erva: "colher a erva de frasco",
+  alforje: "abrir o alforje do viajante",
+  pedra: "ler a pedra riscada",
+  toca: "espiar a toca",
+};
+
+const DATA: readonly (readonly [MinorKind, number, number])[] = [
+  ["aljava", -60.2, -9],
+  ["toca", 40, -90],
+  ["pedra", -206.1, -88.6],
+  ["alforje", -106.5, -230.4],
+  ["toca", 268.3, -87.2],
+  ["aljava", -123.6, -121.7],
+  ["erva", 80, 70],
+  ["pedra", 10, -30],
+  ["toca", 30, 210],
+  ["toca", -174.6, -232.3],
+  ["aljava", -104.1, 266.6],
+  ["aljava", -231.5, -158.7],
+  ["toca", -267, 78.9],
+  ["pedra", 180, 60],
+  ["alforje", 268.2, 107.7],
+  ["toca", 98.2, -270],
+  ["aljava", -180, 120],
+  ["erva", -103.6, 198.3],
+  ["pedra", -269.8, 15.8],
+  ["toca", 283.4, 27.5],
+  ["toca", -42, 80.3],
+  ["aljava", 40.8, -149.4],
+  ["aljava", 230, -210],
+  ["toca", -109.8, 119],
+  ["pedra", 10, 100],
+  ["alforje", -100.8, -70.6],
+  ["toca", -273, 193.8],
+  ["aljava", -230, -220],
+  ["erva", -290, -70],
+  ["pedra", 195.9, 199],
+  ["toca", -90.7, -276.1],
+  ["toca", 180, -40],
+  ["aljava", 198.6, -269.1],
+  ["aljava", -14.1, 266.6],
+  ["toca", -89, -184.8],
+  ["pedra", -200, 230],
+  ["alforje", 90, -80],
+  ["toca", 130, 70],
+  ["aljava", 140.3, 242],
+  ["erva", 0.2, -121],
+  ["pedra", 30, -210],
+  ["toca", -183.6, -131.7],
+  ["toca", 267, -190],
+  ["aljava", 219.8, -69],
+  ["aljava", -150, 80],
+  ["toca", -50, -210],
+  ["pedra", 120, -180],
+  ["alforje", 253.2, 198.2],
+  ["toca", -269, 156.9],
+  ["aljava", -61.5, 42.6],
+  ["erva", -249.2, -89.4],
+  ["pedra", 49.6, -269],
+  ["toca", 210, -170],
+  ["toca", 163.1, 136.1],
+  ["aljava", -19.2, 10.6],
+  ["aljava", 60, -50],
+  ["toca", 230, -110],
+  ["pedra", -189, 262.1],
+  ["alforje", -80, -110],
+  ["toca", -110, -30],
+  ["aljava", -160.2, -89],
+  ["erva", -30, -40],
+  ["pedra", -10, -220],
+  ["toca", 0, -70],
+  ["toca", 50, 30],
+  ["aljava", 70, 110],
+  ["aljava", 128.5, -88.7],
+  ["toca", 268.5, 144],
+  ["pedra", 281.1, 68.8],
+  ["alforje", -178, -274.3],
+  ["toca", 130, -220],
+  ["aljava", -230, 0],
+  ["erva", -170.2, 201],
+  ["pedra", -133.8, -168.7],
+  ["toca", -60, 200],
+  ["toca", -60.8, 265.1],
+  ["aljava", 190, -230],
+];
+
+let cache: Minor[] | null = null;
+
+/** Os miúdos do vale, sempre os mesmos e na mesma ordem (o `id` é o índice). */
+export function minors(): Minor[] {
+  if (cache) return cache;
+  cache = DATA.map(([kind, x, z], id) => ({ id, kind, x, z }));
+  return cache;
+}

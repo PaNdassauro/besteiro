@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { contourStep, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { AREA_SNAP, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
 const STEP = 1 / 255;
@@ -26,7 +26,6 @@ describe("marcas no alfa do passe de geometria", () => {
       [WATER_GEO_MATERIAL, GEO_ALPHA.water],
       [FIGURE_GEO_MATERIAL, GEO_ALPHA.figure],
       [HOSTILE_GEO_MATERIAL, GEO_ALPHA.hostile],
-      [GROUND_GEO_MATERIAL, GEO_ALPHA.ground],
     ];
     for (const [m, a] of marks) {
       expect(m.transparent).toBe(true);
@@ -37,7 +36,27 @@ describe("marcas no alfa do passe de geometria", () => {
   });
 });
 
+describe("marca do chão (material opaco)", () => {
+  it("o relevo é opaco (entra na fila dos opacos, de frente pra trás) e a marca vai escrita no shader de normais do three", () => {
+    expect(GROUND_GEO_MATERIAL.transparent).toBe(false);
+    const out = stampAlpha(THREE.ShaderLib.normal.fragmentShader, GEO_ALPHA.ground);
+    expect(out).toContain(`gl_FragColor.a = ${GEO_ALPHA.ground.toFixed(4)};`);
+    expect(out).not.toMatch(/gl_FragColor\.a = 1\.0;/);
+    // programa próprio: sem chave, o three reaproveitaria o programa do material de normais comum (alfa 1)
+    expect(GROUND_GEO_MATERIAL.customProgramCacheKey()).not.toBe(new THREE.MeshNormalMaterial().customProgramCacheKey());
+  });
+  it("se o three mudar o shader, a marca falha alto em vez de sumir calada", () => {
+    expect(() => stampAlpha("void main() { gl_FragColor = vec4(1.0); }", 0.85)).toThrow();
+  });
+});
+
 describe("regra de tom", () => {
+  it("o tom por área só vale pra maioria folgada: nem come peça de duas células nem deixa a mancha de uma", () => {
+    // vizinhança de 5 × 3 células: uma célula escura sozinha no claro deixa 14/15; um par deixa 13/15
+    expect(14 / 15).toBeGreaterThan(AREA_SNAP);
+    // uma faixa de 5 células (uma linha inteira da vizinhança) não é mancha: fica
+    expect(10 / 15).toBeLessThan(AREA_SNAP);
+  });
   it("de dia a curva é dura (a faixa de meio-tom é menos de um terço da escala); de noite é larga", () => {
     expect(TONE_DAY.hi - TONE_DAY.lo).toBeLessThan(1 / 3);
     expect(TONE_NIGHT.hi - TONE_NIGHT.lo).toBeGreaterThan(0.8);
@@ -54,10 +73,19 @@ describe("regra de tom", () => {
   });
 });
 
+describe("teatro de sombras", () => {
+  it("a figura tem detalhe na distância de conversa e é silhueta na de tiro", () => {
+    // conversa acontece a menos de 3 m; besta, arco e o bote do lobo, a mais de 6
+    expect(PUPPET.near).toBeGreaterThanOrEqual(2.5);
+    expect(PUPPET.far).toBeLessThanOrEqual(7);
+    expect(PUPPET.far - PUPPET.near).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe("hachura de encosta", () => {
   it("o passo entre curvas de nível é potência de 2 e dobra com a distância: a curva de longe cai em cima de uma de perto", () => {
-    let prev = contourStep(4);
-    for (let d = 4; d <= HATCH.far; d *= 1.3) {
+    let prev = contourStep(HATCH.near * 0.6);
+    for (let d = HATCH.near * 0.6; d <= HATCH.far; d *= 1.3) {
       const h = contourStep(d);
       expect(Number.isInteger(Math.log2(h)), `passo ${h} a ${d} m`).toBe(true);
       expect(h).toBeGreaterThanOrEqual(prev);
@@ -66,11 +94,11 @@ describe("hachura de encosta", () => {
       prev = h;
     }
   });
-  it("na tela a curva fica entre 1,5 e 6 linhas de texto uma da outra, em qualquer distância (45 linhas, 72 graus)", () => {
+  it("na tela a curva fica entre 2,5 e 6 linhas de texto uma da outra, em qualquer distância (45 linhas, 72 graus)", () => {
     const rowsPerRad = 45 / ((72 * Math.PI) / 180);
-    for (let d = 6; d <= HATCH.far; d *= 1.17) {
+    for (let d = HATCH.near * 0.6; d <= HATCH.far; d *= 1.17) {
       const rows = (contourStep(d) / d) * rowsPerRad;
-      expect(rows, `a ${d.toFixed(0)} m`).toBeGreaterThanOrEqual(1.5);
+      expect(rows, `a ${d.toFixed(0)} m`).toBeGreaterThanOrEqual(2.5);
       expect(rows, `a ${d.toFixed(0)} m`).toBeLessThanOrEqual(6);
     }
   });

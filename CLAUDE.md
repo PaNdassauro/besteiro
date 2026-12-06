@@ -20,7 +20,7 @@ npm run build
 
 Atalhos de URL do mundo (pra print e depuração): `?go` pula a abertura · `?new` ignora o jogo salvo ·
 `?at=x,z&yaw=&pitch=` põe o besteiro num ponto (sem passar pela colisão) · `?hour=` · `?pal=0..4` · `?cell=` ·
-`?tune=chave:valor,…` (parâmetros do filtro: `loDay`, `hiDay`, `hatch`, `hatchStep`, `hatchFar`…) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
+`?tune=chave:valor,…` (parâmetros do filtro: `loDay`, `hiDay`, `hatch`, `hatchNear`, `area`, `puppet`, `waterInk`…) · `?crypt` (`&cx=&cz=`) · `?duel` · `?talk=<id do personagem>` ·
 `?panel=diario|bolsa|mapa` · `?mid` (jogo pelo meio: missões em curso, pistas, achados) · `?tour`. Em desenvolvimento a página expõe `window.__game`, `__view` e `__fps`.
 
 Teclas: WASD andar · mouse olhar · clique atirar · botão direito mirar · espaço pular · shift esquivar ·
@@ -40,9 +40,13 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
   - `world/` — o vale: `terrain.ts` + `field.ts` (relevo, água, mata, estrada em grade de 2 m), `layout.ts`
     (lugares e estradas), `scatter.ts` (~54 mil props), `sites.ts` + `types.ts` (construções, e os marcos de beira
     de vale que tapam os buracos da medida de densidade), `finds.ts`
-    (achados à mão), `crypt.ts` (a masmorra), `collide.ts`.
+    (achados à mão), `minor.ts` (os miúdos: ~77 achados pequenos, posições fixas geradas por `tools/miudos.ts`),
+    `crypt.ts` (a masmorra), `collide.ts`. Cada marco de beira de vale tem uma inscrição (E: nota de lore + XP; ler os 12
+    dá +1 frasco máximo) e cada miúdo uma interação única (`rpg/minorRewards.ts`; save: `marksRead`, `minorsTaken`).
   - `density.ts` — quão cheio é o vale, em número (`npx -y tsx tools/densidade.ts`): chão pisável, mato por
-    hectare, distância de cada ponto à coisa mais próxima. `density.test.ts` trava "médio porém ultra denso".
+    hectare e a distância de cada ponto à coisa mais próxima, de dois jeitos: cenário (`densityReport`, tudo o que
+    existe) e o que PAGA (`payoffReport`: lugar, achado, santuário, gente, bicho, marco, miúdo). `density.test.ts` trava
+    "médio porém ultra denso" nos dois (o que paga: mediana ≤ 23 m, p90 ≤ 33 m, máxima ≤ 47 m).
   - `midgame.ts` — o `?mid`: um jogo pelo meio que passa pelos prêmios e pela experiência de verdade.
   - `game.ts`, `dragon.ts`, `player.ts`, `upgrades.ts`, `tuning.ts` — o duelo do dragão e o besteiro (herdados
     da arena; `upgrades.ts` e `tuning.ts` valem pros dois modos). `hud.ts` barras, bússola, grade do HUD.
@@ -54,10 +58,14 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     (atlas de glifos, paleta, moldura de dano/perigo/foco). **Regra de tom** (`TONE_DAY`/`TONE_NIGHT`): três tons e
     mais nada, tinta lisa, papel liso e uma marca leve entre os dois; de dia a curva é dura (mata em massa de
     tinta recortada por contorno, chão em papel), de noite é larga. Sem xadrez de polaridade nem mistura de glifos
-    vizinhos. **Hachura** (`HATCH`): de dia, o relevo que cai na tinta ganha curvas de nível em papel, presas
-    ao mundo, com passo em potência de 2 pela distância (`contourStep`); árvore, pedra e casa seguem massa de
-    tinta e se soltam da encosta. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
-    malha: 0,25 água (tom liso, traços e margem), 0,5 gente e bicho (aro de papel), 0,6 inimigo em combate e
+    vizinhos. **Hachura** (`HATCH`): de dia e só de longe (entra entre ~24 e ~56 m), o relevo que cai na tinta
+    ganha curvas de nível em papel, presas ao mundo, com passo em potência de 2 pela distância (`contourStep`);
+    de perto a sombra é massa de tinta. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
+    entorno de 5 × 3 células é quase todo de um tom vai junto. **Longe em dois tons**: entre `calmNear` e `calmFar`
+    o meio-tom some; o céu é sempre dois tons lisos. **Teatro de sombras** (`PUPPET`): de dia, gente e bicho além
+    de 3–6 m são silhueta de tinta com aro de papel. De dia a água é tinta com brilhos de papel e a besta é papel
+    com contorno. **O acento tem um dono só**: o que brilha e o golpe armado. O alfa do passe de geometria marca a classe de cada
+    malha: 0,25 água (tom liso, traços e margem), 0,5 gente, bicho, miúdos e marcos (aro de papel; `cut` no site), 0,6 inimigo em combate e
     dragão (aro em acento), 0,7 a besta (só silhueta), 0,85 o relevo (leva hachura), 1 o resto. Os cortes entre as classes saem das constantes
     (`GEO_CUTS`); material de marca é `transparent` + `NoBlending` + `forceSinglePass`, senão a marca some calada.
   - `worldView.ts` — a cena: relevo em ladrilhos, `world/propField.ts` (props instanciadas por pedaço, com

@@ -82,9 +82,19 @@ export function damageMult(d: Dragon): number {
   return 1 + T.roundDamage * (d.level - 1);
 }
 
+/** O maior dano de um golpe só desta rodada (rasante, onda ou bola de fogo), antes de Manopla e couraça. */
+export function strongestBlow(d: Dragon): number {
+  return Math.round(Math.max(T.swoopDamage, T.waveDamage, T.fireDamage) * damageMult(d));
+}
+
 /** Quão mais apressado ele é entre ataques (com teto). */
 export function haste(d: Dragon): number {
   return Math.min(T.maxHaste, 1 + T.roundHaste * (d.level - 1));
+}
+
+/** Quanto do aviso (a pose antes do sopro e do rasante) sobra: encurta a cada rodada, até um mínimo ainda legível. */
+export function tellScale(d: Dragon): number {
+  return Math.max(T.minTell, 1 - T.roundTell * (d.level - 1));
 }
 
 /** Raio do corpo num ponto qualquer da espinha (t em unidades de vértebra). */
@@ -263,7 +273,7 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, hoverPoint(d, p.pos), 12, 25, dt);
       turnFace(d, toPlayer, 8, dt);
       mouthGoal = 1;
-      if (d.t > 0.9) {
+      if (d.t > 0.9 * tellScale(d)) {
         d.fireCd = 0;
         setMode(d, "breath");
       }
@@ -285,7 +295,7 @@ export function stepDragon(s: State, dt: number): void {
       seek(d, d.anchor, 6, 20, dt);
       turnFace(d, toPlayer, 8, dt);
       mouthGoal = 0.6;
-      if (d.t > (d.enraged ? 0.6 : 0.8) * d.species.tellMult) {
+      if (d.t > (d.enraged ? 0.6 : 0.8) * d.species.tellMult * tellScale(d)) {
         // trava a linha do rasante, antecipando um pouco o jogador
         const aim = v3(p.pos.x + p.vel.x * 0.35, 1.5, p.pos.z + p.vel.z * 0.35);
         const dir = norm(sub(aim, d.spine[0]));

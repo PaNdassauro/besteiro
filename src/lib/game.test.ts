@@ -549,8 +549,8 @@ describe("rodadas e melhorias", () => {
 
 describe("a linhagem: cada espécie luta de um jeito", () => {
   /** Dragão do nível `level` com a espécie trocada (isola a espécie do resto da rodada). */
-  const dragonOf = (level: number, species: Species): State => {
-    const s = createGame(7);
+  const dragonOf = (level: number, species: Species, seed = 7): State => {
+    const s = createGame(seed);
     s.dragon = createDragon(level);
     s.dragon.species = species;
     s.player.hp = Infinity;
@@ -579,25 +579,30 @@ describe("a linhagem: cada espécie luta de um jeito", () => {
   });
 
   it("o Negro investe mais (o rasante sai mais vezes) e avisa menos (o aviso do rasante é mais curto)", () => {
+    // Esperado (cadeia de Markov do sorteio, sem repetir o ataque anterior): o Rubro investe 1/3 das vezes e o Negro
+    // 2/5, ou seja, +0,067. Uma semente só é amostra pequena demais pra essa diferença (e mudava com qualquer ajuste
+    // de ritmo); com 20 sementes o desvio da diferença é ~0,025, e o piso de +0,025 fica a ~1,7 desvio da média.
     const attacks = (sp: Species): { swoop: number; other: number } => {
-      const s = dragonOf(3, sp);
-      let last = s.dragon.mode;
       let swoop = 0;
       let other = 0;
-      for (let i = 0; i < Math.round(400 / DT); i++) {
-        step(s, NO_INPUT, DT);
-        const m = s.dragon.mode;
-        if (m !== last) {
-          if (m === "swoopTell") swoop++;
-          else if (m === "breathTell" || m === "slamDive") other++;
-          last = m;
+      for (const seed of Array.from({ length: 20 }, (_, i) => 7 + i)) {
+        const s = dragonOf(3, sp, seed);
+        let last = s.dragon.mode;
+        for (let i = 0; i < Math.round(400 / DT); i++) {
+          step(s, NO_INPUT, DT);
+          const m = s.dragon.mode;
+          if (m !== last) {
+            if (m === "swoopTell") swoop++;
+            else if (m === "breathTell" || m === "slamDive") other++;
+            last = m;
+          }
         }
       }
       return { swoop, other };
     };
     const rubro = attacks(SPECIES[0]);
     const negro = attacks(SPECIES[2]);
-    expect(negro.swoop / (negro.swoop + negro.other)).toBeGreaterThan(rubro.swoop / (rubro.swoop + rubro.other) + 0.1);
+    expect(negro.swoop / (negro.swoop + negro.other)).toBeGreaterThan(rubro.swoop / (rubro.swoop + rubro.other) + 0.025);
 
     const tellTime = (sp: Species): number => {
       const s = dragonOf(3, sp);

@@ -25,6 +25,8 @@ import { upgradeById } from "./lib/upgrades";
 import { crypt, CRYPT_Y } from "./lib/world/crypt";
 import { groundAt } from "./lib/world/field";
 import { finds } from "./lib/world/finds";
+import { minors } from "./lib/world/minor";
+import { WAYMARKS } from "./lib/world/sites";
 import { PLACES, ROADS, place } from "./lib/world/layout";
 import { gridFor, PALETTES } from "./render/obra";
 import { WorldView } from "./render/worldView";
@@ -577,6 +579,8 @@ function drawPanels(): void {
       `${lines}\n\n` +
       `  lugares descobertos   ${game.discovered.length} de ${places.length}\n` +
       `  achados fora da estrada   ${game.found.length} de ${finds().length}${hints > 0 ? `   (${hints} ${hints === 1 ? "pista marcada" : "pistas marcadas"} no mapa)` : ""}\n` +
+      `  marcos de beira de vale lidos   ${game.marksRead.length} de ${WAYMARKS.length}\n` +
+      `  miúdos pegos pelo caminho   ${game.minorsTaken.length} de ${minors().length}\n` +
       `  dragões abatidos   ${game.dragons}`;
     drawPanel("diario", "DIÁRIO", body, [], notes.length ? `N anotações (${notes.length}) · J fechar` : "J fechar");
     return;
@@ -604,6 +608,9 @@ function drawPanels(): void {
     if (t) markers.push({ x: t.x, z: t.z, glyph: "!" });
     if (game.sack) markers.push({ x: game.sack.x, z: game.sack.z, glyph: "$" });
     for (const f of finds()) if (game.found.includes(f.id)) markers.push({ x: f.x, z: f.z, glyph: "x" });
+    // marco lido e miúdo pego: `+` (o que ainda não foi achado fica fora do mapa)
+    for (const i of game.marksRead) markers.push({ x: WAYMARKS[i].x, z: WAYMARKS[i].z, glyph: "+" });
+    for (const id of game.minorsTaken) markers.push({ x: minors()[id].x, z: minors()[id].z, glyph: "+" });
     // pista ouvida de alguém: um `*` mais ou menos por ali (a posição vem arredondada de propósito)
     for (const h of hintedFinds(game)) markers.push({ x: h.x, z: h.z, glyph: "*" });
     const p = game.player;
@@ -618,7 +625,7 @@ function drawPanels(): void {
     drawPanel(
       "mapa",
       "TERRAS DE BRUMAFRIA",
-      `${rows.join("\n")}\n\n${legend}\no quadro em cor é você (a seta mostra pra onde olha)   ! objetivo   * pista   x achado   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`,
+      `${rows.join("\n")}\n\n${legend}\no quadro em cor é você (a seta mostra pra onde olha)   ! objetivo   * pista   x achado   + marco ou miúdo   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`,
       [],
       "M fechar",
       // posição do jogador no texto: linha × (colunas + a quebra de linha) + coluna

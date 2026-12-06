@@ -71,6 +71,12 @@ export function siteShapes(s: Site): Shape[] {
       return [box(0.3, 0.3, -s.w / 2 + (s.kind === "gallows" ? 0.55 : 0.2), 0)];
     case "beacon":
       return [circle(0.45)];
+    case "herb":
+    case "bones":
+      // peças baixas de miúdo: se pisam
+      return [];
+    case "den":
+      return [circle(0.8)];
     case "hides":
       return [box(s.w / 2, 0.4)];
     case "rails":

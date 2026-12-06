@@ -1,6 +1,8 @@
 /**
  * Quão cheio é o vale, em número. "Mapa médio porém ultra denso" vira medida: de cada ponto onde o besteiro
- * consegue pisar, a que distância está a coisa mais próxima (lugar, achado, gente, bicho, construção)?
+ * consegue pisar, a que distância está a coisa mais próxima? Dois relatórios:
+ * - `densityReport`: o CENÁRIO (lugar, achado, gente, bicho e peça de construção): quanta coisa existe;
+ * - `payoffReport`: só o que PAGA (se interage e rende algo): quanto conteúdo importa.
  * Puro e determinístico: `tools/densidade.ts` imprime, `density.test.ts` trava.
  */
 import { createOverworld, shrines } from "./overworld";
@@ -8,6 +10,8 @@ import { npcs } from "./rpg/story";
 import { groundAt } from "./world/field";
 import { finds } from "./world/finds";
 import { HALF, PLACES, place } from "./world/layout";
+import { minors } from "./world/minor";
+import { WAYMARKS } from "./world/sites";
 import { world } from "./world/world";
 
 export type Thing = { x: number; z: number; type: "lugar" | "achado" | "santuario" | "gente" | "bicho" | "obra" };
@@ -56,6 +60,26 @@ export function things(): Thing[] {
   return out;
 }
 
+/** Distância (m) de cada ponto pisável da grade de 10 m ao ponto mais próximo de `all`, e os que passam de `holeOver`. */
+function gridDistances(all: readonly { x: number; z: number }[], holeOver: number): { dist: number[]; holes: { x: number; z: number; d: number }[] } {
+  const reach = reachFromRoad();
+  const dist: number[] = [];
+  const holes: { x: number; z: number; d: number }[] = [];
+  for (let x = -HALF + DENSITY_STEP; x < HALF; x += DENSITY_STEP) {
+    for (let z = -HALF + DENSITY_STEP; z < HALF; z += DENSITY_STEP) {
+      if (!reach(x, z)) continue;
+      let d = Infinity;
+      for (const t of all) d = Math.min(d, Math.hypot(t.x - x, t.z - z));
+      dist.push(d);
+      if (d > holeOver) holes.push({ x, z, d });
+    }
+  }
+  dist.sort((a, b) => a - b);
+  return { dist, holes };
+}
+
+const quantile = (sorted: readonly number[], f: number): number => sorted[Math.floor((sorted.length - 1) * f)];
+
 export type DensityReport = {
   /** Hectares onde dá pra pisar (grade de 10 m sobre o que a busca a pé alcança). */
   walkableHa: number;
@@ -71,29 +95,66 @@ export type DensityReport = {
 };
 
 export function densityReport(holeOver = 80): DensityReport {
-  const reach = reachFromRoad();
   const all = things();
-  const dist: number[] = [];
-  const holes: DensityReport["holes"] = [];
-  for (let x = -HALF + DENSITY_STEP; x < HALF; x += DENSITY_STEP) {
-    for (let z = -HALF + DENSITY_STEP; z < HALF; z += DENSITY_STEP) {
-      if (!reach(x, z)) continue;
-      let d = Infinity;
-      for (const t of all) d = Math.min(d, Math.hypot(t.x - x, t.z - z));
-      dist.push(d);
-      if (d > holeOver) holes.push({ x, z, d });
-    }
-  }
-  dist.sort((a, b) => a - b);
-  const q = (f: number): number => dist[Math.floor((dist.length - 1) * f)];
+  const { dist, holes } = gridDistances(all, holeOver);
   const valleyHa = (2 * HALF) ** 2 / 10000;
   return {
     walkableHa: (dist.length * DENSITY_STEP * DENSITY_STEP) / 10000,
     propsPerHa: world().props.length / valleyHa,
     things: all.length,
-    median: q(0.5),
-    p90: q(0.9),
-    max: q(1),
+    median: quantile(dist, 0.5),
+    p90: quantile(dist, 0.9),
+    max: quantile(dist, 1),
+    holes,
+  };
+}
+
+// ---- o que paga ---------------------------------------------------------------------------
+
+export type PayoffType = "lugar" | "achado" | "santuario" | "gente" | "bicho" | "marco" | "miudo";
+export type Payoff = { x: number; z: number; type: PayoffType };
+
+/**
+ * Só o que se pode interagir e paga: lugar (descoberta), achado, santuário, gente, inimigo e bicho do mundo,
+ * marco com inscrição e miúdo. Construção de cenário, mato e pedra solta não entram.
+ */
+export function payoffs(): Payoff[] {
+  const out: Payoff[] = [];
+  for (const p of PLACES) out.push({ x: p.x, z: p.z, type: "lugar" });
+  for (const f of finds()) out.push({ x: f.x, z: f.z, type: "achado" });
+  for (const k of shrines()) out.push({ x: k.x, z: k.z, type: "santuario" });
+  for (const n of npcs()) out.push({ x: n.x, z: n.z, type: "gente" });
+  for (const a of createOverworld(1).combat.actors) if (a.zone === "mundo") out.push({ x: a.pos.x, z: a.pos.z, type: "bicho" });
+  for (const m of WAYMARKS) out.push({ x: m.x, z: m.z, type: "marco" });
+  for (const m of minors()) out.push({ x: m.x, z: m.z, type: "miudo" });
+  return out;
+}
+
+export type PayoffReport = {
+  walkableHa: number;
+  /** Quantos pontos pagam, no total. */
+  count: number;
+  /** Quantos de cada tipo. */
+  byType: Record<PayoffType, number>;
+  /** Distância (m) de um ponto pisável ao ponto que paga mais próximo. */
+  median: number;
+  p90: number;
+  max: number;
+  /** Pontos pisáveis a mais de `holeOver` metros de qualquer ponto que paga. */
+  holes: { x: number; z: number; d: number }[];
+};
+
+export function payoffReport(holeOver = 75, list: readonly Payoff[] = payoffs()): PayoffReport {
+  const { dist, holes } = gridDistances(list, holeOver);
+  const byType: Record<PayoffType, number> = { lugar: 0, achado: 0, santuario: 0, gente: 0, bicho: 0, marco: 0, miudo: 0 };
+  for (const t of list) byType[t.type]++;
+  return {
+    walkableHa: (dist.length * DENSITY_STEP * DENSITY_STEP) / 10000,
+    count: list.length,
+    byType,
+    median: quantile(dist, 0.5),
+    p90: quantile(dist, 0.9),
+    max: quantile(dist, 1),
     holes,
   };
 }
