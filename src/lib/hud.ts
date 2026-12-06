@@ -9,6 +9,22 @@ export function bar(frac: number, width: number, fill = "#", empty = "."): strin
 /** O yaw que olha de (x, z) pra (tx, tz) (yaw 0 olha pra -z; cresce virando à esquerda). */
 export const yawTo = (x: number, z: number, tx: number, tz: number): number => Math.atan2(-(tx - x), -(tz - z));
 
+/** Os oito pontos cardeais, do norte (−z) pra leste (+x), de 45° em 45°. */
+export const CARDINALS = ["norte", "nordeste", "leste", "sudeste", "sul", "sudoeste", "oeste", "noroeste"] as const;
+export type Cardinal = (typeof CARDINALS)[number];
+
+/** O ponto cardeal do vetor (dx, dz) do mundo: norte é −z, leste é +x (a mesma convenção da bússola). */
+export function cardinalOf(dx: number, dz: number): Cardinal {
+  const a = Math.atan2(dx, -dz); // 0 no norte, cresce pro leste
+  return CARDINALS[((Math.round(a / (Math.PI / 4)) % 8) + 8) % 8];
+}
+
+/** "ao norte", "ao sul", "a leste"…: a preposição que cada ponto pede. */
+export const toward = (c: Cardinal): string => (c === "norte" || c === "sul" ? `ao ${c}` : `a ${c}`);
+
+/** A linha do uivo: o ponto cardeal de onde ele veio, visto de `from`. */
+export const howlLine = (from: { x: number; z: number }, at: { x: number; z: number }): string => `um uivo, ${toward(cardinalOf(at.x - from.x, at.z - from.z))}`;
+
 /** Diferença de ângulos em (-π, π]. */
 export const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
 

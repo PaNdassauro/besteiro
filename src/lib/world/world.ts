@@ -1,5 +1,6 @@
 import { ColliderGrid, type Shape } from "./collide";
 import { FIND_CLEAR, finds } from "./finds";
+import { ringShapes } from "./peakRing";
 import { allSites, type Site } from "./sites";
 import { RULES, scatterKind } from "./scatter";
 import type { Prop, PropKind } from "./types";
@@ -103,6 +104,8 @@ export function world(): World {
       colliders.floors.push({ x: s.x, z: s.z, hw: s.w / 2, hd: s.d / 2, rot: s.rot, top: s.y + s.h });
     }
   }
+  // a borda do cume: os menires em volta da arena colidem como pedra (no duelo o besteiro não chega neles: a regra o segura no raio)
+  for (const sh of ringShapes()) colliders.add(sh);
   // clareira em volta de cada achado (a mata sorteada não nasce sobre as peças nem esconde o baú)
   for (const f of finds()) keep.add({ kind: "circle", x: f.x, z: f.z, r: FIND_CLEAR });
   const keepout = (x: number, z: number, r: number) => keep.blocked(x, z, r);

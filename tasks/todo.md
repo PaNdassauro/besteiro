@@ -117,6 +117,14 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - [ ] não feitos, ficam pra próxima: ilhas ao longe por componente conexo, lobo com corpo a 30 m, uivo, arena do
         duelo com borda, miúdo que paga outra coisa, MRT e medida em GPU de verdade
 - [ ] Galeria da rodada 13 e personas conferindo a leva da rodada 12; PR atualizado (sem merge: precisa de permissão).
+- [ ] Leva da rodada 13 (enquanto a galeria roda; cada item só fecha depois de visto em print):
+  - [x] miúdo que paga informação: a marca de batedor revela o lugar ou achado mais perto (mapa e bússola), o laço
+        marca a matilha mais perto no mapa (`%`)
+  - [x] uivo: a matilha que começa a caçar de longe avisa (som e uma linha com o ponto cardeal)
+  - [x] arena do duelo com borda: anel de menires com portal no cume
+  - [x] borda de massa ao longe em corte (meia célula e cunha) no lugar da escada de blocos: **testado e
+        descartado**. Em print (15, lado a lado) piora: a cunha tem uma inclinação só e vira dente solto na beira, e o
+        corte expõe o chiado de amostra que o tom por área esconde (blocos de papel dentro da massa). Código removido.
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

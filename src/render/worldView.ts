@@ -24,6 +24,7 @@ import { buildCrypt } from "./world/cryptMesh";
 import { PropField } from "./world/propField";
 import { FindSigns } from "./world/findSigns";
 import { Beacons } from "./world/beacons";
+import { PeakRingMesh } from "./world/peakRing";
 import { SceneryMeshes } from "./world/scenery";
 import { buildSites, GLOW_COLOR, RUNE_GLOW } from "./world/siteMeshes";
 import { Sky } from "./world/sky";
@@ -81,6 +82,8 @@ export class WorldView {
   private forestBeacons = new Beacons(WAYMARKS);
   /** Cenário alto de campo aberto (cruzeiro, forca, moinho): silhueta que se lê a 70–100 m, com um miúdo no pé. */
   private scenery = new SceneryMeshes();
+  /** A borda do cume: o círculo de menires em volta da arena do dragão, com o portal onde a trilha chega. */
+  private peakRing = new PeakRingMesh();
   private duel = new DuelLayer();
   private actors = new Map<number, Body>();
   private folk = new Map<string, Body>();
@@ -189,7 +192,7 @@ export class WorldView {
       WAYMARKS,
       minors().map((m) => ({ id: m.id, kind: m.kind, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h })),
     ); // sinal de longe de cada achado (fumaça, mastros, cruz...)
-    this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.forestBeacons.group, this.scenery.group, this.water.group, this.sky.group);
+    this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.forestBeacons.group, this.scenery.group, this.peakRing.group, this.water.group, this.sky.group);
     this.scene.add(this.outdoors, ...this.sky.lights());
 
     // a cripta: 400 m abaixo do vale, só aparece quando se está nela

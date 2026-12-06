@@ -1,12 +1,13 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
+import { bar, compass, compassCaption, compassMarks, howlLine, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
   createOverworld,
   hintedFinds,
   hintedMarks,
+  scoutedNow,
   hintedMinors,
   interact,
   loadGame,
@@ -22,6 +23,8 @@ import { midGame } from "./lib/midgame";
 import type { Input } from "./lib/player";
 import { ACTOR } from "./lib/rpg/actors";
 import { cellOf, mapLegend, renderMap, type MapMarker } from "./lib/rpg/map";
+import { wolfDens } from "./lib/rpg/minorRewards";
+import { DANGER_GLYPH, scoutReveal, snareMark } from "./lib/rpg/scout";
 import { ITEMS, journal, journalNotes, npcs, trophies, viewTalk, xpForLevel, type ItemId, type StoryEvent } from "./lib/rpg/story";
 import { upgradeById } from "./lib/upgrades";
 import { crypt, CRYPT_Y } from "./lib/world/crypt";
@@ -160,6 +163,23 @@ if (talkNpc) {
 }
 const startPanel = params.get("panel");
 if (startPanel === "diario" || startPanel === "bolsa" || startPanel === "mapa") panel = startPanel;
+/** `?revela`: aplica todas as marcas de batedor e laços de caçador (prints do mapa e da bússola: `?go&panel=mapa&revela`). */
+if (params.has("revela")) {
+  const list = minors();
+  const known = { discovered: game.discovered, found: game.found, marksRead: game.marksRead };
+  for (const m of list) {
+    if (m.kind === "marca") scoutReveal(game.story, known, m);
+    else if (m.kind === "laco") snareMark(game.story, m, wolfDens(list));
+  }
+}
+/** `?uivo`: de 3 em 3 s solta um uivo de 40 m a leste (prints da linha e do som, sem esperar uma matilha de verdade). */
+if (params.has("uivo")) {
+  window.setInterval(() => {
+    const pos = { x: game.player.pos.x + 40, y: game.player.pos.y, z: game.player.pos.z };
+    game.events.push({ type: "combat", e: { type: "howl", pos } });
+    drain();
+  }, 3000);
+}
 
 /** Página do diário: missões (false) ou anotações (true). */
 let diaryNotes = false;
@@ -191,13 +211,13 @@ function banner(text: string): void {
   bannerEl.classList.add("show");
 }
 
-function toast(text: string, big = false): void {
+function toast(text: string, big = false, brief = false): void {
   const t = document.createElement("div");
-  t.className = big ? "toast big" : "toast";
+  t.className = big ? "toast big" : brief ? "toast brief" : "toast";
   t.textContent = text;
   toastsEl.append(t);
   while (toastsEl.children.length > 6) toastsEl.firstElementChild?.remove();
-  window.setTimeout(() => t.remove(), 5200);
+  window.setTimeout(() => t.remove(), brief ? 2600 : 5200);
 }
 
 function floatText(pos: { x: number; y: number; z: number }, text: string, cls: string): void {
@@ -631,6 +651,9 @@ function drawPanels(): void {
     for (const id of game.minorsTaken) markers.push({ x: minors()[id].x, z: minors()[id].z, glyph: "+" });
     // pista ouvida de alguém: um `*` mais ou menos por ali (a posição vem arredondada de propósito)
     for (const h of [...hintedFinds(game), ...hintedMarks(game), ...hintedMinors(game)]) markers.push({ x: h.x, z: h.z, glyph: "*" });
+    // marca de batedor: o ponto revelado, exato, como `?`; laço de caçador: a matilha ou toca marcada, pelo resto do jogo
+    for (const p of scoutedNow(game)) markers.push({ x: p.x, z: p.z, glyph: "?" });
+    for (const d of game.story.dangers) markers.push({ x: d.x, z: d.z, glyph: DANGER_GLYPH });
     const p = game.player;
     // quantas linhas cabem: 88% da altura menos título, legenda e rodapé (a 12 px × 1,05 por linha)
     const mapRows = Math.max(24, Math.min(46, Math.floor((window.innerHeight * 0.88 - 170) / 12.6)));
@@ -643,7 +666,7 @@ function drawPanels(): void {
     drawPanel(
       "mapa",
       "TERRAS DE BRUMAFRIA",
-      `${rows.join("\n")}\n\n${legend}\no quadro em cor é você (a seta mostra pra onde olha)   ! objetivo   * pista   x achado   + marco ou miúdo   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`,
+      `${rows.join("\n")}\n\n${legend}\no quadro em cor é você (a seta mostra pra onde olha)   ! objetivo   ? por descobrir   * pista   x achado   + marco ou miúdo   ${DANGER_GLYPH} matilha (laço)   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`,
       [],
       "M fechar",
       // posição do jogador no texto: linha × (colunas + a quebra de linha) + coluna
@@ -671,6 +694,12 @@ function drawHud(): void {
       if (game.discovered.includes(pl.id)) known.push({ d, yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), name: pl.name });
       // lugar ainda não descoberto: sem nome (seria spoiler), a legenda diz só "lugar novo"
       else if (d < 160) markers.push({ yaw: yawTo(p.pos.x, p.pos.z, pl.x, pl.z), glyph: "?", dist: d });
+    }
+    // lugar ou achado que uma marca de batedor revelou: `?` com o rumo certo, de qualquer distância (o lugar já em vista, acima, não repete)
+    for (const sp of scoutedNow(game)) {
+      const d = Math.hypot(sp.x - p.pos.x, sp.z - p.pos.z);
+      if (d < 12 || (sp.kind === "place" && d < 160)) continue;
+      markers.push({ yaw: yawTo(p.pos.x, p.pos.z, sp.x, sp.z), glyph: "?", dist: d });
     }
     // dos lugares conhecidos, só os três mais perto: com todos, a faixa vira "o o o ! o" e não diz nada
     known.sort((a, b) => a.d - b.d);
@@ -856,6 +885,11 @@ function react(e: WorldEvent): void {
         }
       }
       else if (c.type === "reloaded") sfx.play({ type: "reloaded" });
+      else if (c.type === "howl") {
+        // a matilha começou a caçar de longe: som e uma linha curta com o ponto cardeal (dia e noite iguais)
+        sfx.howl();
+        toast(howlLine({ x: game.player.pos.x, z: game.player.pos.z }, c.pos), false, true);
+      }
       else if (c.type === "noAmmo") toast("aljava vazia. o ferreiro de Vau do Corvo vende virotes.");
       else if (c.type === "hit") {
         sfx.play({ type: "hit", pos: c.pos, dmg: c.dmg, crit: c.crit });

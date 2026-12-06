@@ -9,8 +9,11 @@ import { finds } from "../world/finds";
 import type { Minor } from "../world/minor";
 import { hash2 } from "../world/noise";
 import { WAYMARKS } from "../world/sites";
+import type { PlaceId } from "../world/layout";
+import { PACKS } from "./actors";
 import { LACO_NOTES, MARCA_NOTES, PEDRA_NOTES } from "./lore";
 import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS, type MinorTarget, type TocaOutcome } from "./minorLore";
+import { scoutReveal, snareMark } from "./scout";
 import { addNote, gainXp, grantGold, grantItem, NOTES_TITLE, type Story, type StoryEvent } from "./story";
 
 /** Virotes da aljava esquecida (cabe o que couber; aljava cheia vira um pouco de XP). Poucos: munição é recurso. */
@@ -37,7 +40,15 @@ export const MARCOS_FLASKS = 1;
 const toast = (text: string): StoryEvent => ({ type: "toast", text });
 
 /** Quem sabe o que o miúdo precisa: achados, marcos e miúdos que o besteiro já resolveu, e a vida dele agora. */
-export type MinorCtx = { found: readonly number[]; marksRead: readonly number[]; minorsTaken: readonly number[]; hp: number; maxHp: number };
+export type MinorCtx = {
+  found: readonly number[];
+  marksRead: readonly number[];
+  minorsTaken: readonly number[];
+  hp: number;
+  maxHp: number;
+  /** Lugares já descobertos (a marca de batedor só revela o que falta); vazio se quem chama não sabe. */
+  discovered?: readonly PlaceId[];
+};
 
 /** O que sobra pra quem chama aplicar fora da história. */
 export type MinorEffect = { type: "heal"; hp: number } | { type: "wolves"; n: number };
@@ -47,6 +58,12 @@ export function tocaOutcome(m: Minor): TocaOutcome {
   const r = hash2(m.id, 7, 33);
   return r < 0.3 ? "fuga" : r < 0.55 ? "lobos" : r < 0.75 ? "esconderijo" : "ninho";
 }
+
+/** Onde moram os lobos: o centro de cada matilha de mata e as tocas de lobo (o que o laço de caçador pode marcar). */
+export const wolfDens = (all: readonly Minor[]): { x: number; z: number }[] => [
+  ...PACKS.map(([x, z]) => ({ x, z })),
+  ...all.filter((q) => q.kind === "toca" && tocaOutcome(q) === "lobos").map((q) => ({ x: q.x, z: q.z })),
+];
 
 /** A ordem do miúdo entre os que têm a mesma chave (o tipo, ou o desfecho da toca). */
 function ordinal(m: Minor, all: readonly Minor[]): number {
@@ -192,10 +209,14 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
     case "laco":
       note(story, `laco.${i}`, ev, "um laço de caçador, armado e esquecido.");
       gainXp(story, ev, LACO_XP);
+      // informação, não ouro: a matilha ou toca de lobo mais perto vai pro mapa
+      ev.push(...snareMark(story, m, wolfDens(all)));
       break;
     case "marca":
       note(story, `marca.${i}`, ev, "a marca de um batedor.");
       gainXp(story, ev, MARCA_XP);
+      // informação, não ouro: o lugar ou achado por descobrir mais perto vai pro mapa e pra bússola
+      ev.push(...scoutReveal(story, { discovered: ctx.discovered ?? [], found: ctx.found, marksRead: ctx.marksRead }, m));
       break;
     case "toca": {
       const o = tocaOutcome(m);

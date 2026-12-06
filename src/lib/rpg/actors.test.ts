@@ -14,6 +14,7 @@ import {
   createCombat,
   flankTurn,
   HIP_SPREAD,
+  HOWL_MIN_DIST,
   hitBox,
   PACKS,
   segCapsule,
@@ -1414,5 +1415,73 @@ describe("matilhas", () => {
     const open = PACKS.filter(([x, z]) => around(x, z, 10) < 0.25);
     expect(open.length).toBe(6);
     for (const [x, z] of open) expect(around(x, z, 28), `${x},${z} orla`).toBeGreaterThan(0.3);
+  });
+});
+
+describe("o uivo: a matilha que passa a caçar de longe", () => {
+  const HOWL = (r: Rig): CombatEvent[] => r.events.filter((e) => e.type === "howl");
+  /** Uma matilha de 3 lobos no mesmo lar, em (0, 0), olhando pro besteiro, que fica a `dist` m na frente (-z). */
+  const pack = (dist: number): { r: Rig; wolves: Actor[] } => {
+    const r = makeRig();
+    const wolves = [0, 1, 2].map((i) => {
+      const w = put(r, "lobo", i * 1.5, 0, 0);
+      w.home = { x: 0, z: 0 };
+      return w;
+    });
+    r.player.pos = v3(0, 0, -dist);
+    return { r, wolves };
+  };
+
+  it("a matilha repara no besteiro a 26 m (mais que HOWL_MIN_DIST): sai UM uivo, da posição do lobo, e todos caçam", () => {
+    const { r, wolves } = pack(26);
+    tick(r, 120);
+    expect(wolves.every((w) => w.state !== "idle" && w.state !== "wander")).toBe(true);
+    expect(HOWL(r)).toHaveLength(1);
+    const e = HOWL(r)[0];
+    if (e.type !== "howl") throw new Error("sem uivo");
+    expect(Math.hypot(e.pos.x - 0.75, e.pos.z)).toBeLessThan(5);
+    tick(r, 600); // a caça segue e o uivo não repete
+    expect(HOWL(r)).toHaveLength(1);
+  });
+
+  it("quando o lobo já estava perto (a 12 m, dentro de HOWL_MIN_DIST) a caça começa sem uivo", () => {
+    expect(HOWL_MIN_DIST).toBe(18);
+    const { r, wolves } = pack(12);
+    tick(r, 120);
+    expect(wolves.some((w) => w.state === "chase" || w.state === "windup" || w.state === "strike" || w.state === "recover")).toBe(true);
+    expect(HOWL(r)).toHaveLength(0);
+  });
+
+  it("uma vez por perseguição: depois que a matilha desiste e volta a caçar, uiva de novo; no meio da caça, não", () => {
+    const { r, wolves } = pack(26);
+    tick(r, 60);
+    expect(HOWL(r)).toHaveLength(1);
+    // um lobo fica calmo no meio da caça e repara de novo: a matilha já caça, sem uivo novo
+    wolves[0].state = "idle";
+    wolves[0].t = 0;
+    tick(r, 30);
+    expect(HOWL(r)).toHaveLength(1);
+    // a matilha toda se acalma (desistiu): a próxima caça uiva de novo
+    for (const w of wolves) {
+      w.state = "idle";
+      w.alerted = false;
+      w.t = 0;
+    }
+    r.player.pos = v3(0, 0, -26);
+    r.player.hp = 100;
+    tick(r, 120);
+    expect(HOWL(r)).toHaveLength(2);
+  });
+
+  it("o lobo que apanha de um virote de longe (a 25 m) é a transição que uiva, uma vez", () => {
+    const { r } = pack(25);
+    for (const w of r.c.actors) w.yaw = Math.PI; // de costas: não reparam sozinhos
+    r.player.yaw = 0;
+    r.input.yaw = 0;
+    // um virote que acerta o primeiro lobo
+    const target = r.c.actors[0];
+    r.c.shots.push({ pos: v3(target.pos.x, 0.6, target.pos.z - 2), vel: v3(0, 0, 30), ttl: 3, stuck: false, dmg: 1, focus: false });
+    tick(r, 60);
+    expect(HOWL(r)).toHaveLength(1);
   });
 });

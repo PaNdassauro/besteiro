@@ -70,6 +70,13 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     miúdo; até 200 m), e três cadeias de três (aljava → alforje → esconderijo) terminam num achado. Aljava: 2 virotes;
     erva: três enchem um frasco e as que sobram viram frasco assim que a bolsa tem lugar; toca: desfecho fixo por id (fuga,
     lobos, esconderijo ou ninho). A toca de lobo só vira pega quando os lobos que acordou morrem (`awakeDens`, fora do save).
+    **Miúdo que paga informação** (`rpg/scout.ts`): a marca de batedor revela o lugar ou achado por descobrir mais perto
+    (até 150 m; senão o marco não lido mais perto, até 300 m) como `?` no mapa e na bússola; o laço de caçador marca no
+    mapa a matilha ou toca mais perto (até 200 m) com `%`. Save: `scoutPlaces`, `scoutFinds`, `scoutMarks`, `dangers`,
+    `scoutLog` na história (zod com default). **Uivo**: matilha calma que começa a caçar a mais de 18 m solta o evento
+    `howl` (um por caçada): som e uma linha com o ponto cardeal. `?revela` e `?uivo` são parâmetros de print.
+    **Borda do cume** (`world/peakRing.ts`, malha em `render/world/peakRing.ts`): 12 menires em tinta a 35,5 m do centro
+    da arena (o raio da regra é 34) e um portal com lintel onde a trilha chega; colidem fora do duelo.
     Quem chega ao achado final TENDO pegado os três elos conclui a cadeia (`rpg/chains.ts`: objeto único sem preço, nota
     "História concluída" e uma fala nova de Ilse, Sága ou Hakon, marcada em `story.flags["fim.*"]`); sem os elos, ou com o
     achado já revirado antes, é o prêmio normal.

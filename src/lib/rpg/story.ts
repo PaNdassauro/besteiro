@@ -69,6 +69,14 @@ export type Story = {
   heardMarks: number[];
   /** Miúdos (ids de `minors()`) de que o bilhete de outro miúdo falou, o elo seguinte de uma cadeia: `*` no mapa até serem pegos. */
   heardMinors: number[];
+  /** Lugares (`PlaceId`), achados e marcos que uma marca de batedor revelou: `?` com o rumo certo no mapa e na bússola até serem descobertos. */
+  scoutPlaces: string[];
+  scoutFinds: number[];
+  scoutMarks: number[];
+  /** Matilhas e tocas de lobo que um laço de caçador marcou no mapa (`%`), pelo resto do jogo. */
+  dangers: { x: number; z: number }[];
+  /** O que cada marca e laço contou, em uma linha, pro diário (na ordem). */
+  scoutLog: { kind: "marca" | "laco"; text: string }[];
   /** Ervas de frasco guardadas na bolsa (a cada 3 e com lugar na bolsa viram um frasco; as que sobram esperam). */
   herbs: number;
   /** Notas lidas (ids de `lore.ts`), na ordem em que foram lidas. */
@@ -102,6 +110,11 @@ export function createStory(): Story {
     heardHints: [],
     heardMarks: [],
     heardMinors: [],
+    scoutPlaces: [],
+    scoutFinds: [],
+    scoutMarks: [],
+    dangers: [],
+    scoutLog: [],
     herbs: 0,
     notes: [],
     scales: 0,
@@ -700,7 +713,10 @@ export type NoteEntry = { id: string; title: string; text: string };
 
 /** Seção "notas" do diário: o que o besteiro leu, na ordem em que leu. */
 export function journalNotes(story: Story): NoteEntry[] {
-  return story.notes.flatMap((id) => (Object.prototype.hasOwnProperty.call(NOTES, id) ? [{ id, ...NOTES[id] }] : []));
+  const read = story.notes.flatMap((id) => (Object.prototype.hasOwnProperty.call(NOTES, id) ? [{ id, ...NOTES[id] }] : []));
+  // o que marcas e laços contaram (uma linha cada), depois das notas lidas
+  const scouted = story.scoutLog.map((l, i) => ({ id: `scout.${i}`, title: l.kind === "marca" ? "Rastro do batedor" : "Aviso do laço", text: l.text }));
+  return [...read, ...scouted];
 }
 
 /**
@@ -1506,6 +1522,12 @@ const storySchema = z
     heardHints: z.array(z.number().int()).default([]),
     heardMarks: z.array(z.number().int().min(0)).default([]),
     heardMinors: z.array(z.number().int().min(0)).default([]),
+    // rodada 13: o que marcas e laços revelaram (save antigo: tudo vazio)
+    scoutPlaces: z.array(z.string()).default([]),
+    scoutFinds: z.array(z.number().int().min(0)).default([]),
+    scoutMarks: z.array(z.number().int().min(0)).default([]),
+    dangers: z.array(z.object({ x: z.number().finite(), z: z.number().finite() })).default([]),
+    scoutLog: z.array(z.object({ kind: z.enum(["marca", "laco"]), text: z.string() })).default([]),
     herbs: count.default(0),
     notes: z.array(z.string()).default([]),
     scales: count.default(0),

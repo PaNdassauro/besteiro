@@ -43,6 +43,28 @@ export class Sfx {
     src.start();
   }
 
+  /** O uivo da matilha: um tom grave que sobe e desce devagar (~1,2 s), com um fiapo de oitava acima. Dia e noite iguais. */
+  howl(): void {
+    const c = this.ctx;
+    if (!c || this.muted) return;
+    const t = c.currentTime;
+    const dur = 1.2;
+    for (const [mul, vol] of [[1, 0.22], [2, 0.05]] as const) {
+      const o = c.createOscillator();
+      const g = c.createGain();
+      o.type = "sine";
+      o.frequency.setValueAtTime(120 * mul, t);
+      o.frequency.exponentialRampToValueAtTime(230 * mul, t + dur * 0.45);
+      o.frequency.exponentialRampToValueAtTime(150 * mul, t + dur);
+      g.gain.setValueAtTime(0.001, t);
+      g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3);
+      g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      o.connect(g).connect(c.destination);
+      o.start(t);
+      o.stop(t + dur);
+    }
+  }
+
   play(e: GameEvent): void {
     switch (e.type) {
       case "shot":

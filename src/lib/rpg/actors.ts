@@ -162,6 +162,8 @@ export type CombatEvent =
   | { type: "hit"; pos: V3; dmg: number; crit: boolean; kind: ActorKind; id: number; /** o virote fica no corpo e volta no saque (lasca não) */ back: boolean }
   | { type: "kill"; kind: ActorKind; pos: V3; id: number }
   | { type: "alert"; kind: ActorKind }
+  /** Uma matilha passou a caçar o besteiro a mais de `HOWL_MIN_DIST` m: o uivo, uma vez por caça, de onde o lobo estava. */
+  | { type: "howl"; pos: V3 }
   | { type: "windup"; kind: ActorKind; blow: Blow; /** raio da área (esmagão) ou 0 */ r: number; /** duração do preparo, em s */ dur: number }
   | { type: "swing"; kind: ActorKind; blow: Blow; r: number }
   | { type: "arrow" }
@@ -198,6 +200,8 @@ const PACK_R = 18; // alerta que se espalha pelo bando
 /** A matilha de lobos (mesmo lar) acorda junta a até esta distância (m): um virote que acerta ou passa a menos de `WOLF_NEAR_MISS` alerta todos. */
 export const WOLF_PACK_R = 40;
 export const WOLF_NEAR_MISS = 3;
+/** O uivo só sai se a matilha começa a caçar de mais longe que isto (m): de perto o lobo já está em cima, e uivar seria enfeite. */
+export const HOWL_MIN_DIST = 18;
 /** O lobo alertado a mais disto do besteiro (m) corre reto no bote: só espreita de viés de perto. */
 export const WOLF_RUSH_FAR = 20;
 const CORPSE_T = 40;
@@ -470,11 +474,22 @@ function alertMates(c: Combat, a: Actor): void {
   }
 }
 
-/** Reparou no besteiro (ou apanhou): caça, e avisa o bando. */
-function provoke(c: Combat, a: Actor, ev: CombatEvent[]): void {
+/** Alguém da matilha (mesmo lar) já está caçando? Então a caça não é nova e o uivo já saiu. */
+const packHunting = (c: Combat, a: Actor): boolean =>
+  c.actors.some((m) => m !== a && m.kind === "lobo" && m.zone === a.zone && m.state !== "dead" && !m.returning && !calm(m) && m.home.x === a.home.x && m.home.z === a.home.z);
+
+/** A matilha começa a caçar a mais de `HOWL_MIN_DIST` m do besteiro (`from`): uma vez por caça, sai o uivo. */
+function maybeHowl(c: Combat, a: Actor, ev: CombatEvent[], from: { x: number; z: number }): void {
+  if (a.kind !== "lobo" || hdist(a.pos.x, a.pos.z, from.x, from.z) <= HOWL_MIN_DIST || packHunting(c, a)) return;
+  ev.push({ type: "howl", pos: { ...a.pos } });
+}
+
+/** Reparou no besteiro (ou apanhou): caça, e avisa o bando. `from` é onde o besteiro está. */
+function provoke(c: Combat, a: Actor, ev: CombatEvent[], from: { x: number; z: number }): void {
   if (a.returning) return; // voltando pra casa não repara em ninguém
   a.alerted = true;
   if (calm(a)) {
+    maybeHowl(c, a, ev, from);
     a.state = "chase";
     a.t = 0;
     ev.push({ type: "alert", kind: a.kind });
@@ -482,7 +497,7 @@ function provoke(c: Combat, a: Actor, ev: CombatEvent[]): void {
   alertMates(c, a);
 }
 
-function damageActor(c: Combat, a: Actor, dmg: number, ev: CombatEvent[]): void {
+function damageActor(c: Combat, a: Actor, dmg: number, ev: CombatEvent[], from: { x: number; z: number }): void {
   if (a.state === "dead" || a.returning) return;
   a.hp -= dmg;
   a.hurtT = HURT_T;
@@ -494,10 +509,13 @@ function damageActor(c: Combat, a: Actor, dmg: number, ev: CombatEvent[]): void 
     a.attack = 0;
     a.speed = 0;
     ev.push({ type: "kill", kind: a.kind, pos: { ...a.pos }, id: a.id });
-    if (a.kind === "lobo") alertMates(c, a); // o lobo que cai de uma vez também avisa a matilha
+    if (a.kind === "lobo") {
+      maybeHowl(c, a, ev, from); // o lobo que cai de uma vez também avisa a matilha (e a caça que isso começa uiva uma vez)
+      alertMates(c, a);
+    }
     return;
   }
-  provoke(c, a, ev);
+  provoke(c, a, ev, from);
   // só o lobo cambaleia: o golpe no meio do preparo o desmonta
   if (a.kind === "lobo" && a.state === "windup") {
     a.state = "recover";
@@ -598,14 +616,14 @@ function stepShots(c: Combat, ctx: CombatCtx, out: Out): void {
         target = a;
       }
       // o virote que passa perto de um lobo também acorda a matilha
-      if (a.kind === "lobo" && t === null && calm(a) && segPointDist(s.pos, next, v3(a.pos.x, a.pos.y + 0.6, a.pos.z)) < WOLF_NEAR_MISS) provoke(c, a, out.events);
+      if (a.kind === "lobo" && t === null && calm(a) && segPointDist(s.pos, next, v3(a.pos.x, a.pos.y + 0.6, a.pos.z)) < WOLF_NEAR_MISS) provoke(c, a, out.events, ctx.player.pos);
     }
     if (best !== null && target) {
       const at = lerp(s.pos, next, best);
       const crit = at.y >= target.pos.y + critHeight(target.kind, hdist(target.pos.x, target.pos.z, ctx.player.pos.x, ctx.player.pos.z));
       const dmg = Math.round(s.dmg * (crit ? ctx.stats.headMult : 1));
       out.events.push({ type: "hit", pos: at, dmg, crit, kind: target.kind, id: target.id, back: !s.splinter });
-      damageActor(c, target, dmg, out.events);
+      damageActor(c, target, dmg, out.events, ctx.player.pos);
       continue;
     }
 
@@ -808,7 +826,7 @@ function think(c: Combat, a: Actor, ctx: CombatCtx, ev: CombatEvent[]): void {
         const behind = -Math.sin(a.yaw) * dx + -Math.cos(a.yaw) * dz < 0;
         const sight = def.sight * (behind ? 0.5 : 1) * (a.alerted ? 2 : 1);
         if (d < sight) {
-          provoke(c, a, ev);
+          provoke(c, a, ev, p.pos);
           break;
         }
       }

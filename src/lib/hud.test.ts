@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, compass, compassCaption, compassMarks, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
+import { CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, num, snapCenter, snapUp, tally, targetName, toward, wrapList, yawTo, type Marker } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -551,5 +551,34 @@ describe("wrapList", () => {
   it("item maior que a largura fica sozinho na linha; lista vazia dá texto vazio", () => {
     expect(wrapList(["abcdefghij", "k"], 5)).toBe("abcdefghij\nk");
     expect(wrapList([], 10)).toBe("");
+  });
+});
+
+describe("pontos cardeais do uivo", () => {
+  it("norte é −z, leste é +x; os oito pontos de 45° em 45°", () => {
+    expect(cardinalOf(0, -10)).toBe("norte");
+    expect(cardinalOf(10, -10)).toBe("nordeste");
+    expect(cardinalOf(10, 0)).toBe("leste");
+    expect(cardinalOf(10, 10)).toBe("sudeste");
+    expect(cardinalOf(0, 10)).toBe("sul");
+    expect(cardinalOf(-10, 10)).toBe("sudoeste");
+    expect(cardinalOf(-10, 0)).toBe("oeste");
+    expect(cardinalOf(-10, -10)).toBe("noroeste");
+    expect(cardinalOf(1, -10)).toBe("norte"); // 5,7° é do norte
+  });
+
+  it("a linha do uivo usa o ponto de onde ele veio, visto do besteiro, com a preposição certa", () => {
+    expect(howlLine({ x: 0, z: 0 }, { x: 40, z: 2 })).toBe("um uivo, a leste");
+    expect(howlLine({ x: 100, z: 100 }, { x: 100, z: 60 })).toBe("um uivo, ao norte");
+    expect(howlLine({ x: 0, z: 0 }, { x: 0, z: 30 })).toBe("um uivo, ao sul");
+    expect(howlLine({ x: 0, z: 0 }, { x: -30, z: -30 })).toBe("um uivo, a noroeste");
+    expect(toward("oeste")).toBe("a oeste");
+  });
+
+  it("de noite e de dia igual: a linha só depende de onde o uivo veio", () => {
+    const from = { x: 5, z: 5 };
+    const at = { x: -50, z: 8 };
+    expect(howlLine(from, at)).toBe(howlLine(from, at));
+    expect(howlLine(from, at)).toBe("um uivo, a oeste");
   });
 });

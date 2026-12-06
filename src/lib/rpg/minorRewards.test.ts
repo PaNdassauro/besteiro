@@ -368,7 +368,7 @@ describe("pedra riscada e marcos", () => {
     expect(journalNotes(s).map((n) => n.title)).toEqual([PEDRA_NOTES[0].title, PEDRA_NOTES[1].title]);
   });
 
-  it("laço de caçador e marca de batedor: só a nota (registrada como `laco.<n>` e `marca.<n>`) e XP, nada de ouro, frasco ou virote", () => {
+  it("laço de caçador e marca de batedor: a nota (`laco.<n>` e `marca.<n>`), XP e uma linha de informação no diário, nada de ouro, frasco ou virote", () => {
     expect(ofKind("laco").length).toBeGreaterThan(0);
     expect(ofKind("marca").length).toBeGreaterThan(0);
     for (const [kind, notes, xp] of [["laco", LACO_NOTES, LACO_XP], ["marca", MARCA_NOTES, MARCA_XP]] as const) {
@@ -388,7 +388,9 @@ describe("pedra riscada e marcos", () => {
       expect(s.gold, kind).toBe(gold);
       expect(s.items.pocao, kind).toBe(flasks);
       expect(s.items.virote, kind).toBe(bolts);
-      expect(journalNotes(s).map((n) => n.title)).toEqual(lista.map((_, i) => notes[i].title));
+      // as notas lidas e, depois delas, a linha que cada marca ou laço contou (rodada 13)
+      expect(journalNotes(s).map((n) => n.title)).toEqual([...lista.map((_, i) => notes[i].title), ...lista.map(() => (kind === "marca" ? "Rastro do batedor" : "Aviso do laço"))]);
+      expect(s.scoutLog, kind).toHaveLength(lista.length);
     }
   });
 

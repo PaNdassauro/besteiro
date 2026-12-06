@@ -140,3 +140,10 @@
 - **Ceder uma trava é a última opção, e quem cede tem de procurar o erro no modelo antes.** Cedi o teto da economia de 1,40 pra 1,43 com justificativa escrita; o crítico achou em dez minutos que o motivo era um `Math.round` num valor esperado e um modelo que contava 1 dragão de um lado e 3 do outro. Antes de mexer num limite: o modelo conta a mesma coisa dos dois lados? Arredonda onde não devia?
 - **Meta não atingida se escreve como não atingida.** A ablação da espera variável deu 2 em 16, não os 4 pedidos. Está no teste (com o piso medido), no CLAUDE.md e na tabela das críticas, em vez de trocar o número pedido pelo número que deu.
 
+## Rodada 13
+- **Corte de meia célula e cunha na borda das massas ao longe: não.** Parecia o conserto óbvio da escada de blocos
+  (sonda passando, espelho em TS, 8 formas). No print piorou: a cunha tem uma inclinação só (a diagonal da célula) e
+  a beira real tem qualquer uma, então sai dente; e o corte olha amostra por amostra, que é o chiado que o tom por
+  área existe pra esconder. Regra: mudança de imagem se julga em print lado a lado ANTES de escrever sonda e teste.
+- `pgrep -f nome` casa com a própria linha de comando que o chama: `kill $(pgrep -f script.sh)` matou o meu shell.
+  Guardar o PID na hora de lançar (`echo $!`) e matar por ele.

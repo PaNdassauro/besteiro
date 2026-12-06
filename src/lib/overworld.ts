@@ -15,6 +15,7 @@ import {
   type Combat,
   type CombatEvent,
 } from "./rpg/actors";
+import { scoutedPoints, type Scouted } from "./rpg/scout";
 import { MARCOS_RULE, migrateMarcos, minorReward, marcoReward, squeezeHerbs, tocaOutcome } from "./rpg/minorRewards";
 import { concludeChains } from "./rpg/chains";
 import { findReward } from "./rpg/rewards";
@@ -615,7 +616,7 @@ export function interact(s: Overworld): number | null {
       if (m && !s.minorsTaken.includes(m.id)) {
         // a toca de lobo só vira pega quando os lobos que ela acordou morrem (ver `settleMinors`)
         if (!(m.kind === "toca" && tocaOutcome(m) === "lobos")) s.minorsTaken.push(m.id);
-        const r = minorReward(s.story, m, minors(), { found: s.found, marksRead: s.marksRead, minorsTaken: s.minorsTaken, hp: s.player.hp, maxHp: s.player.maxHp });
+        const r = minorReward(s.story, m, minors(), { found: s.found, marksRead: s.marksRead, minorsTaken: s.minorsTaken, hp: s.player.hp, maxHp: s.player.maxHp, discovered: s.discovered });
         pushStory(s, r.events);
         if (r.effect?.type === "heal") s.player.hp = Math.min(s.player.maxHp, s.player.hp + r.effect.hp);
         else if (r.effect?.type === "wolves") s.awakeDens[m.id] = wakeWolves(s, m, r.effect.n);
@@ -975,6 +976,10 @@ export function hintedMarks(s: Pick<Overworld, "story" | "marksRead">): { id: nu
   const snap = (v: number): number => (Math.floor(v / HINT_GRID) + 0.5) * HINT_GRID;
   return WAYMARKS.flatMap((m, id) => (s.story.heardMarks.includes(id) && !s.marksRead.includes(id) ? [{ id, x: snap(m.x), z: snap(m.z) }] : []));
 }
+
+/** Os pontos que marcas de batedor revelaram e ainda não foram descobertos, achados nem lidos (o mapa e a bússola desenham um `?` em cada). */
+export const scoutedNow = (s: Pick<Overworld, "story" | "discovered" | "found" | "marksRead">): Scouted[] =>
+  scoutedPoints(s.story, { discovered: s.discovered, found: s.found, marksRead: s.marksRead });
 
 /** Tem inimigo acordado por perto? (a escolha de vantagem espera a briga acabar) */
 export function nearThreat(s: Overworld): boolean {
