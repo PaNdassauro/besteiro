@@ -75,30 +75,34 @@ function windmill(b: Builder, f: Frame): void {
 }
 
 /**
- * Forca de gibão, um Γ limpo pra ler a 37–45 m (uma coluna do filtro ≈ 0,016·d m: 0,6 a 0,7 m; uma linha ≈ 1,2 a 1,4 m):
- * UM poste grosso de 8 m (0,8 m), UM braço de 0,7 m saindo do topo pra um lado só (4 m além do poste), uma mão-francesa
- * curta em diagonal e UMA coisa pendurada na ponta por uma corda visível, um bloco cheio de ~1 × 1,6 m (a gaiola
- * maciça), com 3 m de céu entre ela e o poste. Sem grade, sem barra fina, sem segunda perna: as versões de grade liam
- * "portão" e "emaranhado de paus". O braço corre no eixo x local, então com `yaw` ele fica de perfil pra quem chega.
+ * Forca de gibão, um Γ limpo pra ler a 32–45 m (uma coluna do filtro ≈ 0,016·d m: 0,5 a 0,7 m; uma linha ≈ 1 a 1,4 m):
+ * UM poste grosso de 8 m (1,2 m: a 32 m um poste de 0,8 era duas colunas ocas), UM braço de 1 m saindo do topo pra um lado só
+ * (4 m além do poste), uma mão-francesa grossa e, na ponta, um CORPO pendurado (a gaiola de gibão tem o feitio dele): corda,
+ * cabeça, tronco largo e pés, ~1,2 × 3,3 m, com ~3 m de céu entre ele e o poste. Era um bloco de 1 × 1,6 m, que a Marina
+ * leu como "uma caixinha". Sem grade, sem barra fina, sem segunda perna: as versões de grade liam "portão" e "emaranhado
+ * de paus". O braço corre no eixo x local, então com `yaw` ele fica de perfil pra quem chega.
  */
-export const GALLOWS = { post: 0.8, height: 8, arm: 0.7, reach: 4.4, brace: 0.5, rope: 0.25, cageW: 1, cageH: 1.6, cageX: 4 } as const;
+export const GALLOWS = { post: 1.2, height: 8, arm: 1, reach: 4.4, brace: 0.7, rope: 0.3, cageW: 1.2, cageH: 3.15, cageX: 4 } as const;
 
 function gallows(b: Builder, f: Frame): void {
   const G = GALLOWS;
   const armY = G.height - G.arm / 2; // o topo do braço é o topo do poste
   const base = at(f, 0, -0.1, 0);
-  b.box(1.9, 0.45, 1.9, base[0], base[1], base[2], STONE, { ry: f.yaw }); // base baixa
+  b.box(2.6, 0.45, 2.6, base[0], base[1], base[2], STONE, { ry: f.yaw }); // base baixa
   b.bar(at(f, 0, -0.1, 0), at(f, 0, G.height, 0), G.post, DARK); // o poste
   b.bar(at(f, -G.post / 2, armY, 0), at(f, G.reach, armY, 0), G.arm, DARK); // o braço, de um lado só
-  b.bar(at(f, G.post / 2, armY - 1.9, 0), at(f, 2.1, armY - G.arm / 2, 0), G.brace, DARK); // a mão-francesa curta
-  // a corda (visível, 1 m) e a gaiola maciça: um bloco cheio com uma tampa mais estreita
+  b.bar(at(f, G.post / 2, armY - 2.3, 0), at(f, 2.3, armY - G.arm / 2, 0), G.brace, DARK); // a mão-francesa
+  // a corda (0,8 m, visível) e o corpo: cabeça, tronco que alarga nos ombros e os pés, tudo cheio
   const ropeTop = armY - G.arm / 2;
-  const cageTop = ropeTop - 1;
-  b.bar(at(f, G.cageX, ropeTop, 0), at(f, G.cageX, cageTop, 0), G.rope, DARK);
-  const cage = at(f, G.cageX, cageTop - G.cageH, 0);
-  b.box(G.cageW, G.cageH, G.cageW, cage[0], cage[1], cage[2], DARK, { ry: f.yaw });
-  const cap = at(f, G.cageX, cageTop, 0);
-  b.box(G.cageW * 0.6, 0.25, G.cageW * 0.6, cap[0], cap[1], cap[2], DARK, { ry: f.yaw });
+  const ropeBot = ropeTop - 0.8;
+  b.bar(at(f, G.cageX, ropeTop, 0), at(f, G.cageX, ropeBot, 0), G.rope, DARK);
+  const W = G.cageW;
+  const head = at(f, G.cageX, ropeBot - 0.75, 0);
+  b.box(W * 0.62, 0.75, W * 0.62, head[0], head[1], head[2], DARK, { ry: f.yaw });
+  const torso = at(f, G.cageX, ropeBot - 0.75 - 1.4, 0);
+  b.prism(W * 0.8, W * 0.7, W, W * 0.7, 1.4, torso[0], torso[1], torso[2], DARK, { ry: f.yaw });
+  const feet = at(f, G.cageX, ropeBot - 0.75 - 1.4 - 1.0, 0);
+  b.prism(W * 0.5, W * 0.5, W * 0.8, W * 0.7, 1.0, feet[0], feet[1], feet[2], DARK, { ry: f.yaw });
 }
 
 /**

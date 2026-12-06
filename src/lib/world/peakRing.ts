@@ -3,13 +3,16 @@
  * fora) leia onde acaba o chão da luta em 1 bit. O raio é o da regra (`T.arenaR`, a que `ARENA_ENV.clampXZ` impõe ao
  * besteiro) mais uma folga: as pedras ficam LOGO FORA dele, então no duelo nada prende nem atrapalha a esquiva, e fora
  * do duelo elas colidem como pedra (`world.ts` registra `ringShapes`). Os vãos são largos de propósito (o vão é só
- * marcação: a regra já segura o jogador no raio). O dragão NÃO atravessa as pedras: o rasante segue além do jogador, então
- * ao passar do raio da arena ele sobe acima do topo (`ringClearance` em `dragon.ts`, `T.ringClearY`). O portal (duas
- * pedras mais altas e um lintel) NÃO fica no anel: a trilha do pico (`peakTrail`) sobe em espiral e chega tangente, e um
- * portal no anel se veria de lado (dois pilares sobrepostos, sem vão). Ele atravessa a própria trilha, `PORTAL_BACK` m
- * antes do fim: o rumo da trilha ali é a normal do vão e as pedras ficam uma de cada lado (quase em linha radial), então
- * quem sobe o vê de frente. O anel tem 12 soltas espalhadas pelo círculo todo, com UM vão de entrada (igual aos outros)
- * em `portalAngle`, onde a trilha acaba. Puro: só relevo e dados, nada de three; a malha mora em `render/world/peakRing.ts`.
+ * marcação: a regra já segura o jogador no raio), mas nenhum passa de `RING_MAX_GAP`: do lado da chegada, onde a trilha
+ * corta a encosta e uma pedra alta não para em pé, o marco é BAIXO (`low`, ~1 m: pedra rasa). O dragão NÃO atravessa as
+ * pedras: o rasante segue além do jogador, e ao chegar numa pedra alta desvia dela em planta, sem subir (`ringBlocks` e
+ * `pushOutOfRing` em `dragon.ts`, folga `T.ringMargin`). O portal (duas pernas e um lintel) NÃO fica no anel: a trilha do pico (`peakTrail`) sobe em
+ * espiral e chega tangente, e um portal no anel se veria de lado (dois pilares sobrepostos, sem vão). Também não fica
+ * junto do fim da trilha: ali o ombro do cume e o anel de pilares do sítio (`sites.ts`, 14 a 39 m do centro) enchem o
+ * fundo de tinta e o vão virava boca de caverna. Ele atravessa a própria trilha `PORTAL_BACK` m antes do fim, num trecho
+ * em que quem sobe (de 20 a 44 m antes dele) o vê contra o CÉU: o vão é papel. O rumo da trilha ali é a normal do vão e as
+ * pernas ficam uma de cada lado, então quem sobe o vê de frente. A entrada do anel (`RING_ENTRANCE`) fica em `portalAngle`,
+ * onde a trilha acaba. Puro: só relevo e dados, nada de three; a malha mora em `render/world/peakRing.ts`.
  *
  * A régua do filtro (a `d` metros uma coluna de tela vale ~0,016·d m e uma linha ~0,032·d m): do centro à borda (36 m) uma
  * coluna é 0,58 m e uma linha 1,15 m, então uma pedra de 2 m de largura e 5 m de altura tem 3,5 colunas por 4,3 linhas.
@@ -22,44 +25,53 @@ import { hash2 } from "./noise";
 
 /** Folga (m) entre o raio da regra e a face de dentro de uma pedra: o corpo do besteiro mais a esquiva não encostam nela. */
 export const RING_GAP = 0.6;
-/** Pedras ao todo: 12 soltas e 2 do portal. */
-export const RING_STONES = 14;
+/** Pedras ao todo: 14 marcos do anel (altos ou baixos) e 2 pernas do portal. */
+export const RING_STONES = 16;
 export const RING_LOOSE = RING_STONES - 2;
-/** Meia distância (m) entre as duas pedras do portal, centro a centro: dá um vão de ~4,6 m entre as faces. */
-export const PORTAL_HALF = 3.5;
+/** Meia distância (m) entre as duas pernas do portal, centro a centro: com pernas de `PORTAL_W` dá um vão de 6,2 m entre as faces. */
+export const PORTAL_HALF = 4.4;
 /** Quantos metros de trilha (ao longo da polilinha) antes do fim fica o centro do portal. */
-export const PORTAL_BACK = 2;
-/** Folga mínima (m, borda a borda) entre uma solta e uma pedra do portal. */
-export const PORTAL_CLEAR = 3;
-/** Altura (m, acima do chão do cume) das soltas (mín e máx) e do portal; o lintel pesa LINTEL_H em cima dele. */
-export const STONE_H: readonly [number, number] = [5, 7];
+export const PORTAL_BACK = 100;
+/**
+ * TETO (m, acima do chão do cume) que o topo do portal pode ter. Vem de quando o rasante do dragão subia por cima das pedras;
+ * hoje ele desvia em planta (`ringBlocks` em `dragon.ts`) e o portal fica ABAIXO do chão do cume (a trilha sobe), a 100 m de
+ * trilha da arena, então o topo dele cai bem longe desse teto. O teste daqui segue travando o teto: um portal que subisse
+ * acima do chão do cume entraria no caminho do rasante.
+ */
 export const PORTAL_H = 8;
-export const LINTEL_H = 1.8; // a 44 m uma linha de célula tem ~1,4 m: com 1,1 m a verga sumia entre os dois pilares
-/** Tamanho da planta: largura (tangente) e profundidade (raio) das soltas; o portal é um pouco maior. */
+export const LINTEL_H = 1.8;
+/** Altura (m) das pernas do portal acima do chão MAIS ALTO sob elas, e a espessura do lintel que assenta em cima. */
+export const PORTAL_LEG_H = 13;
+export const PORTAL_LINTEL_H = 2.4;
+/** Altura (m, acima do chão do cume) das soltas altas (mín e máx). */
+export const STONE_H: readonly [number, number] = [5, 7];
+/** Tamanho da planta: largura (tangente) e profundidade (raio) das soltas altas; as pernas do portal têm `PORTAL_W` × `PORTAL_D`. */
 export const STONE_W: readonly [number, number] = [2, 2.6];
 export const STONE_D: readonly [number, number] = [1.4, 1.8];
-export const PORTAL_W = 2.4;
-export const PORTAL_D = 1.8;
-/** Inclinação máxima (rad) pra fora e de lado das soltas (~6°); o portal fica reto. */
+export const PORTAL_W = 2.6;
+export const PORTAL_D = 2.2;
+/** O marco baixo: pedra rasa de até `LOW_H` m acima do PRÓPRIO chão (não do cume), larga e funda, sem inclinar. */
+export const LOW_H = 1.1;
+export const LOW_W: readonly [number, number] = [1.8, 2.4];
+export const LOW_D: readonly [number, number] = [1.3, 1.7];
+/** Inclinação máxima (rad) pra fora e de lado das soltas (~6°); o portal e os marcos baixos ficam retos. */
 export const LEAN_MAX = 0.1;
 /**
  * Declive máximo (tangente) do chão onde uma pedra pisa. A rampa da trilha corta a encosta num trecho do círculo (uns
- * 85° a 110° em planta), onde nenhum chão a 35 m do centro passa de ~1,2; as soltas procuram o chão mais manso por perto
- * (±9°) e as demais ficam em ~0,25. A pedra é enterrada até o pé mais baixo, então um declive de 1,3 (52°) não a deixa no ar.
+ * 85° a 110° em planta), onde nenhum chão a 35 m do centro passa de ~1,4; os marcos altos procuram o chão mais manso por
+ * perto (±`RING_NUDGE`) e, se ele passa de `RING_TALL_SLOPE`, o marco vira BAIXO. A pedra é enterrada até o pé mais baixo.
  */
-export const RING_MAX_SLOPE = 1.3;
-/** Declive (tangente) que conta como chão manso: a busca da solta só alarga (de ±9° a ±14°) se o melhor achado passa disso. */
-const RING_FLAT_SLOPE = 0.3;
-/** Distância angular mínima (rad, ~17°) entre duas soltas na busca de chão manso: mantém o céu entre elas acima de 8 m. */
-const RING_MIN_SPACING = (17 * Math.PI) / 180;
-/**
- * A boca do anel (rad, em torno do centro): do lado de quem chega (ângulo menor que `portalAngle`, a trilha sobe em
- * espiral no sentido do ângulo crescente) não há solta nos últimos `before` rad, e depois do fim da trilha só a
- * partir de `after`. Com as soltas espalhadas por igual, duas caíam a 4 m da trilha logo antes do portal e o tapavam
- * de quem subia (medido em print a 30 e a 44 m). `before` cobre também o trecho íngreme do círculo que a rampa da
- * trilha corta (com 0,95 a pedra da ponta pisava num declive de 1,304, acima do `RING_MAX_SLOPE`).
- */
-export const RING_MOUTH = { before: 1.37, after: 0.3 } as const;
+export const RING_MAX_SLOPE = 1.5;
+/** Declive (tangente) acima do qual o marco do anel é baixo, não uma pedra alta. */
+export const RING_TALL_SLOPE = 0.9;
+/** Meia abertura (rad, 19°) da entrada: o vão do anel onde a trilha acaba, de uma pedra alta de cada lado. */
+export const RING_ENTRANCE = (19 * Math.PI) / 180;
+/** Maior vão angular (rad, 40°) entre dois marcos vizinhos do anel (centro a centro, visto do centro da arena). */
+export const RING_MAX_GAP = (40 * Math.PI) / 180;
+/** Quanto (graus) um marco do anel pode sair da marca regular à procura de chão manso: com 24,8° de passo, o vão máximo fica em ~35°. */
+const RING_NUDGE = 5;
+/** O anel de pilares e braziers do sítio do pico (`sites.ts`): raio, quantos pilares (braziers nos pares) e o raio dos braziers. */
+export const CUME_PILLARS = { r: 39, n: 14, brazierR: 35, half: Math.SQRT2 * 1.5 } as const;
 
 export type RingStone = {
   x: number;
@@ -73,12 +85,17 @@ export type RingStone = {
   /** largura (tangente) e profundidade (raio) */
   w: number;
   d: number;
-  /** altura do topo acima do chão do CUME (não do pé dela: a encosta cai um pouco do lado de fora) */
+  /** altura do topo acima do chão do CUME (negativa se a pedra fica abaixo dele: o portal e os marcos da encosta) */
   h: number;
+  /** o topo, em y de mundo (= chão do cume + h), e a altura dele acima do chão sob o centro (o que se vê da pedra) */
+  top: number;
+  rise: number;
   /** inclinação pra fora (rad) e de lado (rad) */
   lean: number;
   roll: number;
   portal: boolean;
+  /** marco baixo (`LOW_H`): pedra rasa onde o chão é íngreme demais pra uma alta */
+  low: boolean;
 };
 
 export type PeakRing = {
@@ -94,7 +111,7 @@ export type PeakRing = {
   /** o portal: centro P na trilha e o rumo (rad) da trilha ali, de quem sobe (a normal do vão) */
   portal: { x: number; z: number; dir: number };
   stones: RingStone[];
-  /** o lintel do portal: centro (x, z), comprimento ao longo do vão, profundidade, altura da base e espessura */
+  /** o lintel do portal: centro (x, z), comprimento ao longo do vão, profundidade, altura da base (y de mundo) e espessura */
   lintel: { x: number; z: number; yaw: number; len: number; d: number; y: number; thick: number };
 };
 
@@ -133,76 +150,89 @@ export function peakRing(): PeakRing {
   const portalAngle = Math.atan2(end.z - cz, end.x - cx);
   const arenaR = T.arenaR;
   // o centro de uma pedra fica a meia profundidade da face de dentro, que fica a RING_GAP do raio da regra
-  const ringR = arenaR + RING_GAP + PORTAL_D / 2;
+  const ringR = arenaR + RING_GAP + STONE_D[1] / 2;
   const stones: RingStone[] = [];
 
-  // o portal: duas pedras altas sobre a trilha, uma de cada lado, o vão perpendicular ao rumo de quem sobe
+  // o portal: duas pernas sobre a trilha, uma de cada lado, o vão perpendicular ao rumo de quem sobe. O topo é o do chão
+  // mais alto sob elas mais a altura da perna: as duas pernas e o lintel ficam num nível só, mesmo com a trilha em rampa
   const portal = trailBack(PORTAL_BACK);
   const nx = -Math.sin(portal.dir);
   const nz = Math.cos(portal.dir);
   const beta = Math.atan2(nz, nx);
+  const legGround = (side: 1 | -1): number => groundAt(portal.x + nx * PORTAL_HALF * side, portal.z + nz * PORTAL_HALF * side);
+  const portalTop = Math.max(legGround(-1), legGround(1)) + PORTAL_LEG_H;
   const portalStone = (side: 1 | -1): RingStone => {
     const x = portal.x + nx * PORTAL_HALF * side;
     const z = portal.z + nz * PORTAL_HALF * side;
+    const ground = groundAt(x, z);
     // o x local da caixa cai em (cos yaw, -sin yaw): pra ele cair em n = (cos beta, sin beta), yaw = -beta
-    return { x, z, angle: Math.atan2(z - cz, x - cx), ground: groundAt(x, z), yaw: -beta, w: PORTAL_W, d: PORTAL_D, h: PORTAL_H, lean: 0, roll: 0, portal: true };
+    return { x, z, angle: Math.atan2(z - cz, x - cx), ground, yaw: -beta, w: PORTAL_W, d: PORTAL_D, h: portalTop - floor, top: portalTop, rise: portalTop - ground, lean: 0, roll: 0, portal: true, low: false };
   };
   const pair = [portalStone(-1), portalStone(1)];
-  /** A solta cabe sem encostar no portal (borda a borda, pela distância entre centros menos as meias diagonais)? */
-  const clearOfPortal = (s: RingStone): boolean =>
-    pair.every((p) => Math.hypot(s.x - p.x, s.z - p.z) - Math.hypot(s.w, s.d) / 2 - Math.hypot(p.w, p.d) / 2 >= PORTAL_CLEAR);
 
-  const make = (i: number, angle0: number, nudge: boolean, placed: readonly RingStone[]): RingStone => {
+  // o anel de pilares e braziers do sítio (`sites.ts`): um marco não pisa neles (distância entre centros acima das meias diagonais)
+  const obstacles: { x: number; z: number; r: number }[] = [];
+  for (let i = 0; i < CUME_PILLARS.n; i++) {
+    const th = (i / CUME_PILLARS.n) * Math.PI * 2;
+    obstacles.push({ x: cx + Math.cos(th) * CUME_PILLARS.r, z: cz + Math.sin(th) * CUME_PILLARS.r, r: CUME_PILLARS.half });
+    if (i % 2 === 0) obstacles.push({ x: cx + Math.cos(th) * CUME_PILLARS.brazierR, z: cz + Math.sin(th) * CUME_PILLARS.brazierR, r: 0.6 });
+  }
+  const clearOfSite = (x: number, z: number, half: number): boolean => obstacles.every((o) => Math.hypot(x - o.x, z - o.z) >= o.r + half + 0.8);
+
+  /** Um marco do anel perto da marca `angle0`: procura (±RING_NUDGE°, só pra fora) o chão de menor declive que não pisa em pilar nem brazier. */
+  const make = (i: number, angle0: number, nudge: boolean): RingStone => {
     const k = (n: number): number => hash2(i, n, 4411);
-    const w = lerp(STONE_W, k(1));
-    const d = lerp(STONE_D, k(2));
-    // a pedra solta procura, por perto (±9° e só pra fora), o chão de menor declive; se ainda é íngreme, alarga a busca pra ±14°
-    let best = { a: angle0, r: ringR + 0.5 * k(3), s: Infinity };
     const jr = 0.4 * k(3); // o raio varia um pouco de pedra a pedra
-    if (nudge) {
-      for (const reach of [9, 14]) {
-        if (best.s <= RING_FLAT_SLOPE) break;
-        for (let da = -reach; da <= reach; da += 1) {
-          for (const dr of [0, 0.5, 1, 1.5]) {
-            const a = angle0 + (da * Math.PI) / 180;
-            const off = Math.atan2(Math.sin(a - portalAngle), Math.cos(a - portalAngle));
-            if (off > -RING_MOUTH.before && off < RING_MOUTH.after) continue; // a busca de chão não entra na boca
-            if (placed.some((o) => Math.abs(Math.atan2(Math.sin(a - o.angle), Math.cos(a - o.angle))) < RING_MIN_SPACING)) continue; // não encosta nas vizinhas já postas
-            const r = ringR + dr + jr;
-            const s = slopeAt(cx + Math.cos(a) * r, cz + Math.sin(a) * r) + Math.abs(da) * 0.01 - dr * 0.002;
-            if (s < best.s) best = { a, r, s };
-          }
-        }
+    const w0 = lerp(STONE_W, k(1));
+    const d0 = lerp(STONE_D, k(2));
+    const half0 = Math.hypot(w0, d0) / 2;
+    let best = { a: angle0, r: ringR + jr, s: Infinity };
+    for (let da = nudge ? -RING_NUDGE : 0; da <= (nudge ? RING_NUDGE : 0); da += 1) {
+      for (const dr of [0, 0.5, 1, 1.5]) {
+        const a = angle0 + (da * Math.PI) / 180;
+        const r = ringR + dr + jr;
+        const x = cx + Math.cos(a) * r;
+        const z = cz + Math.sin(a) * r;
+        if (!clearOfSite(x, z, half0)) continue;
+        const s = slopeAt(x, z) + Math.abs(da) * 0.01 - dr * 0.002;
+        if (s < best.s) best = { a, r, s };
       }
     }
     const x = cx + Math.cos(best.a) * best.r;
     const z = cz + Math.sin(best.a) * best.r;
+    const ground = groundAt(x, z);
+    const low = best.s > RING_TALL_SLOPE;
+    const w = low ? lerp(LOW_W, k(1)) : w0;
+    const d = low ? lerp(LOW_D, k(2)) : d0;
+    const rise = low ? LOW_H : lerp(STONE_H, k(4)) + floor - ground; // a alta sobe ao nível do cume; a baixa, só do chão dela
+    const top = ground + rise;
     return {
       x,
       z,
       angle: best.a,
-      ground: groundAt(x, z),
+      ground,
       yaw: tangentYaw(best.a),
       w,
       d,
-      h: lerp(STONE_H, k(4)),
-      lean: LEAN_MAX * (0.25 + 0.75 * k(5)),
-      roll: LEAN_MAX * 0.5 * (k(6) - 0.5) * 2,
+      h: top - floor,
+      top,
+      rise,
+      lean: low ? 0 : LEAN_MAX * (0.25 + 0.75 * k(5)),
+      roll: low ? 0 : LEAN_MAX * 0.5 * (k(6) - 0.5) * 2,
       portal: false,
+      low,
     };
   };
 
   stones.push(...pair);
-  // as soltas: espalhadas por igual no resto do círculo, de uma ponta à outra da boca (ver RING_MOUTH)
-  const arc = Math.PI * 2 - RING_MOUTH.after - RING_MOUTH.before;
+  // os marcos do anel: das duas pedras que ladeiam a entrada (sem busca: marcam a boca) dando a volta por igual
+  const arc = Math.PI * 2 - 2 * RING_ENTRANCE;
   for (let n = 0; n < RING_LOOSE; n++) {
-    // (a sacudida semeada não vale nas duas pontas: elas marcam a boca)
-    const jitter = n === 0 || n === RING_LOOSE - 1 ? 0 : ((hash2(n, 9, 4411) - 0.5) * 3 * Math.PI) / 180;
-    const base = portalAngle + RING_MOUTH.after + (arc * n) / (RING_LOOSE - 1) + jitter;
-    const placed = stones.filter((q) => !q.portal);
-    let st = make(n + 2, base, true, placed);
-    if (!clearOfPortal(st)) st = make(n + 2, base, false, placed); // perto do portal fica na marca, sem procurar chão
-    stones.push(st);
+    const end = n === 0 || n === RING_LOOSE - 1;
+    // (a sacudida semeada não vale nas duas pontas)
+    const jitter = end ? 0 : ((hash2(n, 9, 4411) - 0.5) * 3 * Math.PI) / 180;
+    const base = portalAngle + RING_ENTRANCE + (arc * n) / (RING_LOOSE - 1) + jitter;
+    stones.push(make(n + 2, base, !end));
   }
   const sep = Math.hypot(pair[1].x - pair[0].x, pair[1].z - pair[0].z);
   cache = {
@@ -214,7 +244,7 @@ export function peakRing(): PeakRing {
     portalAngle,
     portal,
     stones,
-    lintel: { x: portal.x, z: portal.z, yaw: -beta, len: sep + PORTAL_W + 0.8, d: PORTAL_D, y: floor + PORTAL_H, thick: LINTEL_H },
+    lintel: { x: portal.x, z: portal.z, yaw: -beta, len: sep + PORTAL_W + 1.2, d: PORTAL_D + 0.2, y: portalTop, thick: PORTAL_LINTEL_H },
   };
   return cache;
 }

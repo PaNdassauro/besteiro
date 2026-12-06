@@ -18,6 +18,7 @@ import { beaconSign } from "./world/beacons";
 import { matas, mataSign } from "./world/matas";
 import { MINOR_SIGN, minors } from "./world/minor";
 import { findSign, FIXED_SIGN, FOREST_DENSE, FOREST_MAX, seen, type Sign } from "./world/signReach";
+import { peakRing } from "./world/peakRing";
 import { SCENERY, scenerySign } from "./world/scenery";
 import { trailSigns } from "./world/trails";
 import { WAYMARKS } from "./world/sites";
@@ -182,10 +183,27 @@ export function namedReport(holeOver = 75): PayoffReport {
 // ---- o que se vê --------------------------------------------------------------------------
 
 /**
+ * Alcance (m) das pedras do cume como sinal: o portal e os menires altos a 44 m se leem no print 78; o marco baixo
+ * (1,1 m) só de perto, como um miúdo.
+ */
+export const RING_SIGN_RANGE = { portal: 60, tall: 44, low: 12 } as const;
+
+/** As pedras do anel do cume: fixas, altas e a porta do duelo. Contam como "cume" (o duelo paga). */
+export function ringSigns(): Sign[] {
+  return peakRing().stones.map((s) => ({
+    x: s.x,
+    z: s.z,
+    top: Math.max(0.5, s.rise),
+    range: s.portal ? RING_SIGN_RANGE.portal : s.low ? RING_SIGN_RANGE.low : RING_SIGN_RANGE.tall,
+    type: "cume",
+  }));
+}
+
+/**
  * O sinal de cada coisa que paga. Só os FIXOS contam por padrão (lugar, achado, santuário, marco, miúdo): gente e
  * bicho andam, então não seguram a medida. `moving` os inclui (a medida antiga, só pra comparar). `guides` (padrão)
- * soma as trilhas da mata (`trails.ts`, vistas a até 8 m), os faróis de mata (`beacons.ts`, por cima da copa) e as seis
- * peças altas de campo aberto (`scenery.ts`).
+ * soma as trilhas da mata (`trails.ts`, vistas a até 8 m), os faróis de mata (`beacons.ts`, por cima da copa), as seis
+ * peças altas de campo aberto (`scenery.ts`) e as pedras do anel do cume (`ringSigns`).
  */
 export function signs(moving = false, guides = true): Sign[] {
   const out: Sign[] = [];
@@ -199,10 +217,27 @@ export function signs(moving = false, guides = true): Sign[] {
   for (const m of WAYMARKS) out.push({ x: m.x, z: m.z, type: "marco", ...FIXED_SIGN.marco });
   for (const m of minors()) out.push({ x: m.x, z: m.z, type: "miudo", ...MINOR_SIGN[m.kind] });
   if (guides) {
-    out.push(...trailSigns(), ...SCENERY.map(scenerySign), ...matas().map(mataSign));
+    out.push(...ringSigns(), ...trailSigns(), ...SCENERY.map(scenerySign), ...matas().map(mataSign));
     for (const m of WAYMARKS) if (m.beacon) out.push(beaconSign(m.x, m.z, m.beacon));
   }
   return out;
+}
+
+/**
+ * O corte do crítico da rodada 14: só o que PAGA ou tem NOME. Sem as trilhas (sinal rasteiro, que o jogador não vê de longe) e sem as
+ * coisas de mata (`matas.ts`, que só se veem e não rendem nada). Ficam lugar, achado, santuário, marco, miúdo, farol e cenário alto.
+ */
+export function payingSigns(): Sign[] {
+  return signs().filter((g) => g.type !== "trilha" && g.type !== "mata");
+}
+
+/** As faixas de x (m, de oeste a leste) em que o crítico contou os pontos cegos. */
+export const BLIND_BANDS: readonly (readonly [number, number])[] = [[-300, -220], [-220, -140], [-140, -60], [-60, 20], [20, 100], [100, 180], [180, 300]];
+
+/** Pontos pisáveis sem nada à vista (distância `Infinity`) por faixa de `BLIND_BANDS`, e o total. */
+export function blindByBand(v: Pick<VisibleReport, "holes">): { bands: number[]; total: number } {
+  const blind = v.holes.filter((h) => !Number.isFinite(h.d));
+  return { bands: BLIND_BANDS.map(([a, b]) => blind.filter((h) => h.x >= a && h.x < b).length), total: blind.length };
 }
 
 export type VisibleReport = {

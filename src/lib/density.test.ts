@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { densityReport, DENSITY_STEP, namedPayoffs, namedReport, payoffReport, payoffs, reachFromRoad, signs, things, visibleReport } from "./density";
-import { FIND_RANGE_TALL, FIND_TOP, findSign, FOREST_DENSE, FOREST_MAX, FOREST_MAX_OLD, seen, type Sign } from "./world/signReach";
+import { BLIND_BANDS, blindByBand, densityReport, DENSITY_STEP, namedPayoffs, namedReport, payingSigns, payoffReport, payoffs, reachFromRoad, signs, things, visibleReport } from "./density";
+import { denseTrees, FIND_RANGE_TALL, FIND_TOP, findSign, FOREST_DENSE, FOREST_MAX, FOREST_MAX_OLD, seen, TREE_CLEAR, type Sign } from "./world/signReach";
+import { peakRing } from "./world/peakRing";
+import { RULES } from "./world/scatter";
+import { world } from "./world/world";
 import { finds } from "./world/finds";
 import { SIGN_MIN_TOP } from "../render/world/findSigns";
 import { MARCO_NOTES } from "./rpg/lore";
@@ -9,6 +12,7 @@ import { minors } from "./world/minor";
 import { WAYMARKS } from "./world/sites";
 import { field, sample, waterLevel } from "./world/field";
 import { PLACES } from "./world/layout";
+import { waterLevel as waterAt } from "./world/field";
 
 describe("mapa médio porém ultra denso", () => {
   const r = densityReport();
@@ -108,7 +112,7 @@ describe("mapa denso do que tem nome e história", () => {
     expect(list.some((t) => t.type === "bicho" || t.type === "gente")).toBe(false);
     expect(n.byType.bicho + n.byType.gente).toBe(0);
     expect(n.byType.miudo).toBe(minors().length); // todos têm texto próprio
-    expect(n.count).toBe(11 + 21 + 3 + WAYMARKS.length + 162); // 144 + os 18 usáveis de mata (jirau, árvore oca, ossada)
+    expect(n.count).toBe(11 + 21 + 3 + WAYMARKS.length + 212); // 144 + os 18 usáveis de mata da rodada 14 + os 50 da rodada 15 (ids 162 a 211)
   });
 
   // sem bicho nem gente a medida é mais dura que a de "paga": trava o número real de agora, com pequena folga
@@ -130,7 +134,8 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
 
   it("só sinal FIXO conta: um por coisa que paga, menos bicho e gente (que andam), mais as trilhas, os faróis e o cenário alto", () => {
     const fixos = payoffs().filter((t) => t.type !== "bicho" && t.type !== "gente");
-    const guias = signs().filter((x) => x.type === "trilha" || x.type === "farol" || x.type === "cenario" || x.type === "mata");
+    const guias = signs().filter((x) => x.type === "trilha" || x.type === "farol" || x.type === "cenario" || x.type === "mata" || x.type === "cume");
+    expect(signs().filter((x) => x.type === "cume")).toHaveLength(peakRing().stones.length);
     expect(signs().filter((x) => x.type === "cenario")).toHaveLength(6);
     expect(signs().filter((x) => x.type === "mata")).toHaveLength(matas().length);
     expect(guias.length).toBeGreaterThan(0);
@@ -140,7 +145,9 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
     expect(signs(true, false)).toHaveLength(payoffs().length);
   });
 
-  // número real de agora (mata de 12 m, só sinal fixo, miúdo legível a 12 m, a copa só tapa o raio abaixo de CANOPY_BLOCK, alcances
+  // Rodada 15: mais 50 achados (17 árvores ocas, 17 ossadas, 9 tocas de ninho e 7 alforjes) postos pelo corte do crítico (`payingSigns`, abaixo):
+  // o total sem nada caiu de 3,1% pra 2,5% (0,67% em aberto, 1,81% na mata), o p90 de 62 pra 58 m e sem trilhas de 4,4% pra 3,5%.
+  // número real de antes (mata de 12 m, só sinal fixo, miúdo legível a 12 m, a copa só tapa o raio abaixo de CANOPY_BLOCK, alcances
   // de silhueta de 4 colunas por medida em print, mais 2.486 m de trilha na mata, os 6 faróis, as 6 peças de cenário alto em campo
   // aberto, 162 miúdos (os 18 usáveis de mata, jirau, árvore oca e ossada, ao pé de trilha que já existe, sem trilha nova) e 40 coisas
   // de mata que só se veem, de sinal fixo de 12 m): mediana 20,6 m, p90 62 m, 3,1% do chão sem nada à vista (0,87% em aberto, 2,18%
@@ -148,45 +155,56 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
   // 14: 5,0% (1,24% / 3,72%), 10,0% sem trilha (1,58% / 8,46%) e p90 sem trilha "nada". Antes dos 16 miúdos de mata da rodada 12: 6,17% e
   // 12,9% sem trilha; antes dos 30 anteriores: 9,0% e 17,3%; antes de tudo isso: mediana 39 m, p90 "nada", 23,1% sem nada, 28 m a pé.
   // As travas só apertam em relação a esses números de antes.
-  it("de metade do chão pisável se vê algo a menos de 23 m (a meta do Ragnar é 30 m)", () => {
-    expect(v.median).toBeLessThanOrEqual(23);
+  // Rodada 15, segunda parte: DUAS MUDANÇAS DE RÉGUA, não de mundo. (1) `seen` contava como mata densa todo chão de máscara alta, mas o
+  // espalhador não põe pinheiro a menos de 4 m da água, de um lugar aplainado ou da estrada (`denseTrees`, `TREE_CLEAR`): o lago e o
+  // largo do Vau "tapavam" o sinal com mata que não existe. (2) as 16 pedras do anel do cume entram como sinal fixo (`ringSigns`: os
+  // menires e o portal se leem em print a 44 m e não contavam). Com as duas: mediana 18,0 m, p90 52 m, 0,74% sem nada (0,34% em aberto,
+  // 0,40% na mata), 22 pontos cegos. Só com (1): 1,0%, 29 pontos. Os números de antes, acima, são da régua antiga.
+  it("de metade do chão pisável se vê algo a menos de 19 m (a meta do Ragnar é 30 m)", () => {
+    expect(v.median).toBeLessThanOrEqual(19);
     // e a trava não é frouxa: miúdo não chama de longe, a mediana não é a de quando eles se liam a 24–32 m
-    // (a mata de 12 m ganhou 58 coisas na rodada 14 e a mediana caiu de 22,4 pra 20,6 m: o piso acompanha, sem passar de 19)
-    expect(v.median).toBeGreaterThan(19);
+    // (com a régua consertada a mediana foi de 20,6 pra 18,0 m: o piso acompanha, sem passar de 16)
+    expect(v.median).toBeGreaterThan(16);
   });
 
-  it("de nove décimos do chão se vê algo a menos de 64 m, e onde se vê algo nunca é mais longe que 196 m (o fogo de farol)", () => {
-    expect(v.p90).toBeLessThanOrEqual(64);
+  it("de nove décimos do chão se vê algo a menos de 54 m, e onde se vê algo nunca é mais longe que 196 m (o fogo de farol)", () => {
+    expect(v.p90).toBeLessThanOrEqual(54);
     expect(v.max).toBeLessThanOrEqual(196);
   });
 
-  it("sem nada à vista: no máximo 3,3% do chão pisável, 0,9% em aberto e 2,3% dentro de mata densa (era 5,2%, 1,3% e 3,9%)", () => {
-    expect(v.nothing).toBeLessThanOrEqual(0.033);
-    expect(v.nothingOpen).toBeLessThanOrEqual(0.009);
-    expect(v.nothingForest).toBeLessThanOrEqual(0.023);
+  it("sem nada à vista: no máximo 0,8% do chão pisável, 0,4% em aberto e 0,45% dentro de mata densa (na régua antiga: 2,5%, 0,7% e 1,8%; antes da rodada 14, 5,2%, 1,3% e 3,9%)", () => {
+    expect(v.nothing).toBeLessThanOrEqual(0.008);
+    expect(v.nothingOpen).toBeLessThanOrEqual(0.004);
+    expect(v.nothingForest).toBeLessThanOrEqual(0.0045);
     expect(v.nothingOpen + v.nothingForest).toBeCloseTo(v.nothing, 10);
   });
 
   it("de onde não se vê nada se anda pouco até ver algo: mediana 10 m, p90 10 m, no máximo 15 m", () => {
     expect(v.walkToSee.median).toBeLessThanOrEqual(10);
     expect(v.walkToSee.p90).toBeLessThanOrEqual(10);
-    expect(v.walkToSee.max).toBeLessThanOrEqual(15);
+    expect(v.walkToSee.max).toBeLessThanOrEqual(10);
   });
 
-  it("a trilha é sinal rasteiro, então o vale não pode depender só dela: sem as trilhas, com faróis, cenário e coisas de mata, são no máximo 4,6% sem nada (1,2% em aberto, 3,5% na mata) e o p90 fica em 70 m (era 10,2% e p90 sem fim)", () => {
+  it("a trilha é sinal rasteiro, então o vale não pode depender só dela: sem as trilhas, com faróis, cenário e coisas de mata, são no máximo 1,4% sem nada (0,45% em aberto, 0,95% na mata) e o p90 fica em 57 m (na régua antiga: 3,5% e 62 m; 4,4% e 67 m antes da rodada 15; 10,2% e p90 sem fim antes da 14)", () => {
     // antes dos 30 miúdos de pedra e alforje: 17,3% (2,58% em aberto, 14,76% na mata); antes dos 16 de laço e marca: 12,9%. Esse é o chão de quem não enxerga a trilha no pé.
     const semTrilha = visibleReport(75, signs().filter((x) => x.type !== "trilha"));
-    expect(semTrilha.nothing).toBeLessThanOrEqual(0.046);
-    expect(semTrilha.nothingOpen).toBeLessThanOrEqual(0.012);
-    expect(semTrilha.nothingForest).toBeLessThanOrEqual(0.035);
-    expect(semTrilha.p90).toBeLessThanOrEqual(70);
-    expect(semTrilha.nothing).toBeGreaterThan(v.nothing + 0.008);
+    expect(semTrilha.nothing).toBeLessThanOrEqual(0.014);
+    expect(semTrilha.nothingOpen).toBeLessThanOrEqual(0.0045);
+    expect(semTrilha.nothingForest).toBeLessThanOrEqual(0.0095);
+    expect(semTrilha.p90).toBeLessThanOrEqual(57);
+    // a trilha ainda pesa, mas menos: na régua antiga tirá-la custava 1,0 ponto; com o raio que não é mais tapado por mata que
+    // não existe custa 0,57 ponto (1,31% contra 0,74%). O piso desce de 0,8 pra 0,4 ponto: o resto da medida melhorou, não a trilha
+    expect(semTrilha.nothing).toBeGreaterThan(v.nothing + 0.004);
   });
 
-  it("as trilhas, os faróis e o cenário pesam: sem eles a medida é a de antes (mais chão sem nada à vista e p90 sem fim)", () => {
+  // Antes da rodada 15 o p90 sem eles era "sem fim" (mais de 10% do chão sem nada). Os 50 achados novos tapam parte desse chão (7,1% sem nada, p90
+  // 101 m), então o p90 deixa de ser infinito: a trava passa a dizer o que o p90 dizia, que sem eles a medida piora muito (aqui, 1,7 vez o de agora).
+  it("as trilhas, os faróis e o cenário pesam: sem eles a medida é a de antes (mais chão sem nada à vista e p90 muito maior)", () => {
     const sem = visibleReport(75, signs(false, false));
     expect(sem.nothing).toBeGreaterThan(v.nothing * 2);
-    expect(Number.isFinite(sem.p90)).toBe(false);
+    // sem eles: 4,4% sem nada e p90 de 78 m, contra 0,74% e 52 m (1,497 vez). Era "1,5 vez" na régua antiga (1,7 medido); o piso
+    // desce pra 1,4 porque o p90 de agora já caiu de 58 pra 52 m com a régua consertada, e o de "sem eles" caiu junto
+    expect(sem.p90).toBeGreaterThan(v.p90 * 1.4);
     expect(signs().filter((x) => x.type === "farol")).toHaveLength(WAYMARKS.filter((m) => m.beacon).length);
     expect(signs().filter((x) => x.type === "trilha").length).toBeGreaterThan(600);
   });
@@ -196,11 +214,16 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
   // e +1,04 ponto sem ele) e a trava volta a subir. Na rodada 14, as 58 coisas de mata (algumas em chão aberto, onde a medida ainda
   // cegava) dividem esse trabalho com o cenário: sem as seis peças a mediana sobe 0,93 m (e não 2,64), então a trava desce pra
   // 0,8 m. Não é frouxidão: o resto da medida melhorou (o total sem nada caiu de 5,0% pra 3,1%).
-  it("o cenário alto paga a mediana: sem as seis peças ela sobe mais de 0,8 m, o chão em aberto sem nada sobe mais de 0,4 ponto e o total sobe mais de 0,95 ponto", () => {
+  // Rodada 15: as 16 tocas e alforjes novos em chão aberto ou de mata rala dividem o trabalho com as seis peças: sem elas a mediana sobe 0,62 m (era 0,93)
+  // e o total 0,90 ponto (era 1,0); o aberto sem nada sobe 0,44 ponto (igual). Travas descidas só até aí, de 0,8 pra 0,5 m e de 0,95 pra 0,85 ponto.
+  // Rodada 15, régua consertada (`denseTrees`): sem as seis peças a mediana sobe 0,84 m (subiu), o aberto sem nada 0,27 ponto e o total 0,60 ponto.
+  // Os dois últimos caíram porque metade do que o cenário "pagava" em aberto era chão que a régua antiga dava como cego por mata que não existe
+  // (beira d'água e de estrada). Travas: mediana sobe de 0,5 pra 0,7 m; aberto desce de 0,4 pra 0,2 ponto e total de 0,85 pra 0,5 ponto.
+  it("o cenário alto paga a mediana: sem as seis peças ela sobe mais de 0,7 m, o chão em aberto sem nada sobe mais de 0,2 ponto e o total sobe mais de 0,5 ponto", () => {
     const sem = visibleReport(75, signs().filter((x) => x.type !== "cenario"));
-    expect(sem.median - v.median).toBeGreaterThan(0.8);
-    expect(sem.nothingOpen).toBeGreaterThan(v.nothingOpen + 0.004);
-    expect(sem.nothing).toBeGreaterThan(v.nothing + 0.0095);
+    expect(sem.median - v.median).toBeGreaterThan(0.7);
+    expect(sem.nothingOpen).toBeGreaterThan(v.nothingOpen + 0.002);
+    expect(sem.nothing).toBeGreaterThan(v.nothing + 0.005);
   });
 
   it("a mata densa no caminho pesa: com 12 m se vê menos que com os 25 m de antes", () => {
@@ -230,5 +253,81 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
       if (f.kind === "mirante") expect(sg.range).toBe(FIND_RANGE_TALL);
       if (f.kind === "cova") expect(sg.range).toBeLessThan(FIND_RANGE_TALL);
     }
+  });
+});
+
+/**
+ * O corte do crítico da rodada 14 (Ragnar, 9): só o que PAGA ou tem NOME, sem as trilhas (sinal rasteiro) e sem as 40 coisas de mata que só se veem.
+ * Antes: 7,6% do chão sem nada à vista e p90 de 104 m (os dois números dele, reproduzidos por `tools/densidade.ts`). Metas dele pra dizer
+ * "ultra denso": ≤ 5% e p90 ≤ 75 m. E, no corte completo, ≤ 8 pontos cegos nas faixas de x de -220..-140, -140..-60 e 100..180 (eram 18, 21 e 20) e
+ * ≤ 50 no total (eram 91).
+ */
+describe("o corte do crítico: só o que paga ou tem nome (sem trilhas e sem coisas de mata)", () => {
+  const paying = payingSigns();
+  const cut = visibleReport(75, paying);
+  const full = visibleReport();
+
+  it("tira só as trilhas e as coisas de mata: ficam lugar, achado, santuário, marco, miúdo, farol e cenário", () => {
+    const tipos = new Set(paying.map((x) => x.type));
+    expect(tipos.has("trilha")).toBe(false);
+    expect(tipos.has("mata")).toBe(false);
+    for (const t of ["lugar", "achado", "santuario", "marco", "miudo", "farol", "cenario", "cume"]) expect(tipos.has(t), t).toBe(true);
+    expect(paying.length).toBe(signs().length - signs().filter((x) => x.type === "trilha" || x.type === "mata").length);
+  });
+
+  it("META ATINGIDA: no máximo 5% do chão sem nada à vista e p90 de no máximo 75 m (eram 7,6% e 104 m)", () => {
+    // na régua antiga os 50 achados da rodada 15 deram 4,9% e 67 m (meta atingida já ali); com a régua consertada (`denseTrees`) e as
+    // pedras do cume como sinal, 2,1% e 57 m. A trava aperta pro que se mede hoje
+    expect(cut.nothing).toBeLessThanOrEqual(0.022);
+    expect(cut.p90).toBeLessThanOrEqual(59);
+    // e não é enfeite de régua: sem os miúdos o corte volta a cegar em mais de 10% do chão
+    const semMiudo = visibleReport(75, paying.filter((x) => x.type !== "miudo"));
+    expect(semMiudo.nothing).toBeGreaterThan(0.1);
+  });
+
+  it("os pontos cegos por faixa de x do corte completo foram contados do mesmo jeito do crítico: 7 faixas de 80 m, de -300 a 260", () => {
+    expect(BLIND_BANDS).toHaveLength(7);
+    expect(BLIND_BANDS[0][0]).toBe(-300);
+    for (let i = 1; i < BLIND_BANDS.length; i++) expect(BLIND_BANDS[i][0]).toBe(BLIND_BANDS[i - 1][1]);
+    const b = blindByBand(full);
+    expect(b.bands.reduce((a, c) => a + c, 0)).toBe(b.total);
+  });
+
+  // hoje 5 · 7 · 3 · 1 · 0 · 0 · 6 = 22. Régua antiga, com os 50 achados: 6 · 17 · 17 · 5 · 0 · 17 · 12 = 74 (antes deles, 9 · 18 · 21 · 7 · 1 · 20 · 15 = 91).
+  // Só com o conserto do `seen`: 5 · 10 · 7 · 1 · 0 · 0 · 6 = 29; as pedras do cume tiram mais 7 (3 da faixa do pico, 4 da vizinha).
+  it("o total de pontos cegos do corte completo é 22, e nenhuma faixa passa do que se mediu", () => {
+    const b = blindByBand(full);
+    expect(b.total).toBeLessThanOrEqual(22);
+    const hoje = [5, 7, 3, 1, 0, 0, 6];
+    b.bands.forEach((n, i) => expect(n, `faixa ${BLIND_BANDS[i].join("..")}`).toBeLessThanOrEqual(hoje[i]));
+  });
+
+  // META ATINGIDA na segunda parte da rodada 15, e é preciso dizer COMO: os 50 achados sozinhos deixavam 17 · 17 · 17 e 74 no total (não
+  // atingida). O que fechou a conta foi a régua: dos 74, 16 estavam DENTRO d'água e 22 na área aplainada de um lugar, onde não há árvore
+  // nenhuma e `seen` contava a máscara de mata como mata (`denseTrees` conserta); e as pedras do cume, que são o que se vê da encosta do
+  // pico, não contavam como sinal. Quem julga se isso vale como "denso" é o crítico, com a conta inteira à vista.
+  it("META ATINGIDA (com a régua consertada): no máximo 8 pontos cegos em -220..-140, -140..-60 e 100..180, e no máximo 50 no total", () => {
+    const b = blindByBand(full);
+    expect(b.bands[1]).toBeLessThanOrEqual(8);
+    expect(b.bands[2]).toBeLessThanOrEqual(8);
+    expect(b.bands[5]).toBeLessThanOrEqual(8);
+    expect(b.total).toBeLessThanOrEqual(50);
+  });
+
+  it("nenhum ponto cego que sobra está d'água nem na área de um lugar (era onde a régua antiga cegava: 38 dos 74)", () => {
+    const cegos = full.holes.filter((h) => !Number.isFinite(h.d));
+    const fantasma = cegos.filter((h) => waterAt(h.x, h.z) !== null || PLACES.some((p) => p.r > 0 && Math.hypot(h.x - p.x, h.z - p.z) < p.r));
+    expect(fantasma).toEqual([]);
+  });
+
+  it("a régua do raio segue a regra do espalhador: pinheiro não nasce a menos de TREE_CLEAR da água, de lugar ou de estrada", () => {
+    const pine = RULES.find((r) => r.kind === "pine");
+    expect(pine?.clear).toBe(TREE_CLEAR);
+    // e de fato não há pinheiro nenhum onde `denseTrees` diz que não há mata (confere nas árvores de verdade do mundo)
+    const f = field();
+    const trees = world().props.filter((p) => p.kind === "pine" || p.kind === "pineTall");
+    expect(trees.length).toBeGreaterThan(1000);
+    const fora = trees.filter((p) => sample(f.forest, p.x, p.z) > FOREST_DENSE && !denseTrees(f, p.x, p.z));
+    expect(fora).toHaveLength(0);
   });
 });

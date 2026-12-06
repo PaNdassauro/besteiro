@@ -70,6 +70,25 @@ export function howlMix(from: { x: number; z: number }, yaw: number, at: { x: nu
   return { pan: Object.is(pan, -0) ? 0 : pan, gain };
 }
 
+/** O mínimo de pan (0..1) do rosnado de trás: abaixo disso o som lê como "à frente". */
+export const GROWL_BEHIND_PAN = 0.4;
+
+/**
+ * Pan e ganho do rosnado. Diferente do uivo (que vem de longe e perde força atrás), o rosnado é o aviso de um lobo
+ * a até 18 m: o caso de uso é justamente ele ATRÁS, então o ganho é cheio em qualquer rumo (cortar o volume atrás
+ * faria do aviso mais urgente o mais fraco). Atrás o pan também não vai pro centro seco, onde o som se lê como
+ * "à frente": fica no lado do ombro mais perto (o mesmo lado que a seta de `growlLine` manda virar), com ao menos
+ * `GROWL_BEHIND_PAN`. Em cima do eixo exato de trás (sem ombro mais perto) vale a esquerda, como na linha.
+ */
+export function growlMix(from: { x: number; z: number }, yaw: number, at: { x: number; z: number }): { pan: number; gain: number } {
+  const rel = relativeBearing(from, yaw, at);
+  const raw = Math.max(-1, Math.min(1, -Math.sin(rel)));
+  if (Math.abs(rel) <= HOWL_SIDE) return { pan: Object.is(raw, -0) ? 0 : raw, gain: 1 };
+  // yaw cresce virando à esquerda: rel positivo = lobo à esquerda = pan negativo
+  const side = rel > 0 ? -1 : 1;
+  return { pan: side * Math.max(Math.abs(raw), GROWL_BEHIND_PAN), gain: 1 };
+}
+
 /**
  * `pin`: o marcador nunca some; fora da faixa, gruda na ponta do lado em que está, com uma seta.
  * `name` e `dist` (metros) alimentam a legenda sob a bússola (`compassCaption`).
@@ -83,6 +102,9 @@ export const MARKER_LABEL: Readonly<Record<string, string>> = {
   o: "lugar visitado",
   $: "seu ouro",
 };
+
+/** Quantos radianos a bússola mostra em volta do olhar (135°): a faixa visível dos marcadores. */
+export const COMPASS_SPAN = Math.PI * 0.75;
 
 /** Meia-largura da janela (rad) em volta do centro da bússola em que um sinal ganha legenda: ±12°. */
 export const CAPTION_WINDOW = (12 * Math.PI) / 180;
@@ -192,10 +214,36 @@ export const CAPTION_SIDE_WINDOW = (7 * Math.PI) / 180;
 /** O que separa a missão do outro sinal na legenda de duas partes. */
 const CAPTION_SEP = "   ·   ";
 
+/** Quantas letras de nome (com a reticência) a segunda parte da legenda precisa ter: menos que isso, ela não entra. */
+const CAPTION_MIN_NAME = 8;
+
 /** `! Odila · 90 m`: sinal, nome (ou o rótulo do tipo) e distância. */
-function captionBody(m: Marker): string {
-  const name = m.name ?? MARKER_LABEL[m.glyph];
+function captionBody(m: Marker, name = m.name ?? MARKER_LABEL[m.glyph]): string {
   return [m.glyph, name, m.dist === undefined ? "" : `· ${Math.round(m.dist)} m`].filter((t) => t).join(" ");
+}
+
+/** Põe a seta da virada (`<`, `>`; dupla além de `CAPTION_BEHIND`) quando o sinal está fora da janela `win`. */
+function arrowed(text: string, d: number, win: number): string {
+  if (Math.abs(d) <= win) return text;
+  const dir = Math.abs(d) > CAPTION_BEHIND ? 2 : 1;
+  // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
+  return d > 0 ? `${"<".repeat(dir)} ${text}` : `${text} ${">".repeat(dir)}`;
+}
+
+/**
+ * A segunda parte da legenda (`? Cabana do Eremita · 126 m >`) em no máximo `room` colunas. Não cabendo, o NOME é
+ * abreviado com reticências; sobrando menos de `CAPTION_MIN_NAME` letras dele, não entra (`null`).
+ */
+function secondPart(yaw: number, m: Marker, win: number, room: number): string | null {
+  const d = wrapAngle(m.yaw - yaw);
+  const name = m.name ?? MARKER_LABEL[m.glyph] ?? "";
+  const build = (n: string): string => arrowed(captionBody(m, n), d, win);
+  const full = build(name);
+  if (full.length <= room) return full;
+  const keep = name.length - (full.length - room) - 1;
+  // só o `?` abrevia (é ele que a legenda ensina); um `o` ou `$` que não cabe inteiro fica de fora, como antes
+  if (m.glyph !== "?" || keep < CAPTION_MIN_NAME - 1) return null;
+  return build(`${name.slice(0, keep).trimEnd()}…`);
 }
 
 /** O marcador mais perto do centro (dentro de `win` rad); empate no rumo: o mais perto em metros. */
@@ -215,40 +263,46 @@ function nearestToCenter(yaw: number, markers: readonly Marker[], win: number): 
 }
 
 /**
+ * O sinal que acompanha a missão: o `?` mais perto do centro da faixa visível (o que o jogador está quase olhando);
+ * sem nenhum `?` na faixa, o mais perto em metros. Sem nenhum `?`, o sinal que está bem no centro (`CAPTION_SIDE_WINDOW`).
+ */
+function companion(yaw: number, markers: readonly Marker[], span: number): Marker | null {
+  const qs = markers.filter((m) => m.glyph === "?" && !m.pin);
+  if (qs.length > 0) {
+    const seen = nearestToCenter(yaw, qs, span / 2);
+    return seen ?? qs.reduce((a, b) => ((b.dist ?? Infinity) < (a.dist ?? Infinity) ? b : a));
+  }
+  return nearestToCenter(yaw, markers.filter((m) => !m.pin), CAPTION_SIDE_WINDOW);
+}
+
+/**
  * A legenda fixa sob a bússola, numa linha de `width` colunas, centrada: ela diz sempre o que a missão
- * pede (o marcador com `pin`).
+ * pede (o marcador com `pin`), e a missão vem sempre primeiro e inteira.
  * 1. Com objetivo: `! Odila · 90 m` quando ele está dentro de `win` rad do centro; fora, com a seta pro
  *    lado da virada (`< ! Odila · 90 m`, `! Odila · 90 m >`) e seta dupla (`<<` / `>>`) além de
- *    `CAPTION_BEHIND`. Se um outro sinal está bem no centro (`CAPTION_SIDE_WINDOW`) e as duas partes
- *    cabem inteiras na largura, ele vai junto: `! Odila · 90 m >   ·   ? lugar novo · 126 m`.
- * 2. Sem alvo mas com missão ativa (`objective`, o texto dela): o texto, e o outro sinal junto se couber.
+ *    `CAPTION_BEHIND`. Depois dela, se couber, vai um segundo sinal (`companion`): o `?` mais perto do centro
+ *    da faixa de `span` rad (ou, sem `?` na faixa, o mais perto em metros), com nome, distância e a mesma seta:
+ *    `! Odila · 90 m >   ·   ? Cabana do Eremita · 126 m >`. Se não cabe inteiro, o nome dele é abreviado com
+ *    reticências; se nem assim, fica só a missão.
+ * 2. Sem alvo mas com missão ativa (`objective`, o texto dela): o texto, e o segundo sinal junto se couber.
  *    Sem missão nenhuma: o sinal mais perto do centro, dentro de `win` (empate: o mais perto em metros).
  * 3. Sem nada disso, só espaços (o tamanho fixo mantém a caixa do HUD parada).
  */
-export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW, objective = ""): string {
+export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW, objective = "", span = COMPASS_SPAN): string {
   const goal = markers.filter((m) => m.pin).sort((a, b) => (a.dist ?? Infinity) - (b.dist ?? Infinity))[0];
   let text = "";
+  let pool: readonly Marker[] = markers;
   if (goal) {
-    const d = wrapAngle(goal.yaw - yaw);
-    text = captionBody(goal);
-    if (Math.abs(d) > win) {
-      const dir = Math.abs(d) > CAPTION_BEHIND ? 2 : 1;
-      // yaw cresce virando à esquerda: diferença positiva = o alvo está à esquerda
-      text = d > 0 ? `${"<".repeat(dir)} ${text}` : `${text} ${">".repeat(dir)}`;
-    }
-    const other = nearestToCenter(yaw, markers.filter((m) => !m.pin), CAPTION_SIDE_WINDOW);
-    if (other) {
-      const both = text + CAPTION_SEP + captionBody(other);
-      if (both.length <= width) text = both;
-    }
+    text = arrowed(captionBody(goal), wrapAngle(goal.yaw - yaw), win);
+    pool = markers.filter((m) => !m.pin);
   } else if (objective !== "") {
     // missão sem alvo no mundo (caçar, juntar): a legenda diz o que ela pede, em texto, e não um sinal qualquer
     text = objective;
-    const other = nearestToCenter(yaw, markers, CAPTION_SIDE_WINDOW);
-    if (other) {
-      const both = text + CAPTION_SEP + captionBody(other);
-      if (both.length <= width) text = both;
-    }
+  }
+  if (text !== "") {
+    const other = companion(yaw, pool, span);
+    const part = other && secondPart(yaw, other, win, width - text.length - CAPTION_SEP.length);
+    if (part) text += CAPTION_SEP + part;
   } else {
     const near = nearestToCenter(yaw, markers, win);
     if (near) text = captionBody(near);
@@ -320,4 +374,53 @@ export function wrapList(items: readonly string[], width: number, gap = "   "): 
   }
   if (line !== "") lines.push(line);
   return lines.join("\n");
+}
+
+/** Quem aparece pelo nome num texto e como se apresenta na primeira vez (`Dago` → `Dago, o mineiro da Mina Velha`). */
+export type Intro = { name: string; full: string };
+
+const WORD_CHAR = "[\\p{L}\\p{N}]";
+
+/**
+ * Apresenta cada pessoa de `intros` na PRIMEIRA vez que ela aparece em `text`: o nome vira `full`, entre vírgulas
+ * (a de depois só entra se o texto não segue com pontuação). `seen` guarda quem já foi apresentado e passa de um
+ * texto pro seguinte, então a segunda menção, no mesmo painel, fica só no nome.
+ */
+export function introduceNames(text: string, intros: readonly Intro[], seen: Set<string>): string {
+  let out = text;
+  for (const { name, full } of intros) {
+    if (seen.has(name)) continue;
+    const esc = name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const m = new RegExp(`(?<!${WORD_CHAR})${esc}(?!${WORD_CHAR})`, "u").exec(out);
+    if (!m) continue;
+    seen.add(name);
+    const end = m.index + name.length;
+    const next = out.charAt(end);
+    const tail = /[,.;:!?)]/.test(next) || next === "" ? "" : ",";
+    out = out.slice(0, m.index) + full + tail + out.slice(end);
+  }
+  return out;
+}
+
+/** Quebra `text` em linhas de até `width` colunas (contando o recuo), cada uma começando com `indent` espaços. */
+export function wrapText(text: string, width: number, indent = 0): string {
+  const room = Math.max(8, width - indent);
+  const lines: string[] = [];
+  let line = "";
+  for (const w of text.split(" ")) {
+    if (line !== "" && line.length + 1 + w.length > room) {
+      lines.push(line);
+      line = w;
+    } else line = line === "" ? w : `${line} ${w}`;
+  }
+  if (line !== "") lines.push(line);
+  return lines.map((l) => " ".repeat(indent) + l).join("\n");
+}
+
+/**
+ * A linha de ação do esmagão em preparo (`dist` = metros do jogador ao centro do golpe, `r` = raio do anel):
+ * dentro do anel manda sair; fora, manda ficar fora. O golpe acerta quem está a `r` m ou menos e no chão.
+ */
+export function slamLine(dist: number, r: number): string {
+  return dist <= r ? "SAIA DO ANEL VERMELHO" : "FORA DO ANEL · FIQUE FORA";
 }

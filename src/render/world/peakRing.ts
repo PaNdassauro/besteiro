@@ -5,12 +5,13 @@ import { CUT_GEO_MATERIAL } from "../obra";
 import { Builder } from "../structures";
 
 /**
- * A borda do cume (dados e regra em `lib/world/peakRing.ts`): um círculo de 12 menires em tinta, logo fora do raio da
- * arena, com UM vão de entrada onde a trilha acaba. O portal (duas pedras mais altas e um lintel) não está no anel:
- * atravessa a própria trilha, uns metros antes do fim, de frente pra quem sobe (no anel ele se via de lado). Tudo em `INK` contra o papel do céu e do
- * chão, numa malha só que projeta sombra: UMA chamada de desenho (mais o passe de geometria do filtro e o de sombra).
- * Cada pedra é um prisma que afina pra cima, mais uma ponta mais fina, inclinada pra fora com um jitter semeado, e
- * enterrada até o pé mais baixo (a encosta cai do lado de fora). Malha fixa: nada aqui se mexe.
+ * A borda do cume (dados e regra em `lib/world/peakRing.ts`): um círculo de menires em tinta, logo fora do raio da
+ * arena, com UM vão de entrada onde a trilha acaba e marcos BAIXOS onde a encosta é íngreme demais pra uma pedra alta.
+ * O portal (duas pernas retas e um lintel) não está no anel: atravessa a própria trilha, bem antes do fim, de frente
+ * pra quem sobe, com o vão contra o céu. Tudo em `INK` contra o papel do céu e do chão, numa malha só que projeta sombra:
+ * UMA chamada de desenho (mais o passe de geometria do filtro e o de sombra). Cada menir é um prisma que afina pra
+ * cima, mais uma ponta mais fina, inclinada pra fora com um jitter semeado, e enterrada até o pé mais baixo (a encosta
+ * cai do lado de fora). Malha fixa: nada aqui se mexe.
  * Ligação: `new PeakRingMesh()` e `scene.add(ring.group)`; não precisa de `update`.
  */
 export const RING_INK = 0.05;
@@ -35,28 +36,41 @@ function lowestGround(s: RingStone): number {
   return lo;
 }
 
-/** Uma pedra de pé: corpo que afina e uma ponta mais fina por cima, inclinadas em torno do pé (já enterrado). */
-function stone(b: Builder, s: RingStone, floor: number): void {
+/**
+ * Uma pedra de pé: corpo que afina e uma ponta mais fina por cima, inclinadas em torno do pé (já enterrado). A perna do
+ * portal é reta até o topo chato (o lintel assenta inteiro nela); o marco baixo é um bloco raso que afina um pouco.
+ */
+function stone(b: Builder, s: RingStone): void {
   const base = lowestGround(s) - 0.8;
-  const top = floor + s.h;
-  const H = top - base;
+  const H = s.top - base;
+  if (s.low) {
+    b.frame(s.x, base, s.z, 0, s.yaw, 0, () => b.prism(s.w, s.d, s.w * 0.7, s.d * 0.7, H, 0, 0, 0, RING_INK));
+    return;
+  }
+  if (s.portal) {
+    b.frame(s.x, base, s.z, 0, s.yaw, 0, () => {
+      b.prism(s.w, s.d, s.w * 0.94, s.d * 0.94, H, 0, 0, 0, RING_INK);
+      strips(b, s, H, 0.06);
+    });
+    return;
+  }
   const body = H * 0.8;
   b.frame(s.x, base, s.z, -s.lean, s.yaw, s.roll, () => {
     b.prism(s.w, s.d, s.w * 0.82, s.d * 0.82, body, 0, 0, 0, RING_INK);
     // a ponta: mais estreita, um pouco torta, é o que faz do bloco um menir e não um pilar
     b.prism(s.w * 0.82, s.d * 0.82, s.w * 0.42, s.d * 0.5, H - body, 0, body, 0, RING_INK);
-    strips(b, s, body);
+    strips(b, s, body, 0.18);
   });
 }
 
 /**
  * Tiras verticais de papel nas duas faces largas (a de dentro, +z local, e a de fora, -z): uma pedra em tinta contra a
- * serra em tinta sumia ("janelas vazias"); com duas riscas claras ela ganha corpo e lê como pedra. Seguem o afinar do corpo.
+ * serra em tinta sumia ("janelas vazias"); com duas riscas claras ela ganha corpo e lê como pedra. Seguem o afinar do corpo (`narrow`: quanto ele estreita no topo).
  */
-function strips(b: Builder, s: RingStone, body: number): void {
+function strips(b: Builder, s: RingStone, body: number, narrow: number): void {
   const y0 = body * 0.14;
   const y1 = body * 0.9;
-  const taper = (y: number): number => 1 - 0.18 * (y / body);
+  const taper = (y: number): number => 1 - narrow * (y / body);
   for (const at of STRIP_AT) {
     const xa = (at - STRIP_W / (2 * s.w)) * s.w;
     const xb = (at + STRIP_W / (2 * s.w)) * s.w;
@@ -81,7 +95,7 @@ export class PeakRingMesh {
     this.group.name = "peakRing";
     const r = peakRing();
     const solid = new Builder();
-    for (const s of r.stones) stone(solid, s, r.floor);
+    for (const s of r.stones) stone(solid, s);
     lintel(solid, r);
     this.triangles = solid.triCount;
     const mesh = new THREE.Mesh(solid.build(), new THREE.MeshBasicMaterial({ vertexColors: true }));

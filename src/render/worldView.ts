@@ -182,7 +182,8 @@ export class WorldView {
     const ring = peakRing();
     this.cuts = [
       ...w.sites.filter((t) => t.cut).map((t) => ({ x: t.x, y: t.y, z: t.z, h: t.h, range: CUT_RANGE })),
-      ...ring.stones.map((t) => ({ x: t.x, y: ring.floor, z: t.z, h: t.h, range: RING_CUT_RANGE })),
+      // base e altura de cada pedra no chão DELA: o portal e os marcos baixos ficam abaixo do chão do cume (`h` negativo)
+      ...ring.stones.map((t) => ({ x: t.x, y: t.ground, z: t.z, h: t.rise, range: RING_CUT_RANGE })),
     ];
     for (const o of sites.children) if (o.name === RUNE_GLOW) this.runes.push(o);
     // o fogo de cada farol: um lume que cresce com a distância pra nunca caber em menos de umas células
@@ -479,8 +480,9 @@ export class WorldView {
         this.foeZ = a.pos.z;
       }
       const drawn = a.kind === "lobo" ? wolfDrawScale(d) : 1;
-      // (de longe o lobo alarga só de lado: ver WOLF_WIDE)
-      b.model.group.scale.set(drawn * (a.kind === "lobo" ? wolfWide(d) : 1), drawn, drawn);
+      b.model.group.scale.setScalar(drawn);
+      // (de longe o corpo do lobo alarga de lado, no eixo dele: ver WOLF_WIDE; a distância aqui é a de verdade)
+      b.pose.wide = a.kind === "lobo" ? wolfWide(d) : 1;
       this.blob(a.pos.x, a.pos.y, a.pos.z, def.radius * 1.25 * drawn);
       // o aro só custa quando há figura no quadro
       if (this.inView(a.pos.x, a.pos.y + def.height * drawn * 0.5, a.pos.z, def.height * drawn)) this.figures = true;

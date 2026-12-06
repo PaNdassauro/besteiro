@@ -29,7 +29,7 @@ const POSES: Record<string, Pose> = {
   dead: { ...REST, dead: 1 },
   talk: { ...REST, talk: 1, time: 0.7 },
   hurt: { ...REST, hurt: 1 },
-  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12, look: 0.6, flank: -0.4, eyeTurn: 0.8 },
+  mixed: { stride: 2.2, moving: 0.6, attack: 0.3, hurt: 0.4, dead: 0.5, talk: 0.5, time: 3, dist: 12, look: 0.6, flank: -0.4, eyeTurn: 0.8, wide: 1.5 },
 };
 
 function meshes(m: ActorModel): THREE.Mesh[] {
@@ -203,7 +203,7 @@ describe.each(ACTOR_LOOKS)("%s", (look) => {
     };
     try {
       for (let i = 0; i < 1000; i++) {
-        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40, look: ((i % 9) - 4) / 4, flank: ((i % 5) - 2) / 5, eyeTurn: ((i % 7) - 3) / 2 });
+        m.pose({ stride: i * 0.05, moving: (i % 7) / 6, attack: (i % 11) / 10, hurt: (i % 5) / 4, dead: (i % 13) / 12, talk: (i % 3) / 2, time: i * 0.016, dist: i % 40, look: ((i % 9) - 4) / 4, flank: ((i % 5) - 2) / 5, eyeTurn: ((i % 7) - 3) / 2, wide: 1 + (i % 3) / 2 });
       }
     } finally {
       THREE.BufferGeometry.prototype.setAttribute = origSet;
@@ -386,14 +386,18 @@ describe("lobo: silhueta que se lê", () => {
       return m.joints.eyes.scale.y;
     };
     expect(size(0)).toBeCloseTo(0.03, 5); // sem câmera: tamanho real
-    // de perto encolhe com a distância (~1,6 célula de diâmetro), com um piso: no raio real, a 1 m o olho eram
-    // 4 x 2 células de acento, grande demais pra sair em bloco, e virava uma gaiola de marcas vermelhas
-    expect(size(1.5)).toBeCloseTo(0.016 * 1.5, 5);
+    // de perto encolhe com a distância, com um piso: no raio real, a 1 m o olho eram 4 x 2 células de acento.
+    // (rodada 15: o raio por metro desceu de 0,016 pra 0,0087. Com 0,016 o olho tinha 2,4 x 1,5 células e saía em
+    // bloco de 2 x 2 ou 3 x 2; a crítica de arte pediu olho de UMA célula, e o filtro agora dá a célula dona de um
+    // brilho pequeno mesmo quando ele cai dividido entre vizinhas: ver ACCENT_PEAK em obra.ts)
+    expect(size(1.5)).toBeCloseTo(0.0087 * 1.5, 5);
     expect(size(1)).toBeLessThan(0.03);
     expect(size(0.3)).toBeCloseTo(0.012, 5);
     expect(size(30)).toBeGreaterThan(size(10));
     expect(size(10)).toBeGreaterThan(size(3));
-    expect(size(10) * 2).toBeGreaterThan(0.25); // a 10 m (célula ~0,13 m de largura): mais de 1 célula de diâmetro
+    // a 10 m (célula de 6,6 px, ~0,133 m de largura): entre 1 e 1,6 célula de diâmetro (era "mais de 0,25 m", quase 2)
+    expect(size(10) * 2).toBeGreaterThan(0.133);
+    expect(size(10) * 2).toBeLessThan(0.213);
     // ao longe o raio da junta desconta o lobo desenhado maior (antes o teste media a junta e esquecia o ×2 do
     // grupo: o olho real a 30 m tinha 1,9 m, três células, e o par tapava o corpo). O que vale é o diâmetro NA
     // TELA: a 30 m (célula de 6,6 × 11 px, ~0,4 × 0,67 m) fica entre 1 e 2 células de altura, o que ainda sai em bloco
@@ -404,14 +408,44 @@ describe("lobo: silhueta que se lê", () => {
     m.pose({ ...REST, dist: 30 });
     const gap = m.joints.eyeR.position.x;
     expect(gap).toBeLessThan(1); // meia-distância menor que o raio: os discos se sobrepõem
-    const pair = (2 * gap + 2) * m.joints.eyes.scale.x * wolfDrawScale(30) * wolfWide(30);
+    // (o olho não alarga mais com o corpo: a base do pescoço desfaz a escala lateral, então a junta é uniforme)
+    const pair = (2 * gap + 2) * m.joints.eyes.scale.x * wolfDrawScale(30);
     expect(pair).toBeLessThan(0.4 * 3.2);
-    expect(m.joints.eyes.scale.x * wolfWide(30)).toBeCloseTo(m.joints.eyes.scale.y, 6); // o olho não alarga com o corpo
+    expect(m.joints.eyes.scale.x).toBeCloseTo(m.joints.eyes.scale.y, 10);
     expect(wolfWide(5)).toBe(1);
     expect(wolfWide(40)).toBe(2);
     expect(size(5000)).toBeLessThanOrEqual(0.5);
     m.pose({ ...REST, dead: 1 });
     expect(m.joints.eyes.visible).toBe(false);
+  });
+
+  it("o lobo alargado de longe não cisalha: corpo e olhos têm eixos ortogonais com qualquer flanco e cabeça virada", () => {
+    // a escala lateral morava no grupo, com a raiz girando o flanco lá dentro: escala não uniforme no pai com
+    // rotação no filho é cisalhamento (o lobo que espreita de lado a mais de 24 m saía torto e comprido)
+    const m = new ActorModel("lobo");
+    const cols = (o: THREE.Object3D): THREE.Vector3[] => {
+      const e = o.matrixWorld.elements;
+      return [new THREE.Vector3(e[0], e[1], e[2]), new THREE.Vector3(e[4], e[5], e[6]), new THREE.Vector3(e[8], e[9], e[10])];
+    };
+    for (const flank of [0, 0.6, 1.2, -1.2]) {
+      m.group.rotation.y = 0.7;
+      m.group.scale.setScalar(wolfDrawScale(30));
+      m.pose({ ...REST, dist: 15, flank, look: flank + 0.5, eyeTurn: 0.4, wide: wolfWide(30), moving: 0.5, stride: 1.3 });
+      m.group.updateMatrixWorld(true);
+      for (const name of ["body", "eyes", "neck"]) {
+        const [x, y, z] = cols(m.joints[name]).map((v) => v.clone().normalize());
+        expect(Math.abs(x.dot(y)), `${name} x·y flanco ${flank}`).toBeLessThan(1e-6);
+        expect(Math.abs(x.dot(z)), `${name} x·z flanco ${flank}`).toBeLessThan(1e-6);
+        expect(Math.abs(y.dot(z)), `${name} y·z flanco ${flank}`).toBeLessThan(1e-6);
+      }
+      // o corpo alarga no eixo DELE (x da junta), e só o corpo: pescoço e olhos seguem sem alargar
+      const [bx, by] = cols(m.joints.body);
+      expect(bx.length() / by.length()).toBeCloseTo(wolfWide(30), 6);
+      const [nx, ny] = cols(m.joints.neck);
+      expect(nx.length() / ny.length()).toBeCloseTo(1, 6);
+      const [ex, ey] = cols(m.joints.eyes);
+      expect(ex.length() / ey.length()).toBeCloseTo(1, 6);
+    }
   });
 
   it("o olho do lobo é um cone aberto: nenhuma face olha pra trás, e sobra face pra quem o vê de lado", () => {

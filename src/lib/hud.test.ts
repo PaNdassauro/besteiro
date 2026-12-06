@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { growlLine, CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
+import { growlLine, growlMix, GROWL_BEHIND_PAN, COMPASS_SPAN, introduceNames, slamLine, wrapText, CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -452,7 +452,8 @@ describe("legenda da bússola", () => {
     });
 
     it("objetivo no centro com outro sinal fora da janela: só a missão", () => {
-      const longe: Marker = { yaw: (-40 * Math.PI) / 180, glyph: "?", dist: 50 };
+      // (um `o`: o `?` agora entra de qualquer ponto da faixa visível, ver "o `?` mais perto do centro")
+      const longe: Marker = { yaw: (-40 * Math.PI) / 180, glyph: "o", name: "Lago Espelho", dist: 50 };
       expect(compassCaption(0, W, [goal(2, "Odila", 90), longe]).trim()).toBe("! Odila · 90 m");
     });
 
@@ -471,9 +472,13 @@ describe("legenda da bússola", () => {
       expect(s).toHaveLength(50);
     });
 
-    it("o outro sinal só entra dentro de ±7° (cerca de 3 colunas)", () => {
-      const fora: Marker = { yaw: (-9 * Math.PI) / 180, glyph: "?", dist: 126 };
+    // as regras antigas (rodada 14) valiam pra qualquer sinal; agora só o `o` e o `$` seguem a janela de ±7°:
+    // o `?` entra de qualquer ponto da faixa visível (ver "o `?` mais perto do centro", abaixo)
+    it("um `o` ou `$` só entra na legenda dentro de ±7° (cerca de 3 colunas)", () => {
+      const fora: Marker = { yaw: (-9 * Math.PI) / 180, glyph: "o", name: "Vau do Corvo", dist: 126 };
       expect(compassCaption(0, W, [goal(60, "Odila", 9), fora]).trim()).toBe("! Odila · 9 m >");
+      const dentro: Marker = { ...fora, yaw: (-6 * Math.PI) / 180 };
+      expect(compassCaption(0, W, [goal(60, "Odila", 9), dentro]).trim()).toBe("! Odila · 9 m >   ·   o Vau do Corvo · 126 m");
     });
 
     it("objetivo a poucos metros (na fala): a missão segue na legenda, não o `?` do centro", () => {
@@ -497,6 +502,81 @@ describe("legenda da bússola", () => {
       expect(compassCaption(0, W, [goal(60, "Odila", 90), rastro]).trim()).toBe("! Odila · 90 m >   ·   ? rastro do batedor · 140 m");
       // só ele e missão sem alvo
       expect(compassCaption(0, W, [rastro], undefined, "Cace lobos.").trim()).toBe("Cace lobos.   ·   ? rastro do batedor · 140 m");
+    });
+
+    describe("o `?` mais perto do centro, depois da missão", () => {
+      const q = (deg: number, name: string | undefined, dist: number): Marker => ({ yaw: (-deg * Math.PI) / 180, glyph: "?", name, dist });
+      const base = goal(-60, "Túmulo de Ossofundo", 131);
+
+      it("COMPASS_SPAN é a faixa da bússola (135°) e a legenda a usa por padrão", () => {
+        expect(COMPASS_SPAN).toBeCloseTo((135 * Math.PI) / 180, 12);
+      });
+
+      it("a missão vem primeiro e inteira; o `?` do centro depois, com nome, distância e a seta da virada", () => {
+        const s = compassCaption(0, 80, [base, q(30, "Cabana do Eremita", 126)]);
+        expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   ? Cabana do Eremita · 126 m >");
+        expect(s).toHaveLength(80);
+      });
+
+      it("no centro (dentro da janela): sem seta; atrás: seta dupla", () => {
+        expect(compassCaption(0, 80, [base, q(5, "Cabana do Eremita", 126)]).trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   ? Cabana do Eremita · 126 m");
+        expect(compassCaption(0, 80, [base, q(-150, "Cabana do Eremita", 126)]).trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   << ? Cabana do Eremita · 126 m");
+      });
+
+      it("de vários `?` na faixa, o mais perto do centro (não o mais perto em metros)", () => {
+        const s = compassCaption(0, 90, [base, q(-40, "Perto em metros", 20), q(20, "Perto do centro", 300), q(-55, "Na ponta", 90)]);
+        expect(s.trim()).toContain("? Perto do centro · 300 m >");
+        expect(s).not.toContain("Perto em metros");
+      });
+
+      it("nenhum `?` na faixa visível: o mais perto em metros, com a seta pro lado", () => {
+        // a faixa é ±67,5°: 100° e -130° estão fora dela
+        const s = compassCaption(0, 90, [base, q(100, "Longe de vista", 300), q(-130, "Atrás da esquerda", 140)]);
+        expect(s.trim()).toBe("< ! Túmulo de Ossofundo · 131 m   ·   << ? Atrás da esquerda · 140 m");
+        expect(compassCaption(0, 90, [base, q(100, "Longe de vista", 90), q(-130, "Atrás da esquerda", 140)]).trim()).toContain("? Longe de vista · 90 m >");
+      });
+
+      it("sem nome (lugar por descobrir): o rótulo do tipo", () => {
+        expect(compassCaption(0, 80, [base, q(3, undefined, 126)]).trim()).toBe(`< ! Túmulo de Ossofundo · 131 m   ·   ? ${MARKER_LABEL["?"]} · 126 m`);
+      });
+
+      it("não cabendo, o nome do `?` é abreviado com reticências e a missão fica intacta", () => {
+        const goalText = "< ! Túmulo de Ossofundo · 131 m";
+        const s = compassCaption(0, 61, [base, q(3, "Cabana do Ermitão Mudo", 126)]);
+        expect(s).toHaveLength(61);
+        expect(s.trim().startsWith(goalText + "   ·   ? ")).toBe(true);
+        expect(s.trim()).toMatch(/\? Cabana do E.*… · 126 m$/u);
+        // a abreviação pega o que sobra: nenhum caractere a menos que o necessário
+        expect(s.trim().length).toBeGreaterThanOrEqual(60);
+        expect(s.trim().length).toBeLessThanOrEqual(61);
+      });
+
+      it("a largura nunca é estourada e a missão nunca é cortada, em qualquer largura", () => {
+        const marks = [base, q(3, "Cabana do Ermitão Mudo", 126)];
+        for (let w = 31; w <= 90; w++) {
+          const s = compassCaption(0, w, marks);
+          expect(s).toHaveLength(w);
+          expect(s.trim().startsWith("< ! Túmulo de Ossofundo · 131 m")).toBe(true);
+        }
+      });
+
+      it("sobrando pouco pro nome (menos de 8 letras), o `?` não entra", () => {
+        // 31 da missão + 7 do separador = 38; sobram 12 colunas e o `?` pede 10 fora o nome: 2 letras
+        expect(compassCaption(0, 50, [base, q(3, "Cabana do Eremita", 126)]).trim()).toBe("< ! Túmulo de Ossofundo · 131 m");
+      });
+
+      it("missão sem alvo no mundo: o texto dela, e o `?` depois se couber", () => {
+        expect(compassCaption(0, 80, [q(30, "Cabana do Eremita", 126)], undefined, "Cace lobos nas matas.").trim()).toBe("Cace lobos nas matas.   ·   ? Cabana do Eremita · 126 m >");
+      });
+
+      it("sem missão nenhuma a legenda segue só com o que está no centro", () => {
+        expect(compassCaption(0, 80, [q(30, "Cabana do Eremita", 126)])).toBe(" ".repeat(80));
+      });
+
+      it("o `?` ganha do `o` do centro (é o que a legenda tem de ensinar)", () => {
+        const vau: Marker = { yaw: 0, glyph: "o", name: "Vau do Corvo", dist: 20 };
+        expect(compassCaption(0, 80, [base, vau, q(30, "Cabana do Eremita", 126)]).trim()).toContain("? Cabana do Eremita");
+      });
     });
 
     it("sem objetivo ativo: o sinal do centro aparece como antes", () => {
@@ -670,6 +750,91 @@ describe("pontos cardeais do uivo", () => {
       expect(m.gain).toBeGreaterThan(0);
       expect(m.gain).toBeLessThanOrEqual(1);
     }
+  });
+});
+
+describe("growlMix: o rosnado de trás não é o aviso mais fraco", () => {
+  const me = { x: 0, z: 0 };
+  // yaw 0 olha pra -z; +x é a direita
+  const at = (deg: number) => ({ x: Math.sin((deg * Math.PI) / 180) * 12, z: -Math.cos((deg * Math.PI) / 180) * 12 }); // deg à direita
+  it("ganho cheio em qualquer rumo, inclusive atrás (o uivo corta pra 55%, o rosnado não)", () => {
+    for (let deg = -180; deg <= 180; deg += 15) expect(growlMix(me, 0, at(deg)).gain).toBe(1);
+    expect(howlMix(me, 0, at(180)).gain).toBeLessThan(0.6);
+  });
+  it("à frente e de lado: o mesmo pan do uivo", () => {
+    for (const deg of [-90, -45, 0, 30, 90, 119]) expect(growlMix(me, 0, at(deg)).pan).toBeCloseTo(howlMix(me, 0, at(deg)).pan, 9);
+  });
+  it("atrás nunca fica no centro seco: fica no lado do ombro mais perto, com ao menos GROWL_BEHIND_PAN", () => {
+    for (const deg of [125, 150, 170, 179]) expect(growlMix(me, 0, at(deg)).pan).toBeGreaterThanOrEqual(GROWL_BEHIND_PAN);
+    for (const deg of [-125, -150, -170, -179]) expect(growlMix(me, 0, at(deg)).pan).toBeLessThanOrEqual(-GROWL_BEHIND_PAN);
+    // em cima do eixo de trás não há ombro mais perto: vale a esquerda, como a seta de `growlLine`
+    const exact = growlMix(me, 0, { x: 0, z: 12 });
+    expect(Math.abs(exact.pan)).toBeCloseTo(GROWL_BEHIND_PAN, 9);
+    expect(growlLine(me, 0, { x: 0, z: 12 })).toBe(exact.pan < 0 ? "<< um rosnado, atrás" : "um rosnado, atrás >>");
+  });
+  it("o lado do pan atrás bate com a seta da linha em todo o semicírculo de trás", () => {
+    for (let deg = 121; deg <= 239; deg += 6) {
+      const to = at(deg);
+      const line = growlLine(me, 0, to) ?? "";
+      expect(growlMix(me, 0, to).pan < 0).toBe(line.startsWith("<<"));
+    }
+  });
+  it("pan sempre em -1..1", () => {
+    for (let deg = -180; deg <= 180; deg += 5) {
+      const { pan } = growlMix(me, 0, at(deg));
+      expect(pan).toBeGreaterThanOrEqual(-1);
+      expect(pan).toBeLessThanOrEqual(1);
+    }
+  });
+});
+
+describe("apresentar quem a bolsa cita", () => {
+  const intros = [
+    { name: "Torvo", full: "Torvo, o caçador do Acampamento dos Caçadores" },
+    { name: "Sága", full: "Sága, a taverneira de Vau do Corvo" },
+    { name: "Dago", full: "Dago, o mineiro da Mina Velha" },
+  ];
+  it("a primeira menção ganha ofício e lugar, entre vírgulas", () => {
+    const seen = new Set<string>();
+    expect(introduceNames("Ainda fede a lobo. Torvo paga por cinco.", intros, seen)).toBe("Ainda fede a lobo. Torvo, o caçador do Acampamento dos Caçadores, paga por cinco.");
+    expect(introduceNames("Cunhada antes da guarnição. Sága e Dago pagam por ela.", intros, seen)).toBe("Cunhada antes da guarnição. Sága, a taverneira de Vau do Corvo, e Dago, o mineiro da Mina Velha, pagam por ela.");
+  });
+  it("a segunda menção, em outro texto do mesmo painel, fica só no nome", () => {
+    const seen = new Set<string>();
+    introduceNames("Torvo paga.", intros, seen);
+    expect(introduceNames("Torvo de novo.", intros, seen)).toBe("Torvo de novo.");
+  });
+  it("sem vírgula dupla com pontuação logo depois; fim de frase fecha com o ponto", () => {
+    expect(introduceNames("Para Dago, na mina.", intros, new Set())).toBe("Para Dago, o mineiro da Mina Velha, na mina.");
+    expect(introduceNames("Entregue a Dago.", intros, new Set())).toBe("Entregue a Dago, o mineiro da Mina Velha.");
+  });
+  it("só palavra inteira: um nome dentro de outro não conta", () => {
+    expect(introduceNames("Sagacidade e Dagoberto.", intros, new Set())).toBe("Sagacidade e Dagoberto.");
+  });
+  it("sem ninguém citado, o texto passa igual", () => {
+    expect(introduceNames("Cura. É o frasco do besteiro.", intros, new Set())).toBe("Cura. É o frasco do besteiro.");
+  });
+});
+
+describe("wrapText", () => {
+  it("quebra por palavra, com o recuo em toda linha e nenhuma passando da largura", () => {
+    const out = wrapText("Cunhada antes da guarnição, Sága e Dago pagam por ela, e caro.", 30, 8);
+    for (const l of out.split("\n")) {
+      expect(l.startsWith("        ")).toBe(true);
+      expect(l.length).toBeLessThanOrEqual(30);
+    }
+    expect(out.replace(/\n\s+/g, " ").trim()).toBe("Cunhada antes da guarnição, Sága e Dago pagam por ela, e caro.");
+  });
+  it("texto curto fica numa linha só", () => {
+    expect(wrapText("Munição da besta.", 58, 8)).toBe("        Munição da besta.");
+  });
+});
+
+describe("slamLine: fugir ou ficar", () => {
+  it("dentro do anel manda sair; fora, ficar fora", () => {
+    expect(slamLine(2, 5)).toBe("SAIA DO ANEL VERMELHO");
+    expect(slamLine(5, 5)).toBe("SAIA DO ANEL VERMELHO");
+    expect(slamLine(5.1, 5)).toBe("FORA DO ANEL · FIQUE FORA");
   });
 });
 

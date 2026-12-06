@@ -155,29 +155,41 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - Ferramentas
     - [x] hook de pre-push testa o commit empurrado e liga sozinho
 - [x] Galeria da rodada 14 e personas de novo (9 · 8 · 8,5 · 7,5 · 9; "ultra bonito" não, "ultra denso" não: `tasks/criticas.md`).
-- [ ] Rodada 15 (em andamento, antes das notas da 14 chegarem: pendências já conhecidas)
+- [x] Rodada 15 (resposta às listas da rodada 14; o que ficou de fora está marcado abaixo)
   - [x] tarde com cara de tarde: encosta em papel de costas pro sol de verdade ganha curvas de nível em tinta
         (`SUN_SHADE`), com sonda (3 controles negativos) e teste das horas; visto em print (vila às 16h30, 14h30, 7h30)
   - [x] caça que começa de perto avisa: rosnado com lado, linha só se o lobo não está à frente (`growl`, `growlLine`)
   - [x] tentado e descartado: gravura de linhas no céu com o sol baixo (do vale quase não se vê céu baixo)
   - Imagem (filtro; Lúcia 1, 3, 4, 6; Kenji)
-    - [ ] `SUN_SHADE` pela metade, rareando até a crista, sem moiré (uma curva por passo de amostra), normal reusada
-    - [ ] vermelho só com dono: olho de 1 célula de noite, sem gaiola de `=` (07), sem vermelho solto (15, 22, 83, 88, 92)
-    - [ ] massas flutuando ao longe (30, 44) e o bloco do 15; ladrilho do 71; laje do 14
-    - [ ] MERGE: canto da tela, trava de voltas ímpares; Bayer em todos os níveis na sonda
-    - [ ] lobo largo sem cisalhamento e olho pelo ângulo certo, com teste de ortogonalidade; corpo na orla (41, 63)
+    - [x] `SUN_SHADE` pela metade, rareando até a crista, sem moiré (passo tirado da tela), normal reusada
+    - [x] vermelho só com dono: decisão por célula (`accentCell`), brilho pequeno = uma célula (`accentPeak`), olho de
+          ~1,3 célula; sem gaiola no 07. O vermelho do 15 é o fogo de caçador (farol) e o do 92 um braseiro do cume: têm dono
+    - [x] massas flutuando ao longe: `FAR_AIR` (chão em sombra além de ~140 m sai em papel com curvas em tinta), com sonda.
+          A "fita no céu" do 44 NÃO era isso: é a pluma de fumaça de uma cabana (achado por medida, depois de três
+          hipóteses erradas); ganhou gomos (`PUFF_THIN`) mas de longe segue uma barra. NÃO RESOLVIDO
+    - [ ] NÃO FEITO: ladrilho do 71; laje do 14; MERGE no canto da tela e trava de voltas ímpares; Bayer em todos os níveis
+    - [x] lobo largo sem cisalhamento (`pose.wide`), com teste de ortogonalidade; corpo na orla em papel (`COUNTER`, 41)
   - Mundo (Ragnar 1, 2, 3, 5)
-    - [ ] sem trilhas e sem peças de mata ≤ 5% e p90 ≤ 75 m; cegos por faixa ≤ 8 nas três faixas, total ≤ 50
-    - [ ] totem lido de dentro da mata a ≥ 20 m; alforje no 37 e moinho no 58 aparecem
+    - [x] sem trilhas e sem peças de mata ≤ 5% e p90 ≤ 75 m: 4,9% e 67 m com 50 miúdos novos (régua antiga); 2,1% e 57 m
+          com a régua consertada
+    - [x] cegos por faixa ≤ 8 nas três faixas, total ≤ 50: 7 · 3 · 0 e 22. ATENÇÃO: só fechou com DUAS mudanças de régua
+          (`denseTrees`: mata só onde pinheiro nasce; `ringSigns`: pedras do cume como sinal). Só com os miúdos: 17·17·17 e 74
+    - [x] totem lido de dentro da mata a 20–30 m (três rumos por totem, teste e print)
+    - [ ] alforje no 37: existe e nada tapa, é leitura (não resolvido); moinho a 60 m de frente: NÃO lê como moinho
   - Peças (Lúcia 7, Ragnar 4, Marina)
-    - [ ] laço, colmeia, canoa, jirau, marca, ossada, forca do 71 e totem do 91 com silhueta que diz o que é
+    - [x] colmeia, forca e totem leem; marca e laço leem; jirau e ossada leem em parte
+    - [ ] canoa: NÃO lê contra a mata (precisa de fundo claro)
   - Cume (Lúcia 5, Dário 3)
-    - [ ] portal dominante a 30 e 44 m, vão que não é buraco preto; nenhum vão > 40° sem marco na borda
+    - [x] portal a 100 m de trilha do fim, vão de papel contra o céu: lê a 20, 30 e 36 m; nenhum vão do anel > 40°
+    - [ ] a 44 m de trilha o portal NÃO lê (o barranco da curva tapa a perna de dentro)
   - Regras (Dário 1, 2, 4)
-    - [ ] rasante: ≤ 3% de golpes perdidos na borda, nenhuma vértebra subindo > 1 m num quadro
-    - [ ] ouro de antes do primeiro dragão × reforços com minério a 25; evidência por golpe pro contador
+    - [x] rasante desvia das pedras em planta (não sobe): 1,9% / 0% / 0% de golpes perdidos, subida máx. 0,44 m por quadro
+    - [x] ouro de antes do primeiro dragão paga os reforços com minério a 25 (folga 109,5 e 257,5), travado em teste
+    - [x] evidência por golpe: quem conta leva 2,4 a 2,9 vezes mais golpes (r5–r9 somadas)
+    - [ ] NÃO ATINGIDO: a diferença por golpe não cresce da rodada 3 à 9 (`it.fails` com os números)
   - HUD (Marina, Dário)
-    - [ ] `?` da bússola com nome e distância; abertura explica `?`, `o`, "armada", "virote"; rosnado de trás cheio
+    - [x] `?` da bússola com nome e distância; abertura explica `!`, `o`, `?`, "armada", "virote", FÔLEGO; bolsa com ofício
+          e lugar; "SAIA DO ANEL VERMELHO"; rosnado de trás com ganho cheio e lado (`growlMix`)
 - [ ] Galeria da rodada 15 e personas de novo; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)

@@ -71,9 +71,11 @@ export type Pose = {
   flank: number;
   /** Rad: giro dos olhos em acento do lobo em relação à cabeça. De longe eles encaram a câmera (o lobo de costas a 30 m é uma moita; o par de brasas é o que diz "bicho"); de perto é 0 e a cabeça os esconde. */
   eyeTurn: number;
+  /** Escala lateral extra do CORPO (1 = nenhuma): só o lobo usa, de longe (ver `WOLF_WIDE`). A cabeça não alarga. */
+  wide: number;
 };
 
-export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0, look: 0, flank: 0, eyeTurn: 0 };
+export const REST: Pose = { stride: 0, moving: 0, attack: 0, hurt: 0, dead: 0, talk: 0, time: 0, dist: 0, look: 0, flank: 0, eyeTurn: 0, wide: 1 };
 
 /** Cor das partes que brilham (olhos dos mortos, brasa). */
 export const ACTOR_GLOW = 0xff6a18;
@@ -1161,7 +1163,11 @@ const EYE_MIN = 0.012;
 // `WOLF_DRAW` e `wolfDrawScale` (o lobo desenhado maior e crescendo com a distância) vivem em `lib/rpg/actors.ts`,
 // pra caixa de acerto do virote usar a mesma escala; aqui só se reexportam.
 export { WOLF_DRAW, wolfDrawScale };
-const EYE_K = 0.016; // ~1,6 célula de diâmetro a qualquer distância (campo de visão 72°, célula ~10 px): um bloco cheio, não um ponto
+// ~1,3 célula de largura (e menos de uma linha de altura) a qualquer distância de perto: campo de visão 72°, 1280 px
+// de largura, célula de 6,6 px → 496 px por metro a 1 m, diâmetro 0,0174 × 496 = 8,6 px. Um olho, uma célula: o
+// filtro dá a célula dona mesmo quando ele cai dividido (ver ACCENT_PEAK). Era 0,016 (2,4 × 1,5 células: bloco de
+// 2 × 2 ou 3 × 2, e de noite o vermelho mandava no quadro)
+const EYE_K = 0.0087;
 const EYE_MAX = 0.5;
 /**
  * Olhos ao longe: o raio acima é da junta, e o lobo inteiro já é desenhado maior com a distância (`wolfDrawScale`,
@@ -1339,7 +1345,9 @@ function wolfBlueprint(): Blueprint {
   const hindY = W_UP * Math.cos(HIND_REST[0]) + W_LOW_PAW * Math.cos(HIND_REST[0] + HIND_REST[1]) - BODY_Y;
   const joints: JointDef[] = [
     { name: "body", parent: "root", pos: [0, BODY_Y, 0] },
-    { name: "neck", parent: "body", pos: [0, 0.1, -0.48] },
+    // (a base do pescoço desfaz o alargamento lateral do corpo: daqui pra frente só há rotação, sem cisalhamento)
+    { name: "neckBase", parent: "body", pos: [0, 0.1, -0.48] },
+    { name: "neck", parent: "neckBase", pos: [0, 0, 0] },
     { name: "jaw", parent: "neck", pos: [0, -0.17, -0.42] },
     { name: "eyes", parent: "neck", pos: [0, -0.05, -0.44] },
     { name: "eyeL", parent: "eyes", pos: [-EYE_SPREAD, 0, 0] },
@@ -1508,9 +1516,13 @@ function poseWolf(j: Joints, p: Pose): void {
   // olhos em acento: crescem com a distância à câmera; apagam no corpo caído
   const eyeFar = p.dist > 0 ? ramp(EYE_FAR.from, EYE_FAR.to, p.dist) : 0;
   const eyeR = (p.dist > 0 ? accentRadius(p.dist, EYE_MIN, EYE_K + (EYE_FAR.k - EYE_K) * eyeFar, EYE_MAX) : EYE_BASE) * (1 + 0.25 * a);
-  // (o corpo alarga de longe; o olho não: desconta a escala lateral do grupo, no eixo em que o par está virado)
-  const wide = p.dist > 0 ? wolfWide(p.dist) : 1;
-  j.eyes.scale.set(eyeR / Math.hypot(wide * Math.cos(p.eyeTurn), Math.sin(p.eyeTurn)), eyeR, eyeR);
+  // o corpo alarga de longe NO EIXO DELE (escala na junta do corpo, que não gira em y com o flanco: a escala no
+  // grupo, com a raiz girando lá dentro, cisalhava o lobo que espreita de lado). Pescoço, cabeça e olhos não
+  // alargam: a base do pescoço desfaz a escala, e dali pra frente as juntas só giram
+  const wide = Math.max(1, p.wide);
+  j.body.scale.set(wide, 1, 1);
+  j.neckBase.scale.set(1 / wide, 1, 1);
+  j.eyes.scale.setScalar(eyeR);
   const eyeGap = EYE_SPREAD + (EYE_FAR.spread - EYE_SPREAD) * eyeFar;
   j.eyeL.position.x = -eyeGap;
   j.eyeR.position.x = eyeGap;

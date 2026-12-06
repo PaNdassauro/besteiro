@@ -173,4 +173,15 @@
 - A descoberta valeu mais que a ideia: serra em papel igual ao céu era um defeito de leitura por si só, e a mesma
   hachura de curvas de nível, em tinta, na face que dá as costas pro sol de verdade resolve "a tarde tem cara de
   manhã" sem mexer na luz presa em 53°.
-
+- **Pintura de depuração em área cheia some: o bloco de acento precisa ser compacto.** Pintei regiões inteiras de
+  vermelho pra descobrir a classe de uma mancha e "nada pintava": a regra do bloco compacto apaga área grande, que é o
+  trabalho dela. Depuração no canal de acento vai em XADREZ ou LISTRA por célula, nunca chapada. Custou quatro prints.
+- **Uma mancha "do filtro" pode ser um objeto do mundo.** A "fita preta no céu" que dois críticos apontaram por duas
+  rodadas era a pluma de fumaça de uma cabana, vista por cima da orla. Três hipóteses de filtro (serra em sombra,
+  borda do mapa de sombra, água) antes de medir a classe e a distância com padrões. A regra dos "dois palpites e
+  depois medir" já estava escrita; vale também quando o palpite parece confirmado por uma medida mal lida.
+- **Mudar a régua não é atingir a meta, mesmo quando a régua estava errada.** A meta de pontos cegos só fechou quando
+  `seen` deixou de contar mata onde não há árvore (lago, largo, estrada) e as pedras do cume viraram sinal. As duas
+  mudanças são defensáveis, mas vão escritas ao lado do número, com o número da régua antiga, e quem julga é o crítico.
+- **Teto de teste que depende de proporção envelhece.** "Menos da metade das peças é recortada" quebrou com 50 miúdos
+  novos sem que nada estivesse errado. Trava o que a regra quer dizer (construção não vira recorte), não uma fração.

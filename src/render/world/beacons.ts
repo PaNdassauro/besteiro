@@ -92,12 +92,13 @@ function dead(b: Builder, x: number, z: number, glows: Glow[]): number {
 }
 
 /**
- * O totem acima da copa (os últimos ~5 m, de 17,5 a 23 m): uma trave larga de 4,4 m por 0,7 m, com um galho de chifre
- * subindo de cada ponta (um ramo com uma bifurcação) e três crânios pendurados de cordas curtas, blocos cheios de ~1 m,
+ * O totem acima da copa (os últimos ~5 m, de 17,5 a 23 m): uma trave larga de 4,4 m por 1 m, CRUZADA no mesmo nível por outra
+ * de 4 m (de ponta pra primeira ainda se vê uma trave larga: com uma só era uma vara fina), com um galho de chifre
+ * subindo de cada ponta das duas (um ramo com uma bifurcação) e três crânios pendurados de cordas curtas, blocos cheios de ~1 m,
  * a brasa no meio. De longe é um "T" com chifres, tudo em tinta contra o céu de papel: a 30 m o cacho de caveiras
  * (0,016·d de coluna = 0,5 m) sumia e o que sobrava era a brasa em cima de um pinheiro.
  */
-export const TOTEM = { barLen: 4.4, barThick: 0.7, barY: 20.4, top: 23, skull: [0.95, 1.1, 0.95] as const, pole: 0.5 };
+export const TOTEM = { barLen: 4.4, crossLen: 4, barThick: 1, barY: 20.4, top: 23, skull: [0.95, 1.1, 0.95] as const, pole: 0.5 };
 
 /** O eixo da trave: de lado pro centro do vale, de onde mais se chega (o totem fica na beira, a trave de frente pra quem vem). Em planta, vetor unitário. */
 export function totemAxis(x: number, z: number): { ux: number; uz: number } {
@@ -114,15 +115,21 @@ function totem(b: Builder, x: number, z: number, glows: Glow[]): number {
   const P = (u: number, h: number): [number, number, number] => [x + ux * u, y + h, z + uz * u]; // u ao longo da trave, h acima do chão
   // o poste: grosso, de tinta, até a trave
   b.cyl(T.pole, T.pole * 0.8, T.barY + 0.2, 8, x, y - 0.3, z, INK);
-  // a trave larga
+  // a trave larga e, CRUZADA com ela no mesmo nível, uma segunda de 4 m: quem chega de ponta pra primeira (como no print do
+  // oeste, olhando ao longo do eixo dela) vê a segunda de frente. Com uma só era "uma vara fina, sem travessa nem chifre"
+  const Q = (w: number, h: number): [number, number, number] => [x - uz * w, y + h, z + ux * w]; // w ao longo da trave cruzada
   const bar = P(0, T.barY - T.barThick / 2);
   b.box(T.barLen, T.barThick, T.barThick, bar[0], bar[1], bar[2], INK, { ry });
-  // os chifres: o galho sobe e abre das duas pontas, com uma ponta lateral (bifurcação) cada
+  b.box(T.crossLen, T.barThick, T.barThick, bar[0], bar[1], bar[2], INK, { ry: ry + Math.PI / 2 });
+  // os chifres: o galho sobe e abre das quatro pontas, com uma ponta lateral (bifurcação) cada
   const tipH = T.barY + T.barThick / 2;
   for (const sg of [-1, 1]) {
     const e = T.barLen / 2 - 0.25;
-    b.bar(P(sg * e, tipH - 0.1), P(sg * (e + 0.6), T.top), 0.55, INK);
-    b.bar(P(sg * (e + 0.2), tipH + 1.3), P(sg * (e - 1.0), T.top - 0.4), 0.45, INK);
+    b.bar(P(sg * e, tipH - 0.1), P(sg * (e + 0.6), T.top), 0.7, INK);
+    b.bar(P(sg * (e + 0.2), tipH + 1.3), P(sg * (e - 1.0), T.top - 0.4), 0.55, INK);
+    const c = T.crossLen / 2 - 0.25;
+    b.bar(Q(sg * c, tipH - 0.1), Q(sg * (c + 0.6), T.top - 0.6), 0.65, INK);
+    b.bar(Q(sg * (c + 0.2), tipH + 1.0), Q(sg * (c - 0.9), T.top - 1.0), 0.5, INK);
   }
   // três crânios pendurados: corda curta e um bloco cheio com a mandíbula
   const hang = T.barY - T.barThick / 2;

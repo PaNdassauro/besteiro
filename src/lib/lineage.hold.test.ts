@@ -1,9 +1,14 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { beforeEach, afterEach, describe, expect, it } from "vitest";
 import { MEDIAN_BOT, SLOW_BOT, TELL_SENSE } from "./bot";
 import { holdMaxFor } from "./dragon";
 import { botDuel, DUEL_DAMAGE_BUDGET, loadoutAt, measureRound, valleyXp } from "./duelBot";
 import { createOverworld } from "./overworld";
 import { T } from "./tuning";
+
+// Cada teste daqui é uma conta síncrona de dezenas de segundos. Sem devolver a vez ao laço de eventos entre um e
+// outro, o worker do vitest não responde ao processo pai por mais de 60 s e a corrida sai com erro mesmo com tudo
+// passando ("Timeout calling onTaskUpdate"). Um setTimeout antes de cada teste devolve a vez.
+beforeEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 /**
  * Provas da rodada 12 sobre a ESPERA VARIÁVEL depois do aviso (`holdMaxFor`, evento `snap`), o fogo evitável andando e o
@@ -74,6 +79,8 @@ describe("o bot esquiva pela partida, não pela contagem (A2)", () => {
     expect(gap, `o contador perde ${gap} a mais de 128`).toBeGreaterThanOrEqual(18);
   }, 120000);
 
+  // A evidência POR GOLPE que o crítico aceitou no lugar desta meta (quem conta leva >= 2x os acertos de quem reage, nos golpes com espera
+  // >= 0,3 s, com a contagem de 0,15 a 0,3 s) está em `lineage.count.test.ts`; a meta por vitória, abaixo, continua como estava.
   // A META era 4 de 16 por rodada (16 de 64, em cada uma das duas). NÃO foi atingida: o honesto medido é 10 e 11. Fica como
   // `it.fails`: quando alguém abrir a distância de verdade o teste passa a falhar de propósito e esta meta vira o piso.
   it.fails("META (não atingida, medido 10 e 11 de 64): o contador perde ao menos 4 de 16 (16 de 64) a mais em CADA uma das rodadas 8 e 9", () => {

@@ -1121,3 +1121,29 @@ Notas: Ragnar 9 · Lúcia 8 · Dário 8,5 · Kenji 7,5 · Marina 9 (rodada 13: 8
   explicar `?`, `o`, "armada" e "virote". Pra 10: trilha na sombra com a largura da trilha ao sol.
 - Leva seguinte: as linhas no 48 ajudam ("passo a ver encosta de montanha"); no 48w confundem ("parece chuva");
   "<< um rosnado, atrás" entende na hora.
+
+### O que foi feito com a rodada 14
+| Quem | Ponto | O que foi feito | Estado |
+|---|---|---|---|
+| Lúcia | vermelho só com dono (07 gaiola, 15, 22, 83, 88, 92) | acento decidido por célula (`accentCell`); brilho pequeno é exatamente uma célula (`accentPeak`); olho do lobo ~1,3 célula. O vermelho do 15 é o fogo de caçador (farol) e o do 92 um braseiro do cume: têm dono | feito |
+| Lúcia | corpo do lobo na orla (41, 63, 82) | contratroca: silhueta além de 22 m com fundo de tinta sai em papel (`COUNTER`); sonda com controle | feito, visto no 41 |
+| Lúcia | massas flutuando (30, 44), bloco do 15 | `FAR_AIR`: chão em sombra além de ~140 m em papel com curvas em tinta. A fita do 44 era fumaça de cabana, não o filtro: ganhou gomos, de longe segue barra | parte; 44 não resolvido |
+| Lúcia | tarde (46, 48, 55) | `SUN_SHADE` com metade da densidade, rareando até a crista, passo tirado da tela | feito |
+| Lúcia | portal dominante, vão que não é buraco | portal a 100 m de trilha do fim, vão contra o céu; lê a 20, 30, 36 m | feito; a 44 m não lê |
+| Lúcia | ladrilho do 71, laje do 14 | nada | não feito |
+| Lúcia, Ragnar, Marina | silhueta das peças | 8 redesenhadas: colmeia, forca, totem, marca, laço leem; jirau e ossada em parte; canoa não | parte |
+| Ragnar | corte "só o que paga" ≤ 5% e p90 ≤ 75 m | 50 miúdos novos: 4,9% e 67 m na régua antiga; 2,1% e 57 m na consertada | feito |
+| Ragnar | cegos ≤ 8 por faixa, ≤ 50 no total | 7 · 3 · 0 e 22, mas só com duas mudanças de régua (`denseTrees`, `ringSigns`); só com os miúdos, 17·17·17 e 74 | feito com ressalva escrita |
+| Ragnar | totem de dentro da mata | 5 corredores, 3 rumos por totem a 20–30 m, teste e print | feito |
+| Ragnar | alforje no 37, moinho no 58 | alforje existe e nada tapa (é leitura do sinal claro em chão de papel); moinho ganhou clareira de frente, a 60 m não lê como moinho | não resolvido |
+| Ragnar | chão que muda com a hora (49, 55) | nada (a luz segue presa em 53°) | não feito |
+| Dário | rasante na borda: ≤ 3% perdidos, ≤ 1 m por quadro | o dragão desvia das pedras em planta em vez de subir: 1,9% / 0% / 0%, 0,44 m | feito |
+| Dário | ouro antes do primeiro dragão | teste novo: sobra 109,5 e 257,5 com minério a 25 | feito |
+| Dário | vão do anel ≤ 40° | 14 marcos na volta inteira, baixos onde é íngreme; maior vão 38° | feito |
+| Dário | evidência por golpe pro contador | quem conta leva 2,4 a 2,9× mais golpes (r5–r9); a diferença NÃO cresce da r3 à r9 (`it.fails`) | parte |
+| Dário | rosnado de trás com volume cheio | `growlMix`: ganho 1 no círculo todo, lado do ombro mais perto | feito |
+| Kenji | cisalhamento do lobo largo e olho | `pose.wide` na junta do corpo, teste de ortogonalidade das matrizes | feito |
+| Kenji | moiré e normal duas vezes no `SUN_SHADE`; WeakMap do `castsShadow` | passo de tela, `nWorld` reusada, `PropGroup.casts` | feito |
+| Kenji | MERGE no canto, voltas ímpares, MRT, mip do `SHADE_EDGE`, sondas no `npm test`, custo por passe | nada | não feito |
+| Marina | `?` com nome e distância; abertura explica símbolos | legenda da bússola com o `?` e o nome real; três linhas na abertura (`!`, `o`, `?`, armada, virote, FÔLEGO) | feito |
+| Marina | bolsa, anel do esmagão | ofício e lugar de cada pessoa na bolsa; "SAIA DO ANEL VERMELHO" enquanto o golpe arma | feito |

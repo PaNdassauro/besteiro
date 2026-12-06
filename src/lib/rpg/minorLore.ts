@@ -75,6 +75,14 @@ export const ALFORJE_NOTES: readonly PointNote[] = [
   { title: "Alforje do remador", text: "Remava gente pra lá e pra cá até o dia em que o lago quis ficar com o barco. O alforje boiou até aqui, com um pedaço de mapa: a cova do náufrago, na beira.", target: achado(20) },
   { title: "Alforje do pastor de cabras", text: "Levava as cabras pela mata pra fugir do imposto. No alforje, um queijo duro como pedra e um rabisco da toca onde o contrabandista guardava a troca, com uma cabra no lugar da cruz.", target: achado(10) },
   { title: "Alforje do mensageiro da serra", text: "Subia a serra com cartas que ninguém queria receber. No alforje, uma carta sem selo e o desenho de uma cabana torta, com a chaminé riscada de fumaça e a ordem “entregar em mãos”.", target: achado(12) },
+  // rodada 15: sete alforjes em chão aberto ou de mata rala, nos buracos da medida "só o que paga ou tem nome"
+  { title: "Alforje do medidor de passos", text: "Contava os passos entre os marcos do vale e perdeu a conta aqui, a meio caminho do fim do mapa. No alforje, uma corda com nós e o desenho do moledro do canto, com a última contagem riscada e refeita três vezes.", target: marco(6) },
+  { title: "Alforje do pedreiro de volta", text: "Voltava de um serviço no muro sem teto e largou o alforje na subida. Dentro, uma colher de pedreiro lascada e um croqui do muro, com a porta riscada no lugar errado, de propósito, pra enganar ladrão.", target: marco(2) },
+  { title: "Alforje do apanhador de seixos", text: "Colhia seixos redondos pro moinho e tropeçou no próprio saco. Dentro, três pedras de rio e um mapa do menir do desfiladeiro, com um sulco desenhado no lugar onde ele apoiava a mão pra subir.", target: marco(13) },
+  { title: "Alforje do contador de aves", text: "Subia a colina todo fim de tarde pra contar garças e parou aqui pra tirar uma pedra da bota. No alforje, um caderno de riscos, um por ave, e o desenho do mirante da garça com a hora marcada ao lado.", target: achado(17) },
+  { title: "Alforje do falcoeiro sem falcão", text: "Perdeu o falcão numa tempestade e saiu atrás dele com a luva ainda no braço. No alforje, a luva velha, um capuz de couro e o desenho do mirante do falcão, com um X onde a ave costumava pousar.", target: achado(6) },
+  { title: "Alforje do lenhador de mortas", text: "Procurava a árvore descascada mais alta do vale pra fazer dela um mastro e achou o caminho torto. No alforje, um serrote sem dentes e um rabisco da árvore do desertor, com a copa seca e um nome riscado no pé.", target: marco(22) },
+  { title: "Alforje da bordadeira de bandeiras", text: "Bordava estandartes pro Forte e andou por aqui atrás de linha vermelha. No alforje, carretéis, uma agulha torta e o desenho da estátua sem nome, com a boca bordada por cima de um rosto que ela imaginou.", target: marco(5) },
 ];
 
 /**
@@ -133,6 +141,16 @@ export const TOCA_TEXTS: Readonly<Record<Exclude<TocaOutcome, "esconderijo">, re
     "Filhotes de lobo dormindo e a mãe longe. Você anota o lugar e vai embora na ponta dos pés.",
     "Um casal de martas guarda o ninho. Elas te olham como quem diz: siga.",
     "Penugem no chão e um pio fraco lá no fundo. Valeu a visita, mesmo de longe.",
+    // rodada 15
+    "Um ninho de gralha no oco do tronco, com ovos azuis manchados. Uma gralha adulta te olha da copa sem gritar.",
+    "Filhotes de toupeira no escuro, cegos e rosados, amontoados uns nos outros. Você tapa a boca da toca com uma folha e sai.",
+    "Uma raposa velha dorme de nariz na cauda, e um filhote brinca com a ponta dela. Você sai sem fazer barulho.",
+    "Ovos de perdiz na grama, tantos que a mãe não tem asa pra todos. Você conta onze e a deixa em paz.",
+    "Um ouriço enrolado no fundo do buraco, com folha seca presa nos espinhos. Quando você sai, ele ainda não desenrolou.",
+    "Uma ninhada de gambás sem medo nenhum. Eles cheiram a sua bota, concluem que você é inofensivo e voltam a dormir.",
+    "A toca é de uma coruja pequena, que abre um olho, avalia você e o fecha de novo. Você toma isso por licença.",
+    "Pegadas de lebre em volta da toca e pelo macio no fundo, ainda morno. Você sai com a sensação de ter chegado cedo demais.",
+    "Um casal de martas: a mãe de guarda, o filhote de olhos fechados. Ela encara você por muito tempo, e você faz uma reverência torta antes de ir.",
   ],
 };
 
@@ -169,6 +187,24 @@ export const COLMEIA_TEXTS: readonly string[] = [
   "No oco, o mel é tão escuro que parece breu. Tem gosto de resina e de verão.",
   "Fumaça de palha seca acalma as abelhas, e o favo sai sem uma ferroada. O mel cola nos dedos por duas horas.",
   "Alguém já levou metade do favo e amarrou um pano de agradecimento no tronco. Você deixa a outra metade pra ele e leva uma colherada.",
+  // rodada 15: dezessete árvores ocas, ao pé de trilha (o mel cura um pouco, ou vira XP com a vida cheia)
+  "O mel escorre pela casca do tronco oco e pinga nas samambaias. Você raspa um favo com a lâmina da faca.",
+  "Um enxame zumbe baixo na rachadura da árvore. Com a mão devagar, você tira um favo pequeno e deixa o resto.",
+  "A rainha fez a casa dentro de um raio velho, no meio do tronco. O mel tem um gosto de fumaça que ninguém nunca explicou.",
+  "Alguém marcou a árvore com três cortes de machado, o jeito antigo de dizer que o mel é de quem precisa. Você precisa um pouco.",
+  "O favo está duro de tão velho, mas o miolo ainda é macio e doce. Você mastiga devagar, sem pressa e sem abelha.",
+  "Duas abelhas pousam na sua mão e saem sem picar. Você toma isso por licença e tira um favo do oco.",
+  "O vento quebrou o tronco e deixou o mel à mostra, como uma ferida dourada. Cura mais do que parece.",
+  "Uma teia guarda a boca do oco. Atrás dela, o mel quente e grosso e um zumbido de quem trabalha sem folga.",
+  "Mel de flor de urze, escuro e quase amargo no fim. Dizem que o vale inteiro cabe numa colherada, e hoje cabe.",
+  "A colmeia tem o peso de uma bota cheia quando você a puxa. O favo vem inteiro, e você divide com o mato, por educação.",
+  "O oco cheira a cera e a madeira molhada. Você tira o mel com o dedo, que é o único jeito que as abelhas deixam.",
+  "Um urso passou antes de você: arranhões fundos na casca e o favo pela metade. Sobrou o bastante pra uma boca só.",
+  "Fumaça de lenha verde, três sopros, e o enxame assenta. O mel sai em fios, e o gosto fica na garganta até a próxima trilha.",
+  "A casca está lisa de tantas mãos. Muita gente passou por aqui atrás de açúcar, e a árvore ainda dá.",
+  "O favo cai no chão e racha. Você pega o pedaço maior e come em pé, com o zumbido ainda em volta dos ouvidos.",
+  "Um fio de mel pende do galho como uma corda dourada. Você o enrola no dedo e lambe, e as abelhas fingem não ver.",
+  "No tronco, o enxame é um relógio: sobe de manhã, desce de tarde. Você chega na hora de descer e tira um favo.",
 ];
 
 /** 6 ossadas de alce: só XP e a nota. */
@@ -179,6 +215,24 @@ export const OSSADA_NOTES: readonly Note[] = [
   { title: "Galhada de bom agouro", text: "Alguém amarrou fitas vermelhas nas pontas. Dizem que quem toca a galhada de uma ossada limpa não erra o próximo tiro. Ninguém nunca contou se funciona." },
   { title: "O alce do mapa", text: "Um alce riscado a carvão no crânio e uma seta pro oeste. A seta aponta pra onde o bicho morreu, não pra onde ele ia." },
   { title: "Ossada com dono", text: "O crânio está virado pra uma pedra de afiar, a uns passos. O caçador deixou a faca ali por um inverno inteiro, em respeito, e a ferrugem ficou no desenho dela." },
+  // rodada 15: dezessete ossadas, ao pé de trilha
+  { title: "Alce de pata presa", text: "Uma pata ficou presa na raiz e o corpo caiu de lado, sem luta. A ossada está limpa, como se alguém tivesse lavado cada osso antes de ir embora." },
+  { title: "Cervo da neve tardia", text: "A galhada ainda carrega um fio de couro velho, de quem tentou prender o bicho vivo. Não prendeu. O fio ficou, e o cervo também." },
+  { title: "Costelas de ferrugem", text: "As costelas estão manchadas no lado que olha a trilha, e entre duas delas há uma ponta de flecha enferrujada, cravada no osso. O bicho andou mais um dia com ela no peito." },
+  { title: "O alce que dormiu", text: "A coluna está enroscada e a cabeça repousa entre as patas. Morreu dormindo, dizem os caçadores, e por isso ninguém levou a galhada." },
+  { title: "Chifres de dois invernos", text: "Duas galhadas, de dois alces diferentes, empilhadas no mesmo ponto. Alguém trouxe a segunda de longe, pra fazer companhia à primeira." },
+  { title: "Ossada com pegada", text: "Ao lado do crânio, a marca funda de uma bota no barro seco, de quem ficou parado muito tempo. A pegada nunca se encheu de água. Nem a chuva quer pisar ali." },
+  { title: "Fêmea de cabeça baixa", text: "O crânio de uma fêmea, sem galhada, voltado pro lado onde a manada sumiu. A trilha desvia dois passos pra não pisá-la." },
+  { title: "Ossada da lança", text: "Uma ponta de lança de pedra entre as vértebras, de um povo que andava aqui antes da estrada. O alce morreu há muito mais tempo do que parece." },
+  { title: "Galhada pendurada", text: "O crânio está num galho baixo, preso por uma tira de tripa, e a galhada balança com o vento. Quem o pendurou quis que o bicho continuasse olhando o vale." },
+  { title: "O último passo", text: "Os ossos das patas estão em fila, como se o alce tivesse morrido no meio de um passo. A fila aponta pro leste e termina num toco." },
+  { title: "Alce de olhos riscados", text: "Dois círculos de carvão em volta das órbitas, desbotados pela chuva. Um caçador fez o que sabia pra pedir desculpa a um animal." },
+  { title: "Crânio de caça perdida", text: "Há um furo limpo na testa, de virote bem mirado, e nada mais. Quem atirou nunca achou a presa: o alce andou três dias e caiu aqui." },
+  { title: "Ossada do atalho", text: "Os ossos formam um traço reto rumo à trilha, como uma seta. Foi por ali que o alce fugiu de uma matilha, e a trilha nasceu por onde ele passou." },
+  { title: "Alce de musgo", text: "O musgo enche as costelas por dentro, verde e fofo, e a galhada fica de fora, branca. Parece um barco velho afundado na terra." },
+  { title: "A ossada e o corvo", text: "Um corvo velho vigia a galhada de um galho próximo e não sai da frente quando você chega. Alguém o deixou de guarda, e ele ainda não foi dispensado." },
+  { title: "Mãe e cria", text: "Dois crânios lado a lado, um pequeno e um grande, mortos no mesmo inverno. Alguém empilhou pedras redondas em volta, sem dizer uma palavra." },
+  { title: "Alce de fita azul", text: "Uma fita azul amarrada numa ponta da galhada, desbotada até quase branca. As vermelhas são de bom agouro. A azul é de quem perdeu alguém, e ninguém explica a cor." },
 ];
 
 /**

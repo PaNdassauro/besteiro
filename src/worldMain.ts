@@ -1,6 +1,6 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassCaption, compassMarks, growlLine, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
+import { bar, COMPASS_SPAN, compass, compassCaption, compassMarks, growlLine, growlMix, howlLine, howlMix, introduceNames, listRow, num, slamLine, snapCenter, snapUp, tally, targetName, wrapList, wrapText, yawTo, type Intro, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
@@ -32,8 +32,8 @@ import { crypt, CRYPT_Y } from "./lib/world/crypt";
 import { groundAt } from "./lib/world/field";
 import { finds } from "./lib/world/finds";
 import { minors } from "./lib/world/minor";
-import { WAYMARKS } from "./lib/world/sites";
-import { PLACES, ROADS, place } from "./lib/world/layout";
+import { WAYMARKS, type WaymarkKind } from "./lib/world/sites";
+import { PLACES, ROADS, place, type PlaceId } from "./lib/world/layout";
 import { gridFor, PALETTES } from "./render/obra";
 import { WorldView } from "./render/worldView";
 import { Sfx } from "./sfx";
@@ -639,12 +639,15 @@ function drawPanels(): void {
   if (panel === "bolsa") {
     const ids = Object.keys(ITEMS) as ItemId[];
     const have = ids.filter((id) => st.items[id] > 0);
+    // quem a bolsa cita pelo nome se apresenta na primeira vez (ofício e lugar), e a descrição quebra com o recuo
+    const seen = new Set<string>();
+    const desc = (text: string): string => wrapText(introduceNames(text, peopleIntros(), seen), BAG_WRAP, 8);
     const items = have.length
-      ? have.map((id) => `  ${String(st.items[id]).padStart(3)} × ${ITEMS[id].name}${id === "virote" ? ` (cabem ${st.maxBolts})` : id === "pocao" ? ` (cabem ${st.maxFlasks})` : ""}\n        ${ITEMS[id].desc}`).join("\n")
+      ? have.map((id) => `  ${String(st.items[id]).padStart(3)} × ${ITEMS[id].name}${id === "virote" ? ` (cabem ${st.maxBolts})` : id === "pocao" ? ` (cabem ${st.maxFlasks})` : ""}\n${desc(ITEMS[id].desc)}`).join("\n")
       : "  bolsa vazia.";
     const next = xpForLevel(st.level + 1);
     const won = trophies(st);
-    const prizes = won.length ? `  troféus\n${won.map((t) => `  ${String(t.n).padStart(3)} × ${t.name}\n        ${t.desc}`).join("\n")}\n\n` : "";
+    const prizes = won.length ? `  troféus\n${won.map((t) => `  ${String(t.n).padStart(3)} × ${t.name}\n${desc(t.desc)}`).join("\n")}\n\n` : "";
     const body =
       `${items}\n\n  ouro   ${st.gold}${st.herbs > 0 ? `   ervas de frasco ${st.herbs} (3 dão um frasco)` : ""}\n\n${prizes}` +
       `  nível ${st.level}   experiência ${st.xp} de ${next}\n` +
@@ -698,7 +701,35 @@ function drawPanels(): void {
   clearPanel();
 }
 
-const COMPASS_SPAN = Math.PI * 0.75;
+/** Colunas que cabem numa linha da bolsa (medido em print: 60 com o recuo de 8; a de antes, de 60, cabia inteira). */
+const BAG_WRAP = 60;
+/** A preposição de cada lugar (`de Vau do Corvo`, `da Mina Velha`): o nome do lugar não diz o artigo. */
+const PLACE_PREP: Readonly<Record<PlaceId, string>> = {
+  estrada: "da", vau: "de", encruzilhada: "da", pedras: "das", forte: "do", torre: "da", lago: "do", mina: "da", pico: "do", tumulo: "do", acampamento: "do",
+};
+/** Quem tem ofício e lugar fixos no vale: os que a bolsa e as falas citam sem apresentar. */
+const INTRO_NPCS = ["odila", "bram", "saga", "torvo", "ilse", "hakon", "dago"] as const;
+let introCache: Intro[] | null = null;
+/** `Dago, o mineiro da Mina Velha`: nome, ofício e o lugar mais perto de onde a pessoa fica. */
+function peopleIntros(): Intro[] {
+  if (introCache) return introCache;
+  introCache = npcs()
+    .filter((n) => (INTRO_NPCS as readonly string[]).includes(n.id))
+    .map((n) => {
+      const home = PLACES.filter((q) => q.id !== "estrada").sort((a, b) => Math.hypot(a.x - n.x, a.z - n.z) - Math.hypot(b.x - n.x, b.z - n.z))[0];
+      return { name: n.name, full: `${n.name}, ${n.title} ${PLACE_PREP[home.id]} ${home.name}` };
+    });
+  return introCache;
+}
+
+/** O que o `?` de uma marca de batedor é, pra legenda: o nome do lugar ou do achado; o marco só tem o tipo. */
+const MARK_LABEL: Readonly<Record<WaymarkKind, string>> = { moledro: "moledro", menir: "menir", ruina: "ruína", estatua: "estátua", varal: "varal", cova: "cova" };
+function scoutedName(sp: { kind: "place" | "find" | "mark"; id: string }): string {
+  if (sp.kind === "place") return PLACES.find((q) => q.id === sp.id)?.name ?? "lugar novo";
+  if (sp.kind === "find") return finds().find((f) => String(f.id) === sp.id)?.name ?? "achado";
+  const m = WAYMARKS[Number(sp.id)];
+  return m ? `marco (${MARK_LABEL[m.kind]})` : "marco";
+}
 /** Quantos lugares já conhecidos a bússola mostra (os mais próximos). */
 const COMPASS_KNOWN = 3;
 
@@ -722,7 +753,7 @@ function drawHud(): void {
     for (const sp of scoutedNow(game)) {
       const d = Math.hypot(sp.x - p.pos.x, sp.z - p.pos.z);
       if (d < 12 || (sp.kind === "place" && d < 160)) continue;
-      markers.push({ yaw: yawTo(p.pos.x, p.pos.z, sp.x, sp.z), glyph: "?", name: "rastro do batedor", dist: d });
+      markers.push({ yaw: yawTo(p.pos.x, p.pos.z, sp.x, sp.z), glyph: "?", name: scoutedName(sp), dist: d });
     }
     // dos lugares conhecidos, só os três mais perto: com todos, a faixa vira "o o o ! o" e não diz nada
     known.sort((a, b) => a.d - b.d);
@@ -776,8 +807,11 @@ function drawHud(): void {
       if (a && a.state !== "dead") boss = `${ACTOR[a.kind].name}\n${bar(a.hp / a.maxHp, 24, "=", " ")}`;
     }
   }
+  // esmagão em preparo: a linha diz o que fazer e vem do ESTADO do golpe (não do evento, que só soa uma vez e some)
+  const slam = game.duel ? undefined : game.combat.actors.find((x) => x.zone === game.zone && x.state === "windup" && x.blow === "esmagao" && x.blowR > 0);
+  if (slam) boss = `${boss ? `${boss}\n` : ""}${slamLine(Math.hypot(slam.pos.x - p.pos.x, slam.pos.z - p.pos.z), slam.blowR)}`;
   setText(bossEl, boss);
-  bossEl.classList.toggle("enraged", enraged);
+  bossEl.classList.toggle("enraged", enraged || slam !== undefined);
 
   drawMark();
 
@@ -796,7 +830,10 @@ function drawHud(): void {
         "os dragões voltaram ao pico da cinza.\nvocê chega pela estrada do sul com uma besta (um arco de gatilho) e nada mais.\n" +
         "siga a estrada até a vila de Vau do Corvo e procure a anciã.\n\n" +
         "W A S D  andar      MOUSE  olhar      CLIQUE  atirar      E  falar e pegar\n" +
-        "o sinal  !  na faixa do topo aponta pra onde ir\n\n" +
+        "o sinal  !  na faixa do topo aponta pra onde ir      o  lugar que você já conhece\n" +
+        "?  lugar ou achado que te indicaram e você ainda não viu\n" +
+        "armada  a besta está pronta pra atirar (depois do tiro ela rearma sozinha)\n" +
+        "virote  a flecha curta da besta      FÔLEGO  gasta ao correr e esquivar\n\n" +
         (loaded ? "[ clique para continuar ]      DELETE  apaga o jogo salvo e recomeça" : "[ clique para começar ]") +
         "\n\nas outras teclas aparecem ao pausar (ESC)";
     } else if (!locked())
@@ -807,7 +844,7 @@ function drawHud(): void {
         "E  falar, abrir, pegar    Q  beber poção          T  esperar uma hora\n" +
         "J  diário    I  bolsa     M  mapa\n" +
         "P  trocar as cores    - e =  letra menor ou maior    U  som\n\n" +
-        "na faixa do topo:  !  seu objetivo   ?  lugar novo por perto   o  lugar já visitado\n\n" +
+        "na faixa do topo:  !  seu objetivo   ?  indicado, ainda não visto   o  lugar que você já conhece\n\n" +
         "[ clique para voltar ]";
   }
   setText(msgEl, msg);
@@ -905,7 +942,7 @@ function react(e: WorldEvent): void {
       else if (c.type === "windup") {
         // o esmagão pega tudo em volta: avisa por escrito e por som (o anel no chão é do desenho)
         if (c.blow === "esmagao") {
-          banner("O GUARDIÃO ERGUE A MAÇA · SAIA DE PERTO");
+          banner("O GUARDIÃO ERGUE A MAÇA · SAIA DO ANEL VERMELHO");
           sfx.play({ type: "roar" });
         }
       }
@@ -920,7 +957,7 @@ function react(e: WorldEvent): void {
       else if (c.type === "growl") {
         // a caça começou de perto: rosnado com lado; a linha só sai se o lobo não está à frente (na frente já se vê)
         const me = { x: game.player.pos.x, z: game.player.pos.z };
-        const mix = howlMix(me, game.player.yaw, c.pos);
+        const mix = growlMix(me, game.player.yaw, c.pos);
         sfx.growl(mix.pan, mix.gain);
         const line = growlLine(me, game.player.yaw, c.pos);
         if (line) toast(line, false, true);

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { TRAIL_FIELD, TRAIL_HALF, TRAIL_SEE } from "../lib/world/trails";
-import { SUN_SHADE, sunLowAt, GROUND_COLOR_ALPHA, stampColorAlpha, SHADE_EDGE, TRAIL_BAND, STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
+import { ACCENT_PEAK, accentPeak, ACCENT_CELL, ACCENT_TINT, accentCell, SUN_SHADE, sunLowAt, GROUND_COLOR_ALPHA, stampColorAlpha, SHADE_EDGE, TRAIL_BAND, STEEP, ACCENT_RUN, accentCompact, FAR_AREA, HALO_FRONT, ACCENT_SOLID, RING_ACCENT, AREA_SNAP, CUT_GEO_MATERIAL, HELD_OUT_DAY, HURT_BAND, GROUND_SHADE, PREP_A, PREP_CUTS, PUPPET, contourStep, stampAlpha, FIGURE_GEO_MATERIAL, GEO_ALPHA, GEO_CUTS, GROUND_GEO_MATERIAL, HATCH, HOSTILE_GEO_MATERIAL, TONE_DAY, TONE_NIGHT, toneAt, WATER_GEO_MATERIAL } from "./obra";
 import { sunDir } from "../lib/daylight";
 
 /** Um degrau de 8 bits: o alvo de geometria guarda o alfa em 1/255. */
@@ -295,5 +295,51 @@ describe("sombra do sol de verdade na encosta (SUN_SHADE)", () => {
     expect(SUN_SHADE.full).toBeLessThan(SUN_SHADE.from);
     // de perto as curvas abrem em leque (a mesma razão da hachura só de longe)
     expect(SUN_SHADE.near).toBeGreaterThanOrEqual(40);
+  });
+});
+
+describe("acento por célula (accentCell, espelho do MATCH)", () => {
+  it("franja de brilho (menos de metade da célula) não tinge nada: guarda quanto brilha, abaixo do corte de tinta", () => {
+    for (let glow = 0; glow < 12; glow++) {
+      expect(accentCell(glow, 0, glow / 24)).toBeLessThan(ACCENT_TINT);
+      expect(accentCell(glow, 0, glow / 24)).toBeCloseTo((glow / 24) * ACCENT_CELL.fringe, 10);
+    }
+  });
+  it("metade ou mais de brilho é candidata a bloco", () => {
+    for (let glow = 12; glow <= 24; glow++) expect(accentCell(glow, 0, glow / 24)).toBeGreaterThanOrEqual(ACCENT_SOLID);
+  });
+  it("o aro de golpe armado tinge a partir de ringMin amostras e nunca chega a bloco, nem com a célula cheia", () => {
+    expect(accentCell(0, ACCENT_CELL.ringMin - 1, 0.04)).toBe(0);
+    for (let ring = ACCENT_CELL.ringMin; ring <= 24; ring++) {
+      const g = accentCell(0, ring, (ring * RING_ACCENT) / 24);
+      expect(g).toBeGreaterThanOrEqual(ACCENT_TINT);
+      expect(g).toBeLessThan(ACCENT_SOLID);
+    }
+  });
+});
+
+describe("brilho pequeno sem célula dona (accentPeak, espelho do FINAL)", () => {
+  const grid = (rows: number[][]) => (x: number, y: number): number => rows[y]?.[x] ?? 0;
+  const f = 0.39 * ACCENT_CELL.fringe; // franja com 39% da célula brilhando
+  const peaks = (rows: number[][]): number => rows.flatMap((r, y) => r.map((_, x) => accentPeak(grid(rows), x, y))).filter(Boolean).length;
+  it("uma franja sozinha é o bloco", () => {
+    expect(accentPeak(grid([[0, 0, 0], [0, f, 0], [0, 0, 0]]), 1, 1)).toBe(true);
+  });
+  it("dividido em duas ou em quatro células iguais: exatamente uma ganha", () => {
+    expect(peaks([[0, 0, 0, 0], [0, f, f, 0], [0, 0, 0, 0]])).toBe(1);
+    expect(peaks([[0, 0, 0, 0], [0, f, f, 0], [0, f, f, 0], [0, 0, 0, 0]])).toBe(1);
+  });
+  it("ganha a que mais brilha", () => {
+    const g = grid([[0, 0, 0, 0], [0, f * 0.6, f, 0], [0, 0, 0, 0]]);
+    expect(accentPeak(g, 2, 1)).toBe(true);
+    expect(accentPeak(g, 1, 1)).toBe(false);
+  });
+  it("encostada em célula cheia não vira bloco (a cheia é a dona); o aro não disputa", () => {
+    expect(accentPeak(grid([[0, 0, 0], [f, 0.8, 0], [0, 0, 0]]), 0, 1)).toBe(false);
+    expect(accentPeak(grid([[0, 0, 0], [f, ACCENT_CELL.tint, 0], [0, 0, 0]]), 0, 1)).toBe(true);
+  });
+  it("brilho fraco demais (menos de ACCENT_PEAK.min da célula) não vira bloco, e aro nunca é pico", () => {
+    expect(accentPeak(grid([[ACCENT_PEAK.min * 0.9 * ACCENT_CELL.fringe]]), 0, 0)).toBe(false);
+    expect(accentPeak(grid([[ACCENT_CELL.tint]]), 0, 0)).toBe(false);
   });
 });

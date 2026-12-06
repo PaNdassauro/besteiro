@@ -42,7 +42,7 @@ export const T = {
   arenaHpScale: 0.16,
   orbitR: 24,
   orbitH: 11,
-  ringClearY: 12, // altura (m) em que o dragão passa por cima do anel de menires: acima do lintel (PORTAL_H + LINTEL_H) mais o raio do corpo; 0 desliga
+  ringMargin: 1, // folga (m) que a cabeça e o corpo do dragão guardam da planta de um menir do anel: eles desviam em planta, não sobem; 0 desliga
   fireSpeed: 24,
   fireDamage: 9,
   fireR: 1.0,

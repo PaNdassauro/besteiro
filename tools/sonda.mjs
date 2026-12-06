@@ -19,13 +19,13 @@ try {
     console.error(`sonda não rodou: ${got.error}`);
     failed = true;
   } else {
-    const { accent: r, strokes, farArea, prep, merge, figure, sunShade, accentCut } = got.results;
+    const { accent: r, strokes, farArea, prep, merge, figure, sunShade, farAir, accentCut, accentCell, accentPeak } = got.results;
     // resposta toda igual (nenhum bloco, ou só bloco) não prova nada: a textura pode nem ter chegado ao shader
     const vacuous = r.blocks === 0 || r.blocks === r.checked;
     console.log(`${r.misses.length || vacuous ? "FALHOU" : "ok    "} ${r.name}: ${r.checked} células (${r.blocks} em bloco), ${r.misses.length} divergências`);
     for (const m of r.misses.slice(0, 5)) console.log(`  (${m.x}, ${m.y}) shader ${m.glsl} · espelho ${m.ts}\n    ${m.rows.join("\n    ")}`);
     if (r.misses.length || vacuous || r.checked === 0) failed = true;
-    for (const c of [...accentCut, ...farArea, ...prep, ...merge, ...figure, ...sunShade]) {
+    for (const c of [...accentCut, ...accentCell, ...accentPeak, ...farArea, ...prep, ...merge, ...figure, ...sunShade, ...farAir]) {
       console.log(`${c.ok ? "ok    " : "FALHOU"} ${c.name}: ${c.detail}`);
       if (!c.ok) failed = true;
     }

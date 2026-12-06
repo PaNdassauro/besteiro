@@ -54,16 +54,31 @@ const BUILD: Readonly<Record<MataKind, (b: Builder, m: Mata) => void>> = {
       b.cyl(1.0 * sc, 0.2 * sc, 0.7 * sc, 9, px, gy + 1.6 * sc, pz, MATA_PALE);
     }
   },
-  // canoa virada sobre dois cavaletes: o casco em lente (camadas que afinam) e as tábuas claras nos dois lados
+  // canoa emborcada: casco comprido (4,4 m) e baixo, com as duas pontas levantadas em bico (a borda sobe nas pontas e o dorso
+  // fica quase reto), apoiado em DOIS cavaletes baixos com vão de papel embaixo, e um remo encostado de lado. Era uma lente
+  // de camadas sobre quatro pernas finas: "um monte preto com pernas, corcova". O casco é CLARO (papel com contorno) sobre cavaletes
+  // e remo escuros: o casco escuro se fundia na tinta dos troncos de trás, e o claro se recorta contra eles
   canoa(b) {
-    const layers: [number, number, number, number][] = [[4.6, 0.46, 0.9, 1.0], [4.0, 0.4, 0.86, 1.44], [3.0, 0.36, 0.78, 1.82], [1.6, 0.3, 0.6, 2.16]];
-    for (const [w, h, d, y] of layers) b.box(w, h, d, 0, y, 0, MATA_DARK);
-    for (let k = 0; k < 7; k++) {
-      const x = -1.65 + k * 0.55;
-      const top = 1.0 + 1.35 * Math.sqrt(Math.max(0, 1 - (x / 2.45) ** 2)) + 0.1;
-      for (const sz of [-1, 1]) b.quad([x - 0.1, 1.05, sz * 0.5], [x + 0.1, 1.05, sz * 0.5], [x + 0.1, top, sz * 0.46], [x - 0.1, top, sz * 0.46], MATA_PALE, [0, 0, sz]);
+    const SEG = 12;
+    const HALF = 2.2;
+    for (let k = 0; k < SEG; k++) {
+      const x = -HALF + ((k + 0.5) / SEG) * 2 * HALF;
+      const t = Math.abs(x) / HALF;
+      const lo = 0.75 + 1.0 * t ** 2; // a borda: baixa no meio, sobe nas pontas em bico (as pontas chegam a 1,75 m)
+      const hi = lo + 0.6 * (1 - t * t) ** 0.6; // o dorso da quilha
+      const wid = 1.1 * (1 - t ** 3) ** 0.7 + 0.14;
+      b.box((2 * HALF) / SEG + 0.02, hi - lo + 0.08, wid, x, lo, 0, MATA_PALE);
     }
-    for (const x of [-1.5, 1.5]) for (const sz of [-1, 1]) b.bar([x + 0.15 * sz, -0.2, sz * 0.7], [x, 1.05, sz * 0.2], 0.16, MATA_DARK, 0);
+    // a proa e a popa: duas pontas grossas que sobem do casco (o bico), pra a silhueta ter duas pontas de qualquer rumo
+    for (const sx of [-1, 1]) b.bar([sx * 1.95, 1.4, 0], [sx * 2.35, 2.35, 0], 0.28, MATA_DARK, 0);
+    // os dois cavaletes: duas pernas grossas em V invertido e a travessa, de ponta a ponta do casco
+    for (const x of [-1.05, 1.05]) {
+      for (const sz of [-1, 1]) b.bar([x, -0.2, sz * 0.85], [x, 0.82, sz * 0.45], 0.3, MATA_DARK, 0);
+      b.bar([x, 0.78, -0.55], [x, 0.78, 0.55], 0.28, MATA_DARK, 0);
+    }
+    // o remo, encostado de fora no casco: cabo grosso e pá larga e clara
+    b.bar([0.9, -0.1, 1.25], [0.28, 2.7, 0.7], 0.2, MATA_DARK, 0);
+    b.box(0.55, 1.0, 0.14, 0.42, 1.5, 0.82, MATA_PALE, { rx: -0.2 });
   },
   // carvoaria abandonada: o monte escuro, as achas claras encostadas em volta (viram riscos claros no escuro) e a chaminé
   carvao(b) {

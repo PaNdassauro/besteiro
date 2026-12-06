@@ -48,7 +48,7 @@ describe("trilhas pisadas na mata", () => {
   // deixa livre em volta de um miúdo, a 6,5 m do eixo), então se chega a eles andando pela rede.
   it("jirau, árvore oca e ossada moram a 3,2 a 6,5 m do eixo de uma trilha que já existe", () => {
     const beside = minors().filter((m) => MINOR_BESIDE_TRAIL.has(m.kind));
-    expect(beside).toHaveLength(18);
+    expect(beside).toHaveLength(52); // 18 da rodada 14 (6 jiraus, 6 árvores ocas, 6 ossadas) + 34 da 15 (17 árvores ocas e 17 ossadas): nenhum metro de trilha novo
     for (const m of beside) {
       const d = trailDist(m.x, m.z);
       expect(d, `${m.kind}#${m.id} ${m.x},${m.z}`).toBeGreaterThanOrEqual(3.2);

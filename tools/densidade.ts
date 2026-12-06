@@ -1,5 +1,7 @@
 // Quão denso é o vale: `npx -y tsx tools/densidade.ts`. Os mesmos números que `src/lib/density.test.ts` trava.
-import { densityReport, namedReport, payoffReport, signs, things, visibleReport } from "../src/lib/density";
+import { BLIND_BANDS, blindByBand, densityReport, namedReport, payingSigns, payoffReport, signs, things, visibleReport } from "../src/lib/density";
+import { waterLevel } from "../src/lib/world/field";
+import { PLACES, place } from "../src/lib/world/layout";
 import { FOREST_MAX, FOREST_MAX_OLD } from "../src/lib/world/signReach";
 import { matas } from "../src/lib/world/matas";
 import { SCENERY } from "../src/lib/world/scenery";
@@ -35,13 +37,30 @@ console.log(`sem nada à vista: ${(v.nothing * 100).toFixed(1)}% dos pontos · b
 console.log(`  em aberto ${(v.nothingOpen * 100).toFixed(2)}% · na mata densa ${(v.nothingForest * 100).toFixed(2)}% · de um ponto sem nada até ver algo se anda: mediana ${v.walkToSee.median.toFixed(0)} m · p90 ${v.walkToSee.p90.toFixed(0)} m · máx ${v.walkToSee.max.toFixed(0)} m`);
 console.log(`piores 15: ${v.holes.slice(0, 15).map((h) => `${h.x},${h.z} (${Number.isFinite(h.d) ? h.d.toFixed(0) : "nada"})`).join("  ")}`);
 // os "piores" saem empatados em "nada" e a ordem do empate é a da varredura (x crescente): daí o oeste parecer o único buraco. A contagem por faixa de x mostra onde o nada de fato está.
-const BANDS: readonly [number, number][] = [[-300, -220], [-220, -140], [-140, -60], [-60, 20], [20, 100], [100, 180], [180, 300]];
-console.log(`pontos sem nada por faixa de x (${BANDS.map(([a, b]) => `${a}..${b}`).join(" | ")}): ${BANDS.map(([a, b]) => v.holes.filter((h) => !Number.isFinite(h.d) && h.x >= a && h.x < b).length).join(" | ")}`);
+const bandLabel = BLIND_BANDS.map(([a, b]) => `${a}..${b}`).join(" | ");
+{
+  const b = blindByBand(v);
+  console.log(`pontos sem nada por faixa de x (${bandLabel}): ${b.bands.join(" | ")} · total ${b.total}`);
+  // o que sobra de cego e achado miúdo não tapa: d'água (o lago), na área aplainada de um lugar (o Vau) ou a menos de 60 m do cume (a encosta do pico)
+  const pico = place("pico");
+  const blind = v.holes.filter((h) => !Number.isFinite(h.d));
+  const dagua = blind.filter((h) => waterLevel(h.x, h.z) !== null).length;
+  const lugar = blind.filter((h) => waterLevel(h.x, h.z) === null && PLACES.some((q) => q.r > 0 && Math.hypot(h.x - q.x, h.z - q.z) < q.r)).length;
+  const cume = blind.filter((h) => waterLevel(h.x, h.z) === null && Math.hypot(h.x - pico.x, h.z - pico.z) < 60 && !PLACES.some((q) => q.r > 0 && q.id !== "pico" && Math.hypot(h.x - q.x, h.z - q.z) < q.r)).length;
+  console.log(`  desses ${b.total}: ${dagua} d'água, ${lugar} em área de lugar, ${cume} a menos de 60 m do cume (onde achado miúdo não pode ficar); o resto, ${b.total - dagua - lugar - cume}, é terreno`);
+}
 const sem = visibleReport(75, signs(false, false));
 console.log(`sem trilhas, faróis nem cenário: mediana ${fmt(sem.median)} · p90 ${fmt(sem.p90)} · sem nada à vista ${(sem.nothing * 100).toFixed(1)}% (em aberto ${(sem.nothingOpen * 100).toFixed(2)}%, na mata ${(sem.nothingForest * 100).toFixed(2)}%)`);
 // a trilha é sinal rasteiro: quem não a vê no chão não tem nada. Esta linha diz quanto do vale depende só dela
 const semTrilha = visibleReport(75, signs().filter((g) => g.type !== "trilha"));
 console.log(`sem trilhas (com faróis e cenário): mediana ${fmt(semTrilha.median)} · p90 ${fmt(semTrilha.p90)} · sem nada à vista ${(semTrilha.nothing * 100).toFixed(1)}% (em aberto ${(semTrilha.nothingOpen * 100).toFixed(2)}%, na mata ${(semTrilha.nothingForest * 100).toFixed(2)}%)`);
+// o corte do crítico (rodada 14): só o que paga ou tem nome, sem trilhas e sem as coisas de mata que só se veem
+{
+  const pay = visibleReport(75, payingSigns());
+  const b = blindByBand(pay);
+  console.log(`SÓ O QUE PAGA OU TEM NOME (sem trilhas e sem coisas de mata; com faróis e cenário): ${(pay.nothing * 100).toFixed(1)}% sem nada à vista (em aberto ${(pay.nothingOpen * 100).toFixed(2)}%, na mata ${(pay.nothingForest * 100).toFixed(2)}%) · mediana ${fmt(pay.median)} · p90 ${fmt(pay.p90)}`);
+  console.log(`  cegos por faixa de x (${bandLabel}): ${b.bands.join(" | ")} · total ${b.total}`);
+}
 console.log(`cenário alto: ${SCENERY.map((c) => `${c.kind} ${c.x},${c.z}`).join(" · ")}`);
 {
   const by: Record<string, number> = {};

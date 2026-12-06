@@ -18,8 +18,8 @@ describe("minors(): os dados dos miúdos", () => {
     expect(list.length).toBeGreaterThanOrEqual(60);
   });
 
-  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 85 acrescentados não têm aljava (teto de virotes)", () => {
-    expect(list).toHaveLength(162);
+  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 135 acrescentados não têm aljava (teto de virotes)", () => {
+    expect(list).toHaveLength(212); // 162 até a rodada 14; mais 50 na 15 (ids 162 a 211, ver `minor.rodada15.test.ts`)
     expect(list.slice(0, 77).map((m) => m.kind)).toEqual(Array.from({ length: 77 }, (_, i) => MINOR_CYCLE[i % MINOR_CYCLE.length]));
     expect(list[0]).toMatchObject({ kind: "aljava", x: -60.2, z: -9 });
     expect(list[77]).toMatchObject({ kind: "pedra", x: 92, z: 200 });
@@ -75,13 +75,14 @@ describe("minors(): os dados dos miúdos", () => {
   });
 
   it("os 18 usáveis de mata (ids 144 a 161): seis jiraus, seis árvores ocas e seis ossadas, que são a coisa e por isso ficam e barram", () => {
-    const mata = list.slice(144);
+    const mata = list.slice(144, 162);
     expect(mata).toHaveLength(18);
     for (const k of ["jirau", "colmeia", "ossada"] as MinorKind[]) {
       expect(mata.filter((m) => m.kind === k), k).toHaveLength(6);
       expect(MINOR_PERMANENT.has(k) && MINOR_BESIDE_TRAIL.has(k), k).toBe(true);
     }
     expect(list.slice(0, 144).some((m) => MINOR_PERMANENT.has(m.kind))).toBe(false);
+    expect(list.slice(162).filter((m) => MINOR_PERMANENT.has(m.kind))).toHaveLength(34); // os da rodada 15: 17 árvores ocas e 17 ossadas (sem jirau novo: o jirau pede alvo e rumo no texto)
     expect(MINOR_BODY.jirau).toBeGreaterThan(0.5);
     expect(MINOR_BODY.colmeia).toBeGreaterThan(0.5);
   });

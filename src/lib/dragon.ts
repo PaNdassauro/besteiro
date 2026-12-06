@@ -1,6 +1,7 @@
 import { hurtPlayer, type State } from "./game";
 import { bodyCenter } from "./player";
 import { T } from "./tuning";
+import { peakRing } from "./world/peakRing";
 import { add, dist, len, lerp, norm, rand, scale, sub, v3, type V3 } from "./vec";
 
 /**
@@ -279,46 +280,93 @@ function spitFire(s: State): void {
 const SWOOP_Y = 1.5;
 const SWOOP_OVERSHOOT = 18;
 
-/** Distância (m), depois do raio da arena, em que a altura mínima chega ao teto (ver `ringClearance`). */
-export const RING_CLEAR_RAMP = 0.5;
 /**
- * Metros depois do ponto de mira em que o rasante começa a subir. A passagem testa contato nas 12 primeiras vértebras (até
- * 11 · SPACING atrás da cabeça), então a subida só começa quando a última delas já passou pelo ponto de mira: subir antes
- * levantaria o corpo que ainda ia roçar no jogador e mudaria quem leva o golpe.
+ * Um obstáculo do anel de menires como o dragão o vê: uma cápsula em planta (o segmento (x1, z1)-(x2, z2) engordado de
+ * `core`, em coordenadas do duelo) e o topo (m acima do chão do cume). Pedra é segmento de comprimento 0; o lintel do
+ * portal, quando baixo, é um segmento de verdade.
  */
-const EXIT_GRACE = 12 * SPACING;
+export type RingBlock = { x1: number; z1: number; x2: number; z2: number; core: number; top: number };
+
+/** Abaixo disto (m acima do chão do cume) a pedra não barra o voo rasante (a cabeça passa a `SWOOP_Y`): o marco baixo da encosta. */
+const BLOCK_MIN_TOP = SWOOP_Y - 0.3;
+/** Base do lintel (m acima do chão do cume) a partir da qual ele passa por cima do rasante (a cabeça mais o raio do corpo). */
+const LINTEL_CLEAR = SWOOP_Y + 3;
+
+let blocksCache: readonly RingBlock[] | null = null;
 
 /**
- * Altura mínima (acima do chão do cume) de qualquer ponto do dragão a `r` m do centro: no raio da arena ou aquém é 0 (o
- * jogador só alcança até `T.arenaR`, então o dano lá dentro não muda); a partir dele sobe em `RING_CLEAR_RAMP` m até
- * `T.ringClearY`, acima do topo dos menires do anel (a face de dentro das pedras fica a 0,6 m do raio da arena). O anel é
- * de pedra: sem isso o rasante, que segue 18 m depois do jogador a 1,5 m de altura, atravessava os menires.
+ * Os obstáculos do anel pro rasante: as pedras altas (e o lintel se baixo). Lê o anel de verdade (`peakRing`), então segue
+ * o desenho dele; o duelo mede a partir do centro da arena.
  */
-export const ringClearance = (r: number): number => T.ringClearY * Math.min(1, Math.max(0, (r - T.arenaR) / RING_CLEAR_RAMP));
+export function ringBlocks(): readonly RingBlock[] {
+  if (blocksCache) return blocksCache;
+  const ring = peakRing();
+  const list: RingBlock[] = [];
+  for (const st of ring.stones) {
+    if (st.h < BLOCK_MIN_TOP) continue;
+    const x = st.x - ring.cx;
+    const z = st.z - ring.cz;
+    list.push({ x1: x, z1: z, x2: x, z2: z, core: Math.hypot(st.w, st.d) / 2, top: st.h });
+  }
+  const li = ring.lintel;
+  const base = li.y - ring.floor;
+  if (base < LINTEL_CLEAR && base + li.thick > BLOCK_MIN_TOP) {
+    // o x local do lintel cai em (cos yaw, -sin yaw)
+    const hx = (Math.cos(li.yaw) * li.len) / 2;
+    const hz = (-Math.sin(li.yaw) * li.len) / 2;
+    const x = li.x - ring.cx;
+    const z = li.z - ring.cz;
+    list.push({ x1: x - hx, z1: z - hz, x2: x + hx, z2: z + hz, core: li.d / 2, top: base + li.thick });
+  }
+  blocksCache = list;
+  return list;
+}
+
+/** Ponto mais próximo de (x, z) no segmento do obstáculo, e a distância até ele. */
+function nearestOnBlock(b: RingBlock, x: number, z: number): { px: number; pz: number; d: number } {
+  const sx = b.x2 - b.x1;
+  const sz = b.z2 - b.z1;
+  const l2 = sx * sx + sz * sz;
+  const u = l2 < 1e-9 ? 0 : Math.min(1, Math.max(0, ((x - b.x1) * sx + (z - b.z1) * sz) / l2));
+  const px = b.x1 + sx * u;
+  const pz = b.z1 + sz * u;
+  return { px, pz, d: Math.hypot(x - px, z - pz) };
+}
 
 /**
- * Quanto o rasante já subiu depois de passar o jogador, em metros acima de `SWOOP_Y`: começa `EXIT_GRACE` m depois do
- * ponto de mira e chega à altura do anel justo quando a linha toca o raio da arena (se o ponto de mira já está além, sobe
- * de uma vez). Só conta depois da passagem: antes dela o rasante é o de sempre, então o golpe não muda.
+ * Empurra o ponto `p` (a cabeça ou uma vértebra) pra fora das pedras do anel, em planta: ele fica a `T.ringMargin` m além
+ * da planta da pedra. Só vale abaixo do topo dela (mais o raio do corpo `radius`): acima, passa por cima. Devolve a
+ * direção da última pedra que empurrou (ou null), pra quem for tirar da velocidade o que ia pra dentro.
  */
-function exitRise(d: Dragon): number {
-  if (T.ringClearY <= 0) return 0;
-  const head = d.spine[0];
-  const dx = d.anchor.x - head.x;
-  const dz = d.anchor.z - head.z;
-  const m = Math.hypot(dx, dz);
-  const past = d.overshoot - m; // quanto a cabeça já andou depois do ponto de mira, em planta
-  if (past <= EXIT_GRACE || m < 1e-6) return 0;
-  const ux = dx / m;
-  const uz = dz / m;
-  // o ponto de mira: `overshoot` antes da âncora, na mesma linha
-  const px = d.anchor.x - ux * d.overshoot;
-  const pz = d.anchor.z - uz * d.overshoot;
-  const b = px * ux + pz * uz;
-  const c = px * px + pz * pz - T.arenaR * T.arenaR;
-  const reach = c >= 0 ? 0 : -b + Math.sqrt(b * b - c); // da mira até o raio da arena, ao longo da linha
-  const span = Math.max(0.5, reach - EXIT_GRACE);
-  return (T.ringClearY - SWOOP_Y) * Math.min(1, (past - EXIT_GRACE) / span);
+function pushOutOfRing(p: V3, radius: number): { x: number; z: number } | null {
+  let pushed: { x: number; z: number } | null = null;
+  for (const b of ringBlocks()) {
+    if (p.y - radius > b.top) continue;
+    const n = nearestOnBlock(b, p.x, p.z);
+    const reach = b.core + T.ringMargin;
+    if (n.d >= reach) continue;
+    // sobre o segmento a normal é indefinida: empurra pra longe do centro da arena
+    const rr = Math.max(1e-6, Math.hypot(p.x, p.z));
+    const away = n.d > 1e-6 ? { x: (p.x - n.px) / n.d, z: (p.z - n.pz) / n.d } : { x: p.x / rr, z: p.z / rr };
+    p.x = n.px + away.x * reach;
+    p.z = n.pz + away.z * reach;
+    pushed = away;
+  }
+  return pushed;
+}
+
+/**
+ * A cabeça não entra em pedra: sai empurrada e perde da velocidade o que ia pra dentro, então desliza rente à pedra e segue.
+ * O corpo vai atrás e também sai empurrado (`pushOutOfRing` por vértebra, só em planta). NADA disso sobe: a subida em
+ * corrente (cada vértebra com o seu piso a 12 m) estalava (uma vértebra saltava até 6 m num quadro) e tirava golpes de quem
+ * fica colado na borda, porque o corpo que passava do raio da arena (e do jogador) já estava lá em cima. Devolve se segurou a cabeça.
+ */
+function holdHead(d: Dragon): boolean {
+  const away = pushOutOfRing(d.spine[0], spineRadius(0));
+  if (!away) return false;
+  const into = d.vel.x * away.x + d.vel.z * away.z;
+  if (into < 0) d.vel = v3(d.vel.x - into * away.x, d.vel.y, d.vel.z - into * away.z);
+  return true;
 }
 
 /** Nos primeiros 40% do voo o rasante ainda corrige a mira; depois a linha está travada. */
@@ -347,7 +395,7 @@ function trackSwoop(d: Dragon, p: State["player"], dt: number): void {
 function glideSwoop(d: Dragon, dt: number): number {
   const head = d.spine[0];
   const ahead = Math.hypot(d.anchor.x - head.x, d.anchor.z - head.z) - SWOOP_OVERSHOOT;
-  const y = SWOOP_Y + d.dive * Math.max(0, ahead) + exitRise(d);
+  const y = SWOOP_Y + d.dive * Math.max(0, ahead);
   const vy = (y - head.y) / dt;
   head.y = y;
   return vy;
@@ -477,6 +525,8 @@ export function stepDragon(s: State, dt: number): void {
   }
 
   d.mouth += (mouthGoal - d.mouth) * (1 - Math.exp(-10 * dt));
+  // a cabeça desvia das pedras do anel; o rasante de frente pra uma pedra termina ali (e volta pra órbita)
+  if (T.ringMargin > 0 && d.mode !== "dead" && holdHead(d) && d.mode === "swoop" && Math.hypot(d.vel.x, d.vel.z) < 0.5 * T.swoopSpeed) setMode(d, "recover");
 
   // corrente: cada vértebra a SPACING da anterior, nenhuma atravessa o chão
   for (let i = 0; i < SPINE_N; i++) {
@@ -484,9 +534,8 @@ export function stepDragon(s: State, dt: number): void {
       const dir = norm(sub(d.spine[i], d.spine[i - 1]), v3(0, 0, -1));
       d.spine[i] = add(d.spine[i - 1], scale(dir, SPACING));
     }
-    // fora do raio da arena, por cima do anel de menires (o dragão nunca atravessa uma pedra)
-    const clear = ringClearance(Math.hypot(d.spine[i].x, d.spine[i].z));
-    const floor = Math.max(spineRadius(i) * 0.8, clear);
+    if (i > 0 && T.ringMargin > 0) pushOutOfRing(d.spine[i], spineRadius(i));
+    const floor = spineRadius(i) * 0.8;
     if (d.spine[i].y < floor) {
       d.spine[i].y = floor;
       if (i === 0 && d.vel.y < 0) d.vel.y = 0;

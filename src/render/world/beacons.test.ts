@@ -127,6 +127,15 @@ describe("faróis de mata", () => {
         const w = Math.max(...t) - Math.min(...t);
         if (w > bestW) [best, bestW] = [a, w];
       }
+      // a segunda trave, cruzada com a primeira: vista de ponta pra primeira (o print do oeste, 91) a largura que sobra é a dela
+      expect(TOTEM.crossLen).toBeGreaterThanOrEqual(3.5);
+      const tAlong = bar.map((p) => p.x * -uz + p.z * ux); // ao longo da trave cruzada
+      expect(Math.max(...tAlong) - Math.min(...tAlong), `${at}: trave cruzada`).toBeGreaterThanOrEqual(TOTEM.crossLen - 0.05);
+      for (const deg of [0, 45, 90, 135]) {
+        const a = Math.atan2(uz, ux) + (deg * Math.PI) / 180; // rumo de quem olha: de qualquer um, a silhueta tem ≥ 3 m
+        const t = bar.map((p) => p.x * -Math.sin(a) + p.z * Math.cos(a));
+        expect(Math.max(...t) - Math.min(...t), `${at}: largura vista a ${deg}°`).toBeGreaterThanOrEqual(3);
+      }
       const want = Math.atan2(uz, ux);
       const diff = Math.abs(((((best - want) * 180) / Math.PI) % 180 + 270) % 180 - 90);
       expect(diff, `${at}: a trave de frente pro centro`).toBeLessThanOrEqual(10);

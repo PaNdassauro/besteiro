@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeCells, type MergeCell } from "../lib/farMerge";
 import { BAYER4, SUB_X, SUB_Y } from "../lib/glyphShape";
-import { ACCENT_SOLID, accentCompact, BAR_GLYPH, FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PREP_A, type Frame } from "./obra";
+import { COUNTER, ACCENT_CELL, ACCENT_TINT, RING_ACCENT, accentCell, accentPeak, ACCENT_SOLID, accentCompact, BAR_GLYPH, FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PREP_A, type Frame } from "./obra";
 
 export type ProbeMiss = { rows: string[]; x: number; y: number; glsl: boolean; ts: boolean };
 /** `blocks`: em quantas células o shader respondeu "bloco" (se der 0 ou todas, a sonda não provou nada). */
@@ -132,6 +132,100 @@ function prepOf(cols: number, rows: number, zone: number, tone: (sx: number, sy:
     }
   }
   return prep;
+}
+
+/**
+ * Brilho pequeno sem célula dona (ver `ACCENT_PEAK`), no FINAL contra os espelhos: em grades sorteadas de células
+ * vazias, de franja, de aro e cheias, sai bloco exatamente onde `accentPeak` ou (`célula cheia` e `accentCompact`)
+ * dizem. E os casos por extenso: uma franja sozinha vira bloco; duas iguais lado a lado, só uma; franja encostada
+ * em célula cheia, não; franja fraca demais, não.
+ */
+export function probeAccentPeak(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
+  const p = PALETTES[obra.palette];
+  const accent = linear(p.accent);
+  const ink = linear(p.ink);
+  const solid = Math.ceil(ACCENT_SOLID * 255) + 40;
+  const tint = Math.round(ACCENT_CELL.tint * 255);
+  const blocksOf = (bytes: number[], cols: number, rows: number): { glsl: boolean[]; ts: boolean[] } => {
+    const cells = new Uint8Array(cols * rows * 4);
+    bytes.forEach((b, i) => (cells[i * 4 + 1] = b));
+    const px = obra.probeFinal(renderer, cells, cols, rows);
+    const g = (x: number, y: number): number => (x < 0 || y < 0 || x >= cols || y >= rows ? 0 : bytes[y * cols + x] / 255);
+    const lit = (x: number, y: number): boolean => g(x, y) >= ACCENT_SOLID;
+    const glsl: boolean[] = [];
+    const ts: boolean[] = [];
+    for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+      glsl.push(dist2(px, (y * cols + x) * 4, accent) < dist2(px, (y * cols + x) * 4, ink));
+      ts.push((lit(x, y) && accentCompact(lit, x, y)) || accentPeak(g, x, y));
+    }
+    return { glsl, ts };
+  };
+  const rand = seeded(31);
+  let checked = 0;
+  let peaks = 0;
+  const misses: string[] = [];
+  for (let i = 0; i < 120; i++) {
+    const cols = 4 + Math.floor(rand() * 8);
+    const rows = 3 + Math.floor(rand() * 5);
+    const bytes = Array.from({ length: cols * rows }, () => {
+      const r = rand();
+      // franja com poucos valores distintos: empates de propósito
+      return r < 0.5 ? 0 : r < 0.8 ? 8 + 8 * Math.floor(rand() * 5) : r < 0.9 ? tint : solid;
+    });
+    const { glsl, ts } = blocksOf(bytes, cols, rows);
+    glsl.forEach((b, k) => {
+      checked++;
+      if (bytes[k] < Math.round(ACCENT_TINT * 255) && b) peaks++;
+      if (b !== ts[k]) misses.push(`grade ${cols} x ${rows} (${k % cols}, ${Math.floor(k / cols)}) byte ${bytes[k]}: shader ${b}, espelho ${ts[k]}`);
+    });
+  }
+  const count = (bytes: number[], cols: number, rows: number): number => blocksOf(bytes, cols, rows).glsl.filter(Boolean).length;
+  const f = 40; // franja com ~39% de brilho
+  const alone = count([0, 0, 0, 0, f, 0, 0, 0, 0], 3, 3);
+  const pair = count([0, 0, 0, 0, 0, f, f, 0, 0, 0, 0, 0], 4, 3);
+  const quad = count([0, 0, 0, 0, 0, f, f, 0, 0, f, f, 0, 0, 0, 0, 0], 4, 4);
+  const bySolid = blocksOf([0, 0, 0, 0, 0, f, solid, 0, 0, 0, 0, 0], 4, 3).glsl[5];
+  const weak = count([0, 0, 0, 0, 10, 0, 0, 0, 0], 3, 3);
+  return [
+    { name: "pico de franja (FINAL x accentPeak + accentCompact)", ok: misses.length === 0 && peaks > 0, detail: `${checked} células, ${peaks} picos de franja, ${misses.length} divergências${misses.length ? `: ${misses.slice(0, 3).join("; ")}` : ""}` },
+    { name: "brilho pequeno é uma célula só: sozinho, dividido em duas e em quatro", ok: alone === 1 && pair === 1 && quad === 1, detail: `${alone}, ${pair} e ${quad} blocos` },
+    { name: "franja encostada em célula cheia não vira bloco; franja fraca demais também não", ok: !bySolid && weak === 0, detail: `encostada: ${bySolid ? "bloco" : "sem bloco"}; fraca: ${weak} blocos` },
+  ];
+}
+
+/**
+ * Acento por célula no MATCH (ver `ACCENT_CELL`), contra o espelho `accentCell`: a franja de um brilho (menos de
+ * metade da célula) não tinge; metade ou mais vira candidata a bloco; o aro de golpe armado tinge a partir de
+ * `ringMin` amostras e nunca vira bloco, nem com a célula cheia.
+ */
+export function probeAccentCell(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
+  const n = SUB_X * SUB_Y;
+  const ring = Math.round(RING_ACCENT * 255);
+  // [amostras de brilho, amostras de aro] por célula
+  const cases: [number, number][] = [[n / 2 - 1, 0], [n / 2, 0], [0, ACCENT_CELL.ringMin - 1], [0, ACCENT_CELL.ringMin], [0, n], [n / 4, ACCENT_CELL.ringMin], [n, 0]];
+  const cols = cases.length;
+  const prep = prepOf(cols, 1, PREP_A.near, () => 0, () => false);
+  cases.forEach(([glow, rg], c) => {
+    for (let i = 0; i < n; i++) {
+      const sx = c * SUB_X + (i % SUB_X);
+      const sy = Math.floor(i / SUB_X);
+      prep[(sy * cols * SUB_X + sx) * 4 + 1] = i < glow ? 255 : i < glow + rg ? ring : 0;
+    }
+  });
+  const px = obra.probeMatch(renderer, prep, cols, 1, { area: 0, farEdge: 0 });
+  const misses: string[] = [];
+  const got: number[] = [];
+  cases.forEach(([glow, rg], c) => {
+    const g = px[c * 4 + 1];
+    got.push(g);
+    const want = Math.round(accentCell(glow, rg, (glow * 255 + rg * ring) / (n * 255), n) * 255);
+    if (Math.abs(g - want) > 1) misses.push(`brilho ${glow}, aro ${rg}: shader ${g}, espelho ${want}`);
+  });
+  const solid = Math.ceil(ACCENT_SOLID * 255);
+  const tint = Math.ceil(ACCENT_TINT * 255);
+  // a tabela esperada, por extenso (o espelho podia errar junto com o shader)
+  const shape = got[0] < tint && got[1] >= solid && got[2] < tint && got[3] >= tint && got[3] < solid && got[4] >= tint && got[4] < solid && got[5] >= tint && got[5] < solid && got[6] >= solid;
+  return [{ name: "acento por célula (MATCH x accentCell): franja não tinge, aro tinge e nunca é bloco", ok: misses.length === 0 && shape, detail: `bytes ${got.join(", ")}${misses.length ? `; ${misses.join("; ")}` : ""}` }];
 }
 
 /** `drawn`: posições ao longo do traço com glifo; `doubled`: posições em que duas células vizinhas desenharam. */
@@ -419,7 +513,7 @@ export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAre
  * Cena mínima da figura ao longe: chão de papel, um paredão de tinta a `dist + gap` m e uma figura escura (caixa de
  * `w` × `h` m, com a marca de figura no passe de geometria) a `dist` m, de frente pra câmera.
  */
-function figureScene(dist: number, gap: number, w: number, h: number): { scene: THREE.Scene; camera: THREE.PerspectiveCamera; dispose: () => void } {
+function figureScene(dist: number, gap: number, w: number, h: number, wallPaper = false): { scene: THREE.Scene; camera: THREE.PerspectiveCamera; dispose: () => void } {
   const scene = new THREE.Scene();
   const paper = markGroundColor(new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace) }));
   const ink = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.02, 0.02, 0.02, THREE.LinearSRGBColorSpace) });
@@ -427,7 +521,7 @@ function figureScene(dist: number, gap: number, w: number, h: number): { scene: 
   const ground = new THREE.Mesh(groundGeo, paper);
   ground.userData.geoMaterial = GROUND_GEO_MATERIAL;
   const wallGeo = new THREE.PlaneGeometry(60, 14);
-  const wall = new THREE.Mesh(wallGeo, ink);
+  const wall = new THREE.Mesh(wallGeo, wallPaper ? paper : ink);
   wall.position.set(0, 7, -(dist + gap));
   const bodyGeo = new THREE.BoxGeometry(w, h, 0.6);
   const body = new THREE.Mesh(bodyGeo, ink);
@@ -450,8 +544,9 @@ export function probeFigure(renderer: THREE.WebGLRenderer, obra: ObraPass): FarA
   renderer.setSize(1280, 720, false);
   obra.setSize(1280, 720, 11);
   try {
-    for (const [dist, figures] of [[12, true], [30, true], [30, false]] as const) {
-      const t = figureScene(dist, 4, 1.5, 1.5);
+    // [distância, aro ligado, paredão em papel]
+    for (const [dist, figures, wallPaper] of [[12, true, false], [12, false, false], [30, true, false], [30, false, false], [30, false, true]] as const) {
+      const t = figureScene(dist, 4, 1.5, 1.5, wallPaper);
       const { data, cols, rows } = obra.probeCells(renderer, t.scene, t.camera, { ...DAY, figures });
       t.dispose();
       // a caixa cai no meio da tela: conta o papel numa janela em volta, da linha dos pés pra cima (abaixo é chão)
@@ -459,20 +554,31 @@ export function probeFigure(renderer: THREE.WebGLRenderer, obra: ObraPass): FarA
       const cy = Math.floor(rows / 2);
       const lines: string[] = [];
       let paperCells = 0;
+      let inkCells = 0;
       for (let y = cy + 5; y >= cy - 5; y--) {
         let line = "";
         for (let x = cx - 9; x <= cx + 9; x++) {
           const i = (y * cols + x) * 4;
           const isPaper = data[i + 3] > 127;
           if (isPaper && y >= cy - 1) paperCells++;
+          if (!isPaper && y >= cy - 1) inkCells++;
           line += isPaper ? "." : "#";
         }
         lines.push(line);
       }
-      // controle negativo: sem o aro ligado a figura some no paredão (a sonda mede o aro, e não outra coisa)
-      const ok = figures ? paperCells >= 6 : paperCells === 0;
-      const name = figures ? `figura escura a ${dist} m contra paredão de tinta: aro de papel em volta` : `sem o aro, a figura a ${dist} m some no paredão`;
-      checks.push({ name, ok, detail: `${paperCells} células de papel em volta${ok ? "" : `\n${lines.join("\n")}`}` });
+      // de perto (aquém de COUNTER.from) quem solta a figura é o aro: sem ele ela some no paredão (controle negativo:
+      // a sonda mede o aro, e não outra coisa). Ao longe há a contratroca: mesmo sem aro a figura sai em papel contra
+      // a tinta; e contra um paredão de PAPEL ela segue tinta (controle negativo da contratroca)
+      const far = dist > COUNTER.from;
+      const ok = wallPaper ? inkCells >= 4 : figures || far ? paperCells >= 6 : paperCells === 0;
+      const name = wallPaper
+        ? `figura a ${dist} m contra paredão de PAPEL segue tinta (sem contratroca)`
+        : figures
+          ? `figura escura a ${dist} m contra paredão de tinta: papel em volta ou por dentro`
+          : far
+            ? `a ${dist} m, mesmo sem o aro, a figura sai em papel contra a tinta (contratroca)`
+            : `sem o aro, a figura a ${dist} m some no paredão`;
+      checks.push({ name, ok, detail: `${paperCells} células de papel e ${inkCells} de tinta na janela${ok ? "" : `\n${lines.join("\n")}`}` });
     }
   } finally {
     renderer.setSize(320, 240, false);
@@ -529,7 +635,51 @@ export function probeSunShade(renderer: THREE.WebGLRenderer, obra: ObraPass): Fa
   ];
 }
 
-export type ProbeReport = { accent: ProbeResult; strokes: StrokeRow[]; farArea: FarAreaCheck[]; prep: FarAreaCheck[]; merge: FarAreaCheck[]; figure: FarAreaCheck[]; sunShade: FarAreaCheck[]; accentCut: FarAreaCheck[] };
+/**
+ * Ar ao longe (`FAR_AIR`): a mesma encosta de 35°, agora de cor preta (em sombra). Vista de 220 m ou mais sai em papel
+ * com curvas de nível em tinta; vista de perto (30 m) segue tinta; de noite (`day` 0) segue tinta mesmo de longe.
+ */
+export function probeFarAir(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
+  const scene = new THREE.Scene();
+  const mat = markGroundColor(new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0, 0, 0, THREE.LinearSRGBColorSpace) }));
+  const geo = new THREE.PlaneGeometry(1800, 1800).rotateX(-Math.PI / 2).rotateZ((-35 * Math.PI) / 180);
+  const slope = new THREE.Mesh(geo, mat);
+  slope.userData.geoMaterial = GROUND_GEO_MATERIAL;
+  scene.add(slope);
+  const camera = new THREE.PerspectiveCamera(60, 4 / 3, 0.1, 2400);
+  const measure = (cx: number, cy: number, day: number): { paper: number; lines: number } => {
+    camera.position.set(cx, cy, 0);
+    camera.lookAt(cx - 100, cy + 40, 0);
+    camera.updateMatrixWorld(true);
+    const { data, width, height } = obra.probePrep(renderer, scene, camera, { ...DAY, day });
+    let paper = 0;
+    let lines = 0;
+    let n = 0;
+    // só a metade de baixo do quadro: no alto a encosta foge pro horizonte (e, de perto, passa do alcance)
+    for (let y = 0; y < height / 2; y++) {
+      for (let x = 0; x < width; x++) {
+        const k = (y * width + x) * 4;
+        n++;
+        if (data[k] > 127) paper++;
+        if (data[k + 2] > 127) lines++;
+      }
+    }
+    return { paper: paper / n, lines: lines / n };
+  };
+  const far = measure(300, 60, 1); // a 220 m do plano
+  const near = measure(36, 12, 1); // a 30 m (a 50 m o alto da metade de baixo já passa de 120 m e entra na costura)
+  const night = measure(300, 60, 0);
+  geo.dispose();
+  mat.dispose();
+  const pct = (v: number): string => `${(v * 100).toFixed(1)}%`;
+  return [
+    { name: "PREP · encosta em sombra a mais de 220 m, de dia: papel com curvas em tinta (ar ao longe)", ok: far.paper > 0.97 && far.lines > 0.02 && far.lines < 0.35, detail: `${pct(far.paper)} das amostras em papel, ${pct(far.lines)} com traço` },
+    { name: "PREP · a mesma encosta a 30 m: segue tinta", ok: near.paper < 0.2, detail: `${pct(near.paper)} em papel` },
+    { name: "PREP · a mesma encosta de longe, de noite: segue tinta", ok: night.paper < 0.2, detail: `${pct(night.paper)} em papel` },
+  ];
+}
+
+export type ProbeReport = { accent: ProbeResult; strokes: StrokeRow[]; farArea: FarAreaCheck[]; prep: FarAreaCheck[]; merge: FarAreaCheck[]; figure: FarAreaCheck[]; sunShade: FarAreaCheck[]; farAir: FarAreaCheck[]; accentCut: FarAreaCheck[]; accentCell: FarAreaCheck[]; accentPeak: FarAreaCheck[] };
 
 /** Roda todas as sondas num renderizador próprio. Falha alto se o WebGL2 não subir. */
 export function runProbes(): ProbeReport {
@@ -538,7 +688,7 @@ export function runProbes(): ProbeReport {
     const obra = new ObraPass();
     renderer.setSize(320, 240, false);
     obra.setSize(320, 240, 12);
-    return { accent: probeAccent(renderer, obra), strokes: measureStrokes(renderer, obra), farArea: probeFarArea(renderer, obra), prep: probePrep(renderer, obra), merge: probeMerge(renderer, obra), accentCut: probeAccentCut(renderer, obra), sunShade: probeSunShade(renderer, obra), figure: probeFigure(renderer, obra) };
+    return { accent: probeAccent(renderer, obra), strokes: measureStrokes(renderer, obra), farArea: probeFarArea(renderer, obra), prep: probePrep(renderer, obra), merge: probeMerge(renderer, obra), accentCut: probeAccentCut(renderer, obra), accentCell: probeAccentCell(renderer, obra), accentPeak: probeAccentPeak(renderer, obra), sunShade: probeSunShade(renderer, obra), farAir: probeFarAir(renderer, obra), figure: probeFigure(renderer, obra) };
   } finally {
     renderer.dispose();
   }

@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it } from "vitest";
 import { dodgeMissFor, MEDIAN_BOT, PERFECT_BOT, SLOW_BOT, TELL_SENSE } from "./bot";
 import { ARRIVAL_FLASKS_SPENT, armorTiers, botDuel, loadoutAt, mainOnlyLoad, MAIN_ONLY_XP, measureLineage, measureLoad, measureRound, valleyXp } from "./duelBot";
 import { createDragon, damageMult, haste, strongestBlow, tellScale } from "./dragon";
@@ -6,6 +6,11 @@ import { createOverworld } from "./overworld";
 import { duelBoltDamage, PEDRA_BOLT_BONUS, SCALE_DEBT_MAX } from "./rpg/story";
 import { T } from "./tuning";
 import { baseStats } from "./upgrades";
+
+// Cada teste daqui é uma conta síncrona de dezenas de segundos. Sem devolver a vez ao laço de eventos entre um e
+// outro, o worker do vitest não responde ao processo pai por mais de 60 s e a corrida sai com erro mesmo com tudo
+// passando ("Timeout calling onTaskUpdate"). Um setTimeout antes de cada teste devolve a vez.
+beforeEach(() => new Promise<void>((resolve) => setTimeout(resolve, 0)));
 
 /**
  * A linhagem de dragões (rodadas 1 a 9), jogada por TRÊS bots da arena, uma rodada depois da outra, com o que o

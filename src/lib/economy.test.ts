@@ -4,7 +4,9 @@ import type { ActorKind } from "./rpg/actors";
 import { DUEL_DAMAGE_BUDGET, loadoutAt, valleyXp } from "./duelBot";
 import { bagSize, expectedDamage, GAME_DAYS_LIVED, levelHealPotions, potionsBought, shrinePotions, type FoeGroup } from "./rpg/potionModel";
 import {
+  BESTA_MAX,
   BESTA_PRICES,
+  BOLT_BONUS_STEP,
   COIN_VALUE,
   DRAGON_GOLD,
   dragonGold,
@@ -103,7 +105,7 @@ const POTIONS_BOUGHT = potionsBought(GROUPS, { days: GAME_DAYS_LIVED, bag: BAG, 
 type SealPath = "devolver" | "vender";
 
 /** Tudo o que entra de ouro numa partida completa, com os números do jogo, pelo caminho do selo escolhido. */
-function income(path: SealPath): { total: number; parts: Record<string, number> } {
+function income(path: SealPath): { total: number; parts: Record<string, number>; tocaGold: number } {
   const avgChest = chestGold(0.5);
   const world = createOverworld();
   let kills = 0;
@@ -133,6 +135,24 @@ function income(path: SealPath): { total: number; parts: Record<string, number> 
     dragao: Array.from({ length: DRAGON_ROUNDS_PLAYED }, (_, i) => dragonGold(i + 1)).reduce((a, b) => a + b, 0), // os mesmos dragões do dano; só o primeiro paga ouro
     miudos: tocaGold + Math.floor(ervas / ERVAS_PER_FLASK) * potionPrice, // aljava, alforje, ninho e lobos pagam virote, XP e pista: fora da conta
     marcos: MARCOS_FLASKS * potionPrice, // ler os 12 marcos: +1 frasco máximo, que vem cheio
+  };
+  return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts, tocaGold };
+}
+
+/**
+ * Ouro DE VERDADE que o jogador tem na mão ANTES de matar o primeiro dragão, no caminho principal do modelo: tudo o que
+ * `income` soma, menos o que só chega depois (o prêmio do covil, `dragao`, e a missão da linhagem, que paga na volta) e menos o que
+ * não é ouro (os frascos que ervas e marcos deixam de comprar). Sem a matilha que renasce, que é fazenda e não caminho principal.
+ */
+function goldBeforeFirstDragon(path: SealPath): { total: number; parts: Record<string, number> } {
+  const inc = income(path);
+  const parts = {
+    missoes: inc.parts.missoes - QUEST_GOLD.linhagem,
+    achados: inc.parts.achados,
+    baus: inc.parts.baus,
+    moedas: inc.parts.moedas,
+    abates: inc.parts.abates,
+    tocas: inc.tocaGold,
   };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts };
 }
@@ -173,6 +193,18 @@ describe("economia do ouro", () => {
     expect(inc.total, `renda ${JSON.stringify(inc.parts)} contra gasto ${JSON.stringify(out.parts)}`).toBeLessThanOrEqual(out.total * LIMIT);
     // e não é tão pouca que o jogo vire miséria: dá pra pagar as três melhorias de Bram
     expect(inc.total).toBeGreaterThan(out.total * 0.8);
+  });
+
+  // `loadoutAt` (`duelBot.ts`) põe a besta no máximo já na rodada 1: isto é o que garante que o ouro de antes do primeiro dragão paga isso.
+  // Medido com o minério a 25: 899,5 de ouro contra 790 (640 de reforços e 150 de minério) devolvendo o selo, e 1047,5 vendendo; folga de 109,5 e 257,5.
+  // As poções que o santuário não dá (148 a 282) ficam fora da conta: elas se compram ao longo da partida, não antes do covil.
+  it.each(PATHS)("selo: %s. o ouro de ANTES do primeiro dragão paga os três reforços da besta e o minério que o saque não cobre, com o minério a 25", (path) => {
+    expect(ORE_PRICE).toBe(25);
+    expect(loadoutAt(1, valleyXp(createOverworld().combat.actors.map((a) => a.kind))).boltBonus).toBe(BESTA_MAX * BOLT_BONUS_STEP);
+    const have = goldBeforeFirstDragon(path);
+    const out = sinks(path).parts;
+    const need = out.reforcos + out.minerio;
+    expect(have.total, `tem ${JSON.stringify(have.parts)} contra ${need} (reforços ${out.reforcos}, minério ${out.minerio})`).toBeGreaterThanOrEqual(need);
   });
 
   it("a matilha que renasce entra na conta (com teto), e virote não é gasto obrigatório", () => {

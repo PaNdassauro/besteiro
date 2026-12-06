@@ -2,9 +2,10 @@ import * as THREE from "three";
 import { describe, expect, it } from "vitest";
 import { finds, type FindKind } from "../../lib/world/finds";
 import { allSites, WAYMARKS } from "../../lib/world/sites";
+import { groundAt } from "../../lib/world/field";
 import { TONE_DAY, TONE_NIGHT } from "../obra";
 import { minors, MINOR_PIECE, MINOR_SIGN } from "../../lib/world/minor";
-import { FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
+import { FindSigns, glintGeometry, sparkFlipped, SPARK_BLINK, RIBBON_W, SPARK_TALL, SMOKE_DAY, SMOKE_NIGHT, plumeDrift, plumeRadius, plumeRise, promisesSmoke, PUFF_THIN, puffRadius, PUFFS, SIGN_CALLS, SIGN_MIN_TOP, SPARK_RANGE, TRI_BUDGET } from "./findSigns";
 
 const KINDS: FindKind[] = ["cova", "eremita", "carroca", "mirante", "ruina", "bote", "esconderijo", "altar"];
 const signs = new FindSigns(finds(), allSites());
@@ -66,6 +67,19 @@ describe("sinais dos achados", () => {
     expect(gap(a, b)).toBeGreaterThan(plumeRadius(a) * 0.8 + plumeRadius(b) * 0.8);
   });
 
+  it("a pluma sobe em baforadas: tufo sim, tufo não, o raio cai (uma barra de tufos iguais lia como fita preta no céu)", () => {
+    expect(PUFF_THIN).toBeGreaterThanOrEqual(0.5);
+    expect(PUFF_THIN).toBeLessThanOrEqual(0.75);
+    for (const u of [0.2, 0.5, 0.8]) {
+      expect(puffRadius(u, 0)).toBe(plumeRadius(u));
+      expect(puffRadius(u, 1)).toBeCloseTo(plumeRadius(u) * PUFF_THIN, 10);
+      expect(puffRadius(u, 2)).toBe(plumeRadius(u));
+    }
+    // o gomo fino ainda encosta nos vizinhos no meio da pluma: estrangula, não corta
+    const gap = (a: number, b: number): number => Math.hypot(plumeRise(b) - plumeRise(a), plumeDrift(b) - plumeDrift(a));
+    expect(gap(0.5, 0.5 + 1 / PUFFS)).toBeLessThan(puffRadius(0.5, 0) + puffRadius(0.5 + 1 / PUFFS, 1));
+  });
+
   it("fumaça e lona não recebem luz: a lona é papel de dia e escurece de noite; a fumaça é tinta de dia e meio-tom de noite; o sulco do menir só acende de noite", () => {
     const smoke = signs.group.getObjectByName("signs:smoke") as THREE.InstancedMesh;
     const pale = signs.group.getObjectByName("signs:pale") as THREE.Mesh;
@@ -117,7 +131,7 @@ describe("sinais dos achados", () => {
     const [first, second] = all;
     // jirau, árvore oca e ossada SÃO a coisa: pegos, o sinal fica (nenhum aviso some, a coisa continua lá)
     const perm = all.filter((m) => m.kind === "jirau" || m.kind === "colmeia" || m.kind === "ossada");
-    expect(perm).toHaveLength(18);
+    expect(perm).toHaveLength(52); // 18 da rodada 14 + 17 árvores ocas e 17 ossadas da rodada 15
     expect(s2.minorSignTris(first.id)).toBeGreaterThan(0);
     const rev = s2.revision;
     s2.update(0, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
@@ -232,5 +246,71 @@ describe("sinais dos achados", () => {
     expect(sizeAt(200, 0) / sizeAt(200, 1)).toBeLessThanOrEqual(3.01);
     expect(sizeAt(200, 0)).toBeGreaterThan(sizeAt(200, 1) * 1.5);
     signs.update(0, here, 1, []);
+  });
+});
+
+describe("silhueta dos miúdos de mata e de caça (rodada 14: laço, marca, jirau, colmeia e ossada não se liam)", () => {
+  /** Vértices do sinal de UM miúdo isolado em (30, 30), em metros relativos ao pé: x, z do chão e y acima dele. */
+  const verts = (kind: "laco" | "marca" | "jirau" | "colmeia" | "ossada"): { dx: number; dz: number; h: number }[] => {
+    const s = new FindSigns([], [], [], [{ id: 1, kind, x: 30, z: 30, top: 1 }]);
+    const g = groundAt(30, 30);
+    const out: { dx: number; dz: number; h: number }[] = [];
+    for (const name of ["signs:minors", "signs:minorsPale"]) {
+      const mesh = s.group.getObjectByName(name) as THREE.Mesh | undefined;
+      if (!mesh) continue;
+      const pos = mesh.geometry.getAttribute("position");
+      for (let i = 0; i < pos.count; i++) out.push({ dx: pos.getX(i) - 30, dz: pos.getZ(i) - 30, h: pos.getY(i) - g });
+    }
+    // as duas malhas (madeira e pano) têm pilhas de transformação próprias: pano fora do `local` caía na origem do mundo
+    for (const p of out) expect(Math.hypot(p.dx, p.dz), `${kind}: vértice longe do pé`).toBeLessThanOrEqual(6);
+    return out;
+  };
+  const span = (v: { dx: number; dz: number }[]): number => {
+    let w = 0;
+    for (const a of v) for (const b of v) w = Math.max(w, Math.hypot(a.dx - b.dx, a.dz - b.dz));
+    return w;
+  };
+
+  it("laço: a vara arqueia por cima (≥ 2,3 m) e a argola de ~1,6 m pende da ponta, com vão sob ela (sem pé no chão)", () => {
+    const v = verts("laco");
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(2.3);
+    expect(span(v)).toBeGreaterThanOrEqual(3.5);
+    // a argola: vértices entre 0,35 e 1,0 m acima do chão e afastados do pé da vara, e nada dela toca o chão
+    const ring = v.filter((p) => p.h > 0.35 && p.h < 1.0 && Math.hypot(p.dx, p.dz) < 4.5);
+    expect(ring.length).toBeGreaterThan(20);
+  });
+
+  it("marca: travessa de 4 m, e a silhueta passa de 4 m de ponta a ponta com as tiras penduradas abaixo dela", () => {
+    const v = verts("marca");
+    expect(span(v.filter((p) => p.h > 3))).toBeGreaterThanOrEqual(4);
+    // as tiras são compridas: entre 0,6 e 1,5 m do chão a silhueta é mais larga que o poste sozinho (0,5 m na diagonal)
+    expect(span(v.filter((p) => p.h > 0.6 && p.h < 1.5))).toBeGreaterThanOrEqual(1.5);
+  });
+
+  it("jirau: piso grosso a ~2,7 m sobre quatro estacas afastadas, com 2 m ou mais de vão de papel no meio embaixo", () => {
+    const v = verts("jirau");
+    expect(span(v.filter((p) => p.h > 2.3 && p.h < 2.8))).toBeGreaterThanOrEqual(3.5);
+    // sob o piso, no miolo (a menos de 1 m do centro), não há nada entre 0,3 e 2,2 m
+    expect(v.filter((p) => p.h > 0.3 && p.h < 2.2 && Math.hypot(p.dx, p.dz) < 1)).toHaveLength(0);
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(3.5); // os montantes da escada passam do piso
+  });
+
+  it("colmeia: o cesto é mais largo que alto (≤ 1,3 m de altura) e o resto é só um tronco morto fino ao lado", () => {
+    const v = verts("colmeia");
+    const hive = v.filter((p) => p.h > 0.75 && p.h < 2.2 && Math.hypot(p.dx, p.dz) < 1.1);
+    expect(hive.length).toBeGreaterThan(40);
+    const wide = span(hive);
+    const tall = Math.max(...hive.map((p) => p.h)) - Math.min(...hive.map((p) => p.h));
+    expect(wide).toBeGreaterThan(tall);
+    expect(tall).toBeLessThanOrEqual(1.4);
+    // nada de monólito: acima de 2,3 m só o tronco fino, de 0,6 m de largura no máximo
+    expect(span(v.filter((p) => p.h > 2.3 && p.h < 3.3))).toBeLessThanOrEqual(1.2);
+  });
+
+  it("ossada: galhada larga de alce (4 m ou mais) acima de uma fileira de costelas", () => {
+    const v = verts("ossada");
+    expect(span(v.filter((p) => p.h > 1.5))).toBeGreaterThanOrEqual(3);
+    expect(span(v)).toBeGreaterThanOrEqual(4);
+    expect(Math.max(...v.map((p) => p.h))).toBeGreaterThanOrEqual(2.5);
   });
 });

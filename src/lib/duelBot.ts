@@ -39,7 +39,12 @@ export type DuelResult = {
   /** Dano que o bot deu na cabeça (acerto crítico) e a parte dele que caiu com o dragão segurando a pose (`isHolding`). */
   headDamage: number;
   holdHeadDamage: number;
+  /** Cada rasante do duelo, na ordem: a espera sorteada depois do aviso (s) e se ele acertou o bot (por golpe, não por vitória). */
+  swoops: SwoopLog[];
 };
+
+/** Um rasante do duelo: a espera (`hold`) que o dragão sorteou e se o golpe levou o bot. */
+export type SwoopLog = { hold: number; hit: boolean };
 
 /** Jogador que acabou o vale (todos os abates e missões) antes do primeiro dragão: o XP que isso soma. */
 export function valleyXp(kinds: readonly ActorKind[]): number {
@@ -121,9 +126,16 @@ export function botDuel(round: number, seed: number, load: Loadout, skill: BotSk
   let maxHit = 0;
   let headDamage = 0;
   let holdHeadDamage = 0;
+  const swoops: SwoopLog[] = [];
+  let prevMode = s.dragon.mode;
+  let swoopHold = 0;
   const steps = Math.round(DUEL_LIMIT_SECONDS / DT);
   for (let i = 0; i < steps && s.status === "playing"; i++) {
     step(s, bot(s), DT);
+    // um rasante começa no aviso (a espera já está sorteada) e acaba quando a cabeça deixa o voo
+    if (s.dragon.mode === "swoopTell" && prevMode !== "swoopTell") swoopHold = s.dragon.hold;
+    if (prevMode === "swoop" && s.dragon.mode !== "swoop") swoops.push({ hold: swoopHold, hit: s.dragon.struck });
+    prevMode = s.dragon.mode;
     for (const e of s.events) {
       if (e.type === "hurt") {
         damage += e.dmg;
@@ -137,7 +149,9 @@ export function botDuel(round: number, seed: number, load: Loadout, skill: BotSk
       }
     }
   }
-  return { won: s.status === "won", died: s.status === "lost", seconds: s.time, damage, potions, hits, maxHit, headDamage, holdHeadDamage };
+  // o duelo acabou no meio de um rasante (o bot morreu nele, ou o dragão): ele conta
+  if (prevMode === "swoop") swoops.push({ hold: swoopHold, hit: s.dragon.struck });
+  return { won: s.status === "won", died: s.status === "lost", seconds: s.time, damage, potions, hits, maxHit, headDamage, holdHeadDamage, swoops };
 }
 
 /** Fração da reserva de vida (vida máxima + a cura de todos os frascos) que o duelo consumiu: 0 = intocado, 1 = esgotado. */
