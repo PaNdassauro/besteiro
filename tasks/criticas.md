@@ -1147,3 +1147,83 @@ Notas: Ragnar 9 · Lúcia 8 · Dário 8,5 · Kenji 7,5 · Marina 9 (rodada 13: 8
 | Kenji | MERGE no canto, voltas ímpares, MRT, mip do `SHADE_EDGE`, sondas no `npm test`, custo por passe | nada | não feito |
 | Marina | `?` com nome e distância; abertura explica símbolos | legenda da bússola com o `?` e o nome real; três linhas na abertura (`!`, `o`, `?`, armada, virote, FÔLEGO) | feito |
 | Marina | bolsa, anel do esmagão | ofício e lugar de cada pessoa na bolsa; "SAIA DO ANEL VERMELHO" enquanto o golpe arma | feito |
+
+## Rodada 15 (commit `2f77986`, galeria de 98 prints)
+Notas: Ragnar 9 · Lúcia 8,5 · Dário 8 · Kenji 7,5 · Marina 9 (rodada 14: 9 · 8 · 8,5 · 7,5 · 9).
+**"Ultra bonito"**: não (Lúcia). **"Ultra denso"**: não (Ragnar). Dário CAIU meio ponto: furo de economia.
+
+### Ragnar (mundo aberto) — 9
+- Fechou: densidade pedida (2,1% e p90 57 m; 22 cegos) e totem visto de dentro da mata (95, 96). O 15 melhorou
+  ("papel com curvas em tracinho, não as lajes pretas").
+- Seguem os três travões: lobo da orla só olhos (41: x660–690 y355–377); cortina do 22; relógio parado (55 diz
+  "17h14 · crepúsculo" com chão de meio-dia; cruzamento invisível).
+- **Regressão**: 07, lobos de perto em papel cheio "como fantasmas" (x320–480 y380–560; x995–1185 y430–610).
+- **Régua**: `denseTrees` é honesta (furo pequeno: bétula nasce a 3 m da água e o teste só olha pinheiro).
+  `ringSigns` é "meio maquiagem": o portal conta a 60 m e no 78 (44 m) não lê; os prints sustentam 36 m (25 cegos,
+  5·7·6·1·0·0·6). Sem o cume: 29, com 10 na faixa −220..−140 (limite 8): "só fecha porque 16 pedras do mesmo lugar
+  contam como 16 sinais". No corte só do que paga: 11·16·5·7·3·9·11 = 62 (sem o cume 80): o oeste segue cego pra
+  quem procura o que rende.
+- **Pra "ultra denso"**: (1) canoa reconhecível a 8 m (86); (2) alforje visível a 8 m (37, 98); (3) moinho com pás a
+  60 m (97, 58); (4) portal visível a 44 m ou alcance cortado pra 36 m na régua; (5) ossada (90) e jirau (88) lidos
+  sem legenda. Além da lista: o totem do 96 virou cruz e se confunde com o cruzeiro.
+- **Os 50 achados**: ossadas com a melhor escrita do jogo, mas não apontam pra nada; 17 árvores ocas são "17 frases
+  de mel pra mesma cura"; 3 dos 7 alforjes repetem alvo de outro (medidor de passos → marco 6; contador de aves →
+  achado 17; bordadeira → marco 5).
+
+### Lúcia (direção de arte) — 8,5
+- Subiu por três coisas que se veem: portal a 20, 30 e 36 m ("o melhor ganho da rodada"), totens (91, 72, 95, 96),
+  ar ao longe (15, 31, e sobretudo 77 e 11: a serra virou fundo de papel e as pedras ganharam silhueta). O 30 está
+  resolvido; a colmeia (89) lê; o 48 funciona.
+- **Pior regressão: gaiola vermelha no lobo que arma o golpe**, de dia (42: x240–465 y375–720; na gal14 era preto)
+  e de noite (07: borda vermelha x750–950 e duas lajes de papel). "O olho de uma célula funciona; a borda tem que
+  sair do vermelho."
+- Peças ilegíveis: 98 (alforje não aparece; manchas de papel flutuam; "o pior da galeria"), 86 (não há canoa),
+  97 (torre com bico).
+- Não resolvido: lobo na orla (41, 63: tiques vermelhos sem corpo, a contratroca não aparece); tarde no 46 (0,9% de
+  pixels) e no 55; barra do 44; portal a 44 m (78); ladrilho do 71 e laje do 14.
+- Ar ao longe: melhora, com ressalva: "a curva precisa ser linha contínua seguindo a encosta; tracinho solto parece
+  papel sujo" (15: x0–480 y120–400).
+- Vermelho novo sem dono: 33 (x648–656 y520–532), 89 (x1165–1173 y243–255), 96 (x590–597 y543–555), 85 (x695–703
+  y332–344), 22 (x550–557 y288–300), 88 (x1192–1200 y233–243). O fogo do 15 são dois tiques sem forma de fogo.
+
+### Dário (sistemas) — 8 (caiu)
+- Bate: rasante perde 2,2% / 0% / 0% dos golpes; maior subida de vértebra 0,32 m.
+- **Furo mais grave: o mel é poção disfarçada e está fora do modelo.** 23 colmeias × 10 = 230 de vida (5,1 poções);
+  `economy.test.ts` conta `CARNE_HEAL` e não `MEL_HEAL`. Com o mel, a razão vai a 1,509 e 1,567 (teto 1,37).
+- O salto agora é de lado: vértebra anda até 2,32 m num quadro (`pushOutOfRing` teleporta no chão; a medida de
+  0,44 m só olhava altura).
+- De costas numa pedra o abrigo continua: 4,1% de golpes perdidos (meta 3%) e 216 de 672 rasantes terminam longe do
+  alvo (sem o anel, 40): o dragão para de cara na pedra.
+- Vão de 40° só no papel: os marcos a 70° e 96° têm o topo abaixo do chão do cume; de dentro o vão visível é de 79°.
+- O contador na rodada 9 sozinha fica em ~1,8× (o 2,4–2,9× é das rodadas 5 a 9 somadas).
+- Ouro antes do dragão só fecha pra quem limpa tudo e não compra poção.
+- **Pra 9**: (1) mel no modelo e razão ≤ 1,37 (cortar mel ou abrir ralo, sem mexer no teto); (2) de costas nas 12
+  pedras a 33,9 m: perdidos ≤ 3% e rasantes curtos ≤ baseline + 5 pontos; (3) nenhuma vértebra anda mais de 0,6 m
+  num quadro; (4) teste do vão com visada (do centro e de 0,7 do raio); (5) ouro antes do dragão com 70% dos achados
+  e abates e metade das poções; (6) contador ≥ 2× por golpe em cada rodada de 5 a 9, separada. Retira a exigência de
+  crescer da 3 à 9 ("métrica ruim") e aceita 2,5 em 16 com isso.
+
+### Kenji (engenharia gráfica) — 7,5
+- A favor: cisalhamento do lobo bem corrigido (resíduo: a cauda ainda cisalha e o teste não cobre).
+- **Bugs**: (1) `toneOf` não sabe do `FAR_AIR`: figura a 160 m contra encosta em sombra vira papel sobre papel e
+  some; (2) contratroca por amostra, não por figura: figura maior que ~4 × 4 células sai em anel (borda papel, miolo
+  tinta) e figura metade na orla, metade no campo sai partida; (3) costura do `FAR_AIR` entre 119 e 161 m: a
+  polaridade das curvas inverte célula a célula, em cima da troca do `TerrainLod` (120 m).
+- Sondas fracas: `probeFigure` a 30 m passa só com o aro; `probeFarAir` nunca mede na costura; `probeAccentPeak` sem
+  duas franjas encostadas.
+- `beforeEach` com macrotask é "esparadrapo": calcular mundo e densidade uma vez por arquivo.
+- **Pra 8,5, em ordem**: `toneOf` com `FAR_AIR` + sonda a 160 m; contratroca por figura + sonda 6 × 6; costura +
+  sonda a 120/140/160 m; canto do MERGE e trava de voltas ímpares (feito depois da galeria, `a92b7c2`); pico e
+  `accentRun` no MERGE; MRT; mip no `SHADE_EDGE`; sondas no `npm test`; custo por passe.
+
+### Marina (joga pouco) — 9
+- Gostou: abertura (01: entendeu `!`, `o`, `?`, "armada", "virote"), "SAIA DO ANEL VERMELHO" (28), bolsa (19),
+  portal a 20, 30 e 36 m.
+- Leu: 71 "batente de porta com algo dentro"; 91, 72, 96 "uma cruz alta" (confunde com o cruzeiro); 68, 95 "poste
+  com copo e olho vermelho, torre de vigia"; 73 armadilha; 88 "quiosque"; 74 "placa"; 89 "pilha de cestos"; 90
+  "arbusto de galhos"; 86 nada.
+- Bússola: no 81 o nome sai cortado ("? Cabana do… · 435 m") e há três `?` sem saber qual é qual.
+- Mais perdida: 98 (tela preta com manchas), 07 (lobos como borrões pálidos e uma coisa contornada de vermelho),
+  15 (vale virou papel com tracinhos, "neblina"). Piores que na gal14: 07, 15, 31, 78, totem em cruz.
+- **Pra 9,5**: totem sem cara de cruz; corpo da forca claro contra o céu; 98 com chão reconhecível; 07 de volta ao
+  lobo contornado com olho grande; vale distante com forma, não chuvisco; `?` sem nome cortado e ligado a um `?`.

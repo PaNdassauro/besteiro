@@ -190,7 +190,7 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - HUD (Marina, Dário)
     - [x] `?` da bússola com nome e distância; abertura explica `!`, `o`, `?`, "armada", "virote", FÔLEGO; bolsa com ofício
           e lugar; "SAIA DO ANEL VERMELHO"; rosnado de trás com ganho cheio e lado (`growlMix`)
-- [ ] Galeria da rodada 15 e personas de novo; PR atualizado (sem merge: precisa de permissão).
+- [x] Galeria da rodada 15 e personas de novo; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".
