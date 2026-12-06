@@ -112,7 +112,9 @@ CFG
   (cd "$WT" && node tools/sonda.mjs) < /dev/null || falha "sondas do filtro"
   if [ "$2" = 1 ]; then
     echo "pre-push: orçamento de desenho (o push mexe em src/render)"
-    (cd "$WT" && node tools/orcamento.mjs) < /dev/null || falha "orçamento de desenho"
+    # --sem-passes: a tabela de custo por passe é só informação e leva minutos (20 quadros × 5 cenas em CPU de software):
+    # com ela o hook passava do tempo que o GitHub segura a conexão SSH ociosa e o push caía depois de tudo verde
+    (cd "$WT" && node tools/orcamento.mjs --sem-passes) < /dev/null || falha "orçamento de desenho"
   fi
   echo "pre-push: commit $curto ok em $(($(date +%s) - inicio))s"
 
