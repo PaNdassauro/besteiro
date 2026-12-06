@@ -1200,6 +1200,11 @@ const HIND_REST: readonly [number, number] = [0.5, -0.75]; // coxa, jarrete
 const FRONT_REST: readonly [number, number] = [0.04, -0.04];
 const FRONT_X = 0.17; // afastamento das patas (o vão entre elas lê-se de frente)
 const HIND_X = 0.16;
+const FRONT_Z = -0.32; // posição z das patas no corpo
+const HIND_Z = 0.4;
+const NECK_BASE_Y = 0.1;
+/** Quanto a pata inteira alcança abaixo do quadril (a altura que o corpo sobe quando ela cresce). */
+const LEG_REACH = 0.675;
 
 // crânio e orelhas, no espaço da junta do pescoço (o teste lê estes números e a malha)
 const SKULL_Y = -0.07;
@@ -1251,6 +1256,14 @@ export const WOLF_WIDE = { from: 12, to: 24, k: 2.4 } as const;
  * cabeça. Os olhos descontam, pra não crescerem junto (ver `EYE_K`).
  */
 export const HEAD_FAR = 0.6;
+/**
+ * Silhueta do lobo ao longe (rodada 18; todos de 0 a 1 pela mesma rampa do alargamento, só do desenho): a 30 m a célula
+ * tem ~0,4 × 0,67 m e o lobo de lado era uma laje de 12 × 3 sem cabeça nem patas. Em vez de esticar tudo num eixo só,
+ * exagera-se o que nomeia o bicho: cabeça erguida acima do dorso com o focinho pra baixo (`lift`, `drop`), patas mais
+ * altas (`leg`, escala em y E z juntas: o joelho gira em x e escala desigual no pai cisalharia) e mais grossas só de lado
+ * (`lowerZ`, no joelho, que não tem filho) e mais afastadas (`spread`: o vão de barriga), cauda grossa e comprida (`tail`).
+ */
+export const WOLF_FAR = { lift: 0.3, drop: 0.45, leg: 1.3, spread: 0.12, lowerZ: 1.6, tail: 1.5 } as const;
 const ramp = (a: number, b: number, x: number): number => {
   const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
   return t * t * (3 - 2 * t);
@@ -1428,7 +1441,7 @@ function wolfBlueprint(): Blueprint {
   const joints: JointDef[] = [
     { name: "body", parent: "root", pos: [0, BODY_Y, 0] },
     // (a base do pescoço desfaz o alargamento lateral do corpo: daqui pra frente só há rotação, sem cisalhamento)
-    { name: "neckBase", parent: "body", pos: [0, 0.1, -0.48] },
+    { name: "neckBase", parent: "body", pos: [0, NECK_BASE_Y, -0.48] },
     { name: "neck", parent: "neckBase", pos: [0, 0, 0] },
     { name: "jaw", parent: "neck", pos: [0, -0.17, -0.42] },
     { name: "eyes", parent: "neck", pos: [0, -0.05, -0.44] },
@@ -1438,10 +1451,10 @@ function wolfBlueprint(): Blueprint {
     // rotação nos dois eixos no filho é cisalhamento; rodada 17)
     { name: "tailBase", parent: "body", pos: [0, 0.14, 0.56] },
     { name: "tail", parent: "tailBase", pos: [0, 0, 0] },
-    { name: "legFL", parent: "body", pos: [-FRONT_X, frontY, -0.32] },
-    { name: "legFR", parent: "body", pos: [FRONT_X, frontY, -0.32] },
-    { name: "legHL", parent: "body", pos: [-HIND_X, hindY, 0.4] },
-    { name: "legHR", parent: "body", pos: [HIND_X, hindY, 0.4] },
+    { name: "legFL", parent: "body", pos: [-FRONT_X, frontY, FRONT_Z] },
+    { name: "legFR", parent: "body", pos: [FRONT_X, frontY, FRONT_Z] },
+    { name: "legHL", parent: "body", pos: [-HIND_X, hindY, HIND_Z] },
+    { name: "legHR", parent: "body", pos: [HIND_X, hindY, HIND_Z] },
     { name: "kneeFL", parent: "legFL", pos: [0, -W_UP, 0] },
     { name: "kneeFR", parent: "legFR", pos: [0, -W_UP, 0] },
     { name: "kneeHL", parent: "legHL", pos: [0, -W_UP, 0] },
@@ -1592,18 +1605,23 @@ function poseWolf(j: Joints, p: Pose): void {
   const l = ss((a - 0.6) / 0.4); // bote
   const open = ss((a - 0.55) / 0.45);
 
-  j.body.position.set(0, BODY_Y + 0.03 * mv * Math.cos(2 * phase) + 0.006 * breath * k - 0.25 * c * (1 - l) - 0.03 * l, -0.45 * l - 0.05 * hurt);
+  // ao longe (rampa do alargamento do corpo) o desenho exagera cabeça, patas e cauda: ver `WOLF_FAR`
+  const far = Math.min(1, Math.max(0, (Math.max(1, p.wide) - 1) / (WOLF_WIDE.k - 1)));
+  const legK = 1 + (WOLF_FAR.leg - 1) * far;
+  j.body.position.set(0, BODY_Y + LEG_REACH * (legK - 1) + 0.03 * mv * Math.cos(2 * phase) + 0.006 * breath * k - 0.25 * c * (1 - l) - 0.03 * l, -0.45 * l - 0.05 * hurt);
   j.body.rotation.set(-0.03 * Math.sin(2 * phase) * mv - 0.12 * c + 0.3 * l + 0.25 * hurt, 0.06 * sn * mv, 0);
 
   // espreitando, o corpo gira de lado (`flank`) e só a cabeça segue o alvo (`look` em relação ao corpo antes do giro)
   const head = Math.min(WOLF_HEAD_TURN, Math.max(-WOLF_HEAD_TURN, p.look - p.flank)) * k;
   j.neck.rotation.set(
-    -0.05 * Math.sin(2 * phase) * mv - 0.1 * c + 0.25 * l + 0.3 * hurt + 0.03 * Math.sin(p.time * 1.1) * k,
+    -0.05 * Math.sin(2 * phase) * mv - 0.1 * c + 0.25 * l + 0.3 * hurt + 0.03 * Math.sin(p.time * 1.1) * k - WOLF_FAR.drop * far * k,
     0.12 * Math.sin(p.time * 0.6) * (1 - mv) * (1 - a) * k - 0.06 * sn * mv + head,
     0,
   );
   j.jaw.rotation.set(-0.65 * open - 0.5 * hurt - 0.25 * d, 0, 0);
   // cauda erguida (aparece de frente, acima do dorso): sobe um pouco mais correndo, cai no bote e na morte
+  j.neckBase.position.y = NECK_BASE_Y + WOLF_FAR.lift * far * k;
+  j.tail.scale.setScalar(1 + (WOLF_FAR.tail - 1) * far);
   j.tail.rotation.set(-0.35 + 0.4 * l - 0.1 * mv + 0.9 * d, 0.2 * Math.sin(p.time * 1.3) * (1 - 0.5 * mv) + 0.15 * sn * mv, 0);
 
   // olhos em acento: crescem com a distância à câmera; apagam no corpo caído
@@ -1636,6 +1654,14 @@ function poseWolf(j: Joints, p: Pose): void {
   // pares diagonais: dianteira esquerda com traseira direita
   // caído, as patas se juntam ao corpo (o bicho deitado não pode ficar mais alto que 45% da altura)
   const sq = 1 - 0.5 * d;
+  const spread = WOLF_FAR.spread * far;
+  const lowZ = 1 + (WOLF_FAR.lowerZ - 1) * far;
+  for (const leg of ["FL", "FR", "HL", "HR"]) {
+    j[`leg${leg}`].scale.set(1, legK, legK);
+    j[`knee${leg}`].scale.set(1, 1, lowZ);
+  }
+  j.legFL.position.z = j.legFR.position.z = FRONT_Z - spread;
+  j.legHL.position.z = j.legHR.position.z = HIND_Z + spread;
   j.legFL.position.x = -FRONT_X * sq;
   j.legFR.position.x = FRONT_X * sq;
   j.legHL.position.x = -HIND_X * sq;

@@ -4,7 +4,7 @@
 import * as THREE from "three";
 import { mergeCells, type MergeCell } from "../lib/farMerge";
 import { BAYER4, SUB_X, SUB_Y } from "../lib/glyphShape";
-import { COUNTER, ACCENT_TINT, accentCell, accentPeak, ACCENT_SOLID, accentCompact, BAR_GLYPH, FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PAPER_SNAP, PREP_A, type Frame } from "./obra";
+import { COUNTER, ACCENT_TINT, accentCell, gridFor, accentPeak, ACCENT_SOLID, accentCompact, BAR_GLYPH, FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PAPER_SNAP, PREP_A, type Frame } from "./obra";
 
 export type ProbeMiss = { rows: string[]; x: number; y: number; glsl: boolean; ts: boolean };
 /** `blocks`: em quantas células o shader respondeu "bloco" (se der 0 ou todas, a sonda não provou nada). */
@@ -546,7 +546,16 @@ export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAre
  * Cena mínima da figura ao longe: chão de papel, um paredão de tinta a `dist + gap` m e uma figura escura (caixa de
  * `w` × `h` m, com a marca de figura no passe de geometria) a `dist` m, de frente pra câmera.
  */
-function figureScene(dist: number, gap: number, w: number, h: number, wallTone: "ink" | "paper" | "half" = "ink"): { scene: THREE.Scene; camera: THREE.PerspectiveCamera; body: THREE.Mesh; dispose: () => void } {
+function figureScene(
+  dist: number,
+  gap: number,
+  w: number,
+  h: number,
+  wallTone: "ink" | "paper" | "half" = "ink",
+  // onde ficam as figuras (x do mundo, m) e a largura do paredão: uma no meio, a não ser na sonda da tela larga
+  xs: readonly number[] = [0],
+  wallW = 60,
+): { scene: THREE.Scene; camera: THREE.PerspectiveCamera; body: THREE.Mesh; bodies: THREE.Mesh[]; dispose: () => void } {
   const scene = new THREE.Scene();
   const paper = markGroundColor(new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace) }));
   const ink = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.02, 0.02, 0.02, THREE.LinearSRGBColorSpace) });
@@ -555,23 +564,26 @@ function figureScene(dist: number, gap: number, w: number, h: number, wallTone: 
   ground.userData.geoMaterial = GROUND_GEO_MATERIAL;
   // "half": a divisa (orla e campo): metade esquerda do paredão em tinta, metade direita em papel
   const half = wallTone === "half";
-  const wallGeo = new THREE.PlaneGeometry(half ? 30 : 60, 14);
+  const wallGeo = new THREE.PlaneGeometry(half ? wallW / 2 : wallW, 14);
   const wall = new THREE.Group();
   for (const side of half ? [-1, 1] : [0]) {
     const m = new THREE.Mesh(wallGeo, wallTone === "paper" || side === 1 ? paper : ink);
-    m.position.set(side * 15, 7, -(dist + gap));
+    m.position.set((side * wallW) / 4, 7, -(dist + gap));
     wall.add(m);
   }
   const bodyGeo = new THREE.BoxGeometry(w, h, 0.6);
-  const body = new THREE.Mesh(bodyGeo, ink);
-  body.position.set(0, h / 2 + 0.3, -dist);
-  body.userData.geoMaterial = FIGURE_GEO_MATERIAL;
-  scene.add(ground, wall, body);
+  const bodies = xs.map((x) => {
+    const body = new THREE.Mesh(bodyGeo, ink);
+    body.position.set(x, h / 2 + 0.3, -dist);
+    body.userData.geoMaterial = FIGURE_GEO_MATERIAL;
+    return body;
+  });
+  scene.add(ground, wall, ...bodies);
   const camera = new THREE.PerspectiveCamera(72, 1280 / 720, 0.1, 1400);
   camera.position.set(0, 1.7, 0);
   camera.lookAt(0, 1.2, -dist);
   camera.updateMatrixWorld(true);
-  return { scene, camera, body, dispose: () => (groundGeo.dispose(), wallGeo.dispose(), bodyGeo.dispose(), paper.dispose(), ink.dispose()) };
+  return { scene, camera, body: bodies[0], bodies, dispose: () => (groundGeo.dispose(), wallGeo.dispose(), bodyGeo.dispose(), paper.dispose(), ink.dispose()) };
 }
 
 /**
@@ -654,6 +666,58 @@ export function probeFigure(renderer: THREE.WebGLRenderer, obra: ObraPass): FarA
         const where = wallTone === "ink" ? "contra tinta" : wallTone === "paper" ? "contra papel" : "sobre a divisa tinta/papel";
         checks.push({ name: `contratroca: figura de ${cw} × ${ch} células a 30 m ${where}, sem aro, ${want}`, ok, detail: `${paperCells} células de papel e ${inkCells} de tinta dentro da caixa (${x1 - x0 + 1} × ${y1 - y0 + 1})${ok ? "" : `\n${lines.join("\n")}`}` });
       }
+    }
+    // tela larga (ver a caixa de figura em FIG_INIT): 1920 × 1080 com célula de 7 px dá 457 colunas. O paredão é de
+    // PAPEL no meio e de tinta só nas pontas (aquém da coluna 60 e além da 330): a figura da coluna 400 está contra
+    // tinta e sai em papel; a da 228, contra papel, segue tinta. Com a caixa em coordenada absoluta de 8 bits a
+    // coluna saturava em 255, a figura da 400 votava pelo anel da coluna 255 (papel) e ficava tinta sobre tinta.
+    // Controle: sem a contratroca (`puppet` 0) todas ficam em tinta: o papel medido é dela
+    {
+      renderer.setSize(1920, 1080, false);
+      obra.setSize(1920, 1080, 7);
+      const wide = gridFor(1920, 1080, 7);
+      const cellW = 1920 / wide.cols;
+      const perM = 540 / Math.tan((36 * Math.PI) / 180) / 30;
+      const xOf = (col: number): number => ((col - wide.cols / 2) * cellW) / perM;
+      const wantCols = [20, 228, 400, 440];
+      const t = figureScene(30, 4, (6 * cellW) / perM, (6 * 7) / perM, "paper", wantCols.map((c) => xOf(c + 0.5)), 140);
+      const inkMat = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.02, 0.02, 0.02, THREE.LinearSRGBColorSpace) });
+      const panels = [[-70, xOf(60)], [xOf(330), 70]].map(([x0, x1]) => {
+        const geo = new THREE.PlaneGeometry(x1 - x0, 14);
+        const m = new THREE.Mesh(geo, inkMat);
+        m.position.set((x0 + x1) / 2, 7, -33.9);
+        t.scene.add(m);
+        return geo;
+      });
+      const count = (): { paper: number; ink: number; col: number }[] => {
+        const { data, cols, rows } = obra.probeCells(renderer, t.scene, t.camera, { ...DAY, figures: false });
+        return t.bodies.map((body) => {
+          const box = new THREE.Box3().setFromObject(body);
+          const a = new THREE.Vector3(box.min.x, box.min.y, box.max.z).project(t.camera);
+          const b = new THREE.Vector3(box.max.x, box.max.y, box.max.z).project(t.camera);
+          const x0 = Math.ceil((a.x * 0.5 + 0.5) * cols);
+          const x1 = Math.floor((b.x * 0.5 + 0.5) * cols) - 1;
+          const y0 = Math.ceil((a.y * 0.5 + 0.5) * rows);
+          const y1 = Math.floor((b.y * 0.5 + 0.5) * rows) - 1;
+          let paper = 0;
+          let ink = 0;
+          for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) data[(y * cols + x) * 4 + 3] > 127 ? paper++ : ink++;
+          return { paper, ink, col: x0 };
+        });
+      };
+      const on = count();
+      obra.tune({ puppet: 0 });
+      const off = count();
+      obra.tune({ puppet: 1 });
+      t.dispose();
+      inkMat.dispose();
+      for (const g of panels) g.dispose();
+      const show = (list: { paper: number; ink: number; col: number }[]): string => list.map((f) => `col ${f.col}: ${f.paper} papel, ${f.ink} tinta`).join("; ");
+      const flipped = [on[0], on[2], on[3]].every((f) => f.ink === 0 && f.paper >= 16);
+      const ok = flipped && on[1].paper === 0 && on[1].ink >= 16 && on[2].col > 255 && off.every((f) => f.paper === 0 && f.ink >= 16);
+      checks.push({ name: `contratroca em tela larga (${wide.cols} colunas): contra tinta nas colunas 20, 400 e 440 a figura sai inteira em papel; contra papel na 228 segue tinta`, ok, detail: `${show(on)} | sem contratroca: ${show(off)}` });
+      renderer.setSize(1280, 720, false);
+      obra.setSize(1280, 720, 11);
     }
     // figura a 60 m com a encosta em sombra a 220 m por trás: o ar ao longe desenha essa encosta em PAPEL, então o
     // fundo da figura é papel e ela segue tinta. (Com o tom cru da cena, a contratroca a via "contra tinta" e a

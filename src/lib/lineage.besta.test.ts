@@ -29,7 +29,7 @@ type Bot = { name: string; skill: BotSkill; xp: number };
 const BOTS: readonly Bot[] = [
   { name: "perfeito", skill: PERFECT_BOT, xp: PARTIAL_XP },
   { name: "mediano", skill: MEDIAN_BOT, xp: PARTIAL_XP },
-  { name: "lento", skill: SLOW_BOT, xp: FULL_XP },
+  { name: "lento", skill: SLOW_BOT, xp: PARTIAL_XP },
 ];
 
 type Row = { wins: number; longestWin: number };
