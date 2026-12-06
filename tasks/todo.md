@@ -281,7 +281,25 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - Engenharia e HUD (operário)
     - [x] custo relativo por passe no `orcamento`; "[E]" no pé da tela, fora da janela do meio
     - [~] `?` colados na bússola: junta os a menos de 2 colunas (`?3`); os do print 81 estão a 6–9 colunas e não mudam
-  - [ ] Galeria da rodada 17 e personas de novo; PR atualizado (sem merge: precisa de permissão).
+  - [x] Galeria da rodada 17 (109 prints) e personas de novo: 9 · 9 · 8,5 · 8 · 9. "Ultra denso": sim. "Ultra bonito":
+        **não** (noite e mata). PR atualizado (sem merge: precisa de permissão).
+- [ ] Rodada 18: responder às listas da rodada 17 (o pedido só fecha com "ultra bonito: sim")
+  - Filtro (eu, `obra.ts`)
+    - [ ] lobo contra a mata (41, 63): corpo separado da tinta da orla, nenhum olho sem corpo
+    - [ ] noite: bicho com contorno fechado (sem risco de dentro); poça da lanterna em pontilhado que rareia; besta
+          sem ser a maior massa clara (07, 105, 108)
+    - [ ] mata fechada sem ilha de papel solta (37, 98)
+    - [ ] 22 com ≥ 30% da metade de baixo legível; 15 sem a faixa de tracinhos e com contorno nas massas
+    - [ ] Kenji: caixa de figura em 16 bits (sonda em 1920×1080 com `cellH` 7 e controle em 8 bits); histerese limpa
+          quando o quadro fica sem figura
+  - Bichos (operário): lobo com focinho, orelha e rabo (não caixa nem javali); golpe de dia que se aponta num olhar (99)
+  - Peças (operário): canoa nº 5 em chão plano com campo atrás (103) e trava de desnível no teste; forca com céu entre
+    o corpo e o poste (57, 71); marca (74); crânio da ossada (90); lanterna do 89; fiadas do 71, laje do 14, barra do 44
+  - Regras (operário): o lento com XP de 70% de volta ao teste; tabela de um botão por vez; contador ≥ 2,5× em cada
+    rodada e contagem; ≥ 18 de 64 na rodada 8; 3% com 0,5 m; mediano sem +2
+  - Engenharia (operário): `SONDA=obrigatoria` no pre-push; pose de 10 figuras no `orcamento` com teto de 6%; MRT ou a
+    decisão escrita com número; mip no `SHADE_EDGE`
+  - [ ] Galeria da rodada 18 e personas de novo; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

@@ -56,6 +56,10 @@ sondas e, se o push mexe em `src/render` ou no orçamento (ou não dá pra saber
 e remove o worktree, mesmo com Ctrl-C. O `npm install` liga o hook sozinho (script `prepare`: `core.hooksPath`); os
 caminhos da máquina ficam em `.navegador.env` (fora do git). Pular de propósito: `git push --no-verify`. Regra de
 filtro nova entra com a sonda dela.
+O hook leva de 5 a 10 minutos em máquina sem GPU, e o `git push` abre o SSH ANTES dele: sem sinal de vida o GitHub
+fecha a conexão e o push cai depois de tudo verde. Empurre com
+`GIT_SSH_COMMAND="ssh -o ServerAliveInterval=15 -o ServerAliveCountMax=80" git push`. No hook o orçamento roda com
+`--sem-passes` (a tabela de custo por passe é informação, leva minutos e fica pra rodar à mão).
 
 Atalhos de URL do mundo (pra print e depuração): `?go` pula a abertura · `?new` ignora o jogo salvo ·
 `?at=x,z&yaw=&pitch=` põe o besteiro num ponto (sem passar pela colisão) · `?hour=` · `?pal=0..4` · `?cell=` ·

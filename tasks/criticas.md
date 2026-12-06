@@ -1394,3 +1394,97 @@ Rasante rente à pedra 6 (rodada 7, jogador a (−4,4; −33,6)); folga da esfer
 | 282 | (−12,69; 1,50; −34,86) | 5 | 1,49 | 0,388 |
 
 (Tabela tirada antes do último ajuste de `tuning.ts`; a geometria do desvio não mudou depois.)
+
+## Rodada 17 (commit `529f105`, galeria de 109 prints)
+Notas: Ragnar 9 (ficou) · Lúcia 9 (subiu de 8,5) · Dário 8,5 (ficou) · Kenji 8 (subiu de 7,5) · Marina 9 (ficou).
+**"Ultra denso": sim** (Ragnar). **"Ultra bonito": não** (Lúcia). "Dá pra jogar sem ajuda": sim (Marina). "O sistema se
+sustenta": não (Dário). "Um engenheiro sênior aprovaria": não (Kenji; "consertada a caixa em 8 bits, sim").
+
+### Ragnar (mundo aberto) — 9
+- Fechou: cruzamento (49b: duas beiras até a placa, X apontável); grão do fim de tarde (49); combate de noite (100:
+  braseiro em bloco, golpe em traço na arma); ossada (90); canoa (86, 104). Densidade reproduzida, idêntica à da
+  rodada 16 (0,50%, 15 cegos, 16 sem o cume; só o que paga sem o cume 1,44%, 43 cegos, p90 56 m).
+- Aberto: lobo da orla (41: laje de tinta com um olho embaixo da mira; 63: olhos sem corpo; "106 e 107 leem, mas são
+  laboratório: não contam como mundo"). 22: a estrada aparece em dois traços, mas o chão segue preto em ~95% da metade
+  de baixo. 15: sobra a faixa de tracinhos (0–1280, 140–210) e o vale (200–540) virou papel vazio, sem as massas.
+- **Piorou**: a canoa do 103 não está no quadro. (Conferido depois: a câmera está no ponto certo; a canoa nº 5 fica
+  3 m morro acima, a 7 m, e cai no alto do quadro contra a mata. É a peça que está mal posta, não o print.)
+- Marca (74) não lê; forca a 32 m (71) sem corpo distinguível, no 57 lê em parte; lobos de noite (07) sopa de traços;
+  trilha de noite (105): a poça da lanterna é uma mancha de papel e a trilha não aparece nela.
+- Pra subir: (1) lobo na orla no 41 e no 63, ≥ 4×2 células, cabeça, dorso e patas, separado da tinta, nenhum par de
+  olhos sem corpo; (2) 22 com ≥ 30% da metade de baixo legível (chão e casas, não só a estrada); (3) canoa do 103 no
+  quadro e reconhecível; (4) 15 com contorno próprio em cada massa, sem a faixa de tracinhos e sem vale vazio; (5)
+  três tiras da marca a 8 m, cabeça e pernas do enforcado a 32 m; (6) lobos de noite com contorno fechado e trilha
+  apontável dentro da poça da lanterna.
+
+### Lúcia (direção de arte) — 9 (subiu)
+- Fechou: vermelho sem dono (88, 85, 15, 96); trapézio do 84 e "[E]" no pé da tela; réguas do 15; 49b ("a melhor cena
+  nova"); grão às 16h32 (49); canoas (86, 102, 104); lobos de dia em campo aberto (06); olho de noite numa célula
+  (07, 108); golpe em traço distinto do fogo em bloco (100).
+- Aberto, pesa alto: lobo na orla (41: laje com uma célula vermelha; 63: dois olhos sem corpo; 106 e 107: caixa com
+  pernas, falta focinho, orelha e rabo). Noite: corpo dos lobos é sopa de traços (07, 108); **a besta virou laje de
+  papel** (x610–1010 y530–720), a maior massa clara de todo quadro noturno (07, 75, 100, 101, 105, 108); a poça da
+  lanterna do 105 é outra laje (x120–660 y540–720): "as duas juntas ocupam um quarto da tela e leem como neve".
+- Pesa médio: canoa do 103 fora do quadro; forca do 57 ainda moldura; marca (74) não lê; ossada (90) pesada; vermelho
+  do 89 (x1165–1173 y243–255) sem forma de lanterna; ilhas de papel (37, 98); ladrilho do 71; laje do 14; barra do 44.
+- "Ultra bonito: não. A noite (07, 105, 108) e a mata (41, 63, 37, 98) ainda viram ruído ou laje; de dia em campo
+  aberto já está perto."
+- Pra subir: (1) lobo contra a mata, corpo separado do fundo com ≥ 4×2 células e focinho ou orelha, sem vermelho fora
+  de um corpo; (2) noite: lobo com contorno fechado que se nomeia sem legenda, poça da lanterna em pontilhado que
+  rareia (não laje), besta com miolo em tinta ou hachura sem ser a maior massa clara; (3) mata fechada sem ilha de
+  papel solta de forma reconhecível; (4) forca, marca e canoa nomeadas sem legenda, canoa do 103 no quadro dela;
+  (5) toda célula vermelha a ≤ 2 células de fogo, olho ou arma (89); (6) fiadas do 71 como alvenaria (junta
+  desencontrada), nenhuma laje ou barra no ar (14, 44).
+
+### Dário (sistemas) — 8,5
+- Fechou: teto da economia com folga (1,3213 / 1,3305 contra 1,35; "fechou de novo por preço, é o segundo aumento
+  seguido"); corpo fora da pedra (0,499 m com `spineRadius`); curva com 3 reforços sem subir mais de +1; jogador de
+  70% com XP de 70% (16 16 16 11 11 12 12 8 10); meta antiga do contador (16 de 64 na rodada 8, sem folga).
+- **Aberto, pesa mais que tudo**: o lento que não limpa o vale saiu do teste. Com XP de 70% ele faz 16 16 7 8 7 4 2 3 1
+  (perde 9 na rodada 3); o teste dá a ele o XP do vale inteiro (`lineage.besta.test.ts:17-19`). "A régua ficou mais
+  fácil exatamente pra quem mais importa."
+- Cinco botões de uma vez (`roundDamage`, `roundHaste`, `roundTell`, `PERK`, `dragonHp`): "ninguém sabe qual botão
+  consertou o quê". `dragonHp` 4800 → 4750 porque a vitória levava 112 s e o teto do teste é 110 s: botão mexido pra
+  caber no teste.
+- Contador ≥ 2,5× por golpe: não. Menor razão por rodada (64 sementes): 5: 2,75× · 6: 2,34× · 7: 3,73× · 8: 2,32× ·
+  9: **2,07×**. Mediano de 70% sobe +2 na 9 (`it.fails`, pesa pouco). De costas na pedra 3,2% (`it.fails`, pesa pouco).
+  No print 99 o aviso de golpe é um traço fino entre outros vermelhos.
+- "O sistema se sustenta: não."
+- Pra subir: (1) o lento com XP de 70% no teste: ≥ 12 em 16 na rodada 1, ≥ 2 na 9, nenhuma queda > 6, ou uma trava de
+  nível ou equipamento antes da rodada 3 declarada e testada; (2) um botão por vez: tabela em `tasks/` com cada um
+  dos cinco sozinho contra as curvas dos três bots, e `dragonHp` justificado com vitória ≤ 105 s; (3) contador ≥ 2,5×
+  em cada rodada de 5 a 9 e em cada contagem de 0,15 a 0,3 s; (4) ≥ 18 de 64 na rodada 8; (5) ≤ 3% com esfera ≤ 0,5 m
+  no mesmo teste, sem `it.fails`; (6) mediano de 70% sem subir mais de +1, sem `it.fails`.
+
+### Kenji (engenharia gráfica) — 8 (subiu)
+- Fechou: contratroca por figura inteira (`FIG_INIT`, `FIG_GROW`, `FIG_VOTE`; voto só da caixa, histerese, sondas
+  2×5, 5×5 e 20×9 medem o que devem, custo 1,3 a 3,9%); FINAL com uma leitura (`ACCENT` na resolução de célula);
+  custo por passe (`onPass`); `GLOW_FAR` pela distância de verdade; `TELL` com `visible = false`; tampa do osso;
+  folga do orçamento 0,9%.
+- **Bug novo, quebra**: a caixa de figura grava coluna e linha como `c / 255` num alvo RGBA8. Acima de 255 colunas
+  (janela com mais de ~1.690 px CSS; 1920 dá 290; com `cellH` 7 passa já em 1280) a caixa satura e a figura do terço
+  direito troca, ou não troca, à toa. As sondas rodam em 1280 com `cellH` 11 (193 colunas) e não pegam.
+- Histerese velha: sem figura no quadro o `votePrev` não é trocado e a próxima figura herda um voto antigo.
+- Sondas no `npm test`: em parte. Sem `.navegador.env` o teste é pulado (`skipIf`): falha em aberto.
+- MRT não feito (geometria: 12,7 a 16,5% do quadro no SwiftShader); mip no `SHADE_EDGE` não feito.
+- "Um engenheiro sênior aprovaria: não, ainda. Consertado isso [a caixa em 8 bits], sim."
+- Pra subir: (1) caixa em 16 bits: sonda em 1920×1080 com `cellH` 7, figuras nas colunas 20, 260 e 400 contra tinta,
+  100% papel nas três, e o controle em 8 bits falha; (2) `SONDA=obrigatoria` no pre-push e no CI: pular vira falha;
+  (3) MRT (geometria ≤ 3% na tabela, `probePrep` byte a byte) ou a decisão escrita com número; (4) pose com 10
+  figuras entre 25 e 60 m no `orcamento`, teto de 6% pra contratroca; (5) quadro sem figura e depois com figura dá o
+  mesmo voto de um começo a frio; (6) mip no `SHADE_EDGE` com ≤ 2 leituras e a parte dele no PREP medida.
+
+### Marina (joga pouco) — 9
+- Fechou: canoa é barco (86, 104); besta de noite é objeto sólido na mão; cruzamento (49b: "o print mais claro da
+  galeria"); golpe de noite (100); "[E]" no pé da tela.
+- Aberto, pesa: **golpe de dia (99)**: uma barra vermelha em pé à direita (x840–850 y308–332) "pode ser arma ou
+  fogo", riscos vermelhos num corpo à esquerda; "de dia ainda não sei quem vai me bater". Forca (71, 57) "batente de
+  porta com algo escuro dentro". 15: faixas de tracinhos "leem como chuva ou marola". Lobo: 42 tem a coisa alta que
+  parece urso (x770–960 y170–550) e dois olhos sem corpo (x320–380 y695–720); 41 laje com ponto vermelho; em campo
+  aberto a 20 m "parece mais um javali", a 45 m "um tijolinho". Lobos de noite: sopa de traços. Marca (74) não acha;
+  ossada (90) sem crânio.
+- "Dá pra jogar sem ajuda: sim."
+- Pra subir: (1) golpe de dia: apontar o único bandido armando num olhar, nenhuma barra vermelha em pé que não seja
+  arma; (2) lobo contra a mata a 20–30 m dito "lobo", com cabeça, dorso e quatro patas; (3) forca a 30 m com boneco,
+  cabeça, pernas e céu entre ele e o poste; (4) 15 sem faixas de tracinho no terço de cima, morros com contorno;
+  (5) contar os lobos de noite pelo corpo; (6) marca achada sozinha a 8 m e crânio da ossada.

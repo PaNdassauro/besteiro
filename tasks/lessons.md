@@ -241,4 +241,5 @@
   `cacheDir` próprio.
 - **Hook de pre-push tem prazo: o da conexão.** O `git push` abre o SSH ANTES de rodar o hook; se o hook passa de
   alguns minutos o GitHub fecha a conexão ociosa e o push cai depois de tudo verde. Medida informativa e lenta (a
-  tabela de custo por passe) não mora no hook: `orcamento.mjs --sem-passes` ali, a tabela completa à mão.
+  tabela de custo por passe) não mora no hook: `orcamento.mjs --sem-passes` ali, a tabela completa à mão. E o push
+  vai com `ServerAliveInterval` (o hook sozinho ainda leva ~9 min com a máquina ocupada).
