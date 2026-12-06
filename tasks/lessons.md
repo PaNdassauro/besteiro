@@ -185,3 +185,8 @@
   mudanças são defensáveis, mas vão escritas ao lado do número, com o número da régua antiga, e quem julga é o crítico.
 - **Teto de teste que depende de proporção envelhece.** "Menos da metade das peças é recortada" quebrou com 50 miúdos
   novos sem que nada estivesse errado. Trava o que a regra quer dizer (construção não vira recorte), não uma fração.
+- **Print de luta não é comparável quadro a quadro.** Vi dois lobos em papel cheio no 07 novo e "consertei" a
+  contratroca pra não valer de noite. O controle negativo mostrou que a regra nem dispara de noite (`puppet` é zero): a
+  diferença pro 07 antigo era o instante da luta (lobos mais perto), não a regra. Antes de culpar a mudança, rode o
+  controle com e sem ela. O conserto foi desfeito; o que o quadro mostra de verdade (lobo que não está armando golpe,
+  de perto e de noite, sai em papel) é comportamento da rodada 14 e fica anotado pros críticos.
