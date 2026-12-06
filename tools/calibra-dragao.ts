@@ -10,7 +10,7 @@ import { botDuel, loadoutAt, mainOnlyLoad, measureLineage, measureLoad, measureR
 import { createOverworld } from "../src/lib/overworld";
 import { T } from "../src/lib/tuning";
 
-type Knobs = { fireDamage: number; roundDamage: number; roundHp: number; maxFireHaste: number; roundTell: number; roundHaste: number; swoopDamage: number; fireLead: number; holdMax: number };
+type Knobs = { fireDamage: number; roundDamage: number; roundHp: number; maxFireHaste: number; roundTell: number; roundHaste: number; swoopDamage: number; fireLead: number; holdMax: number; holdRamp: number };
 type Report = {
   knobs: Knobs;
   seeds: number;
@@ -26,12 +26,14 @@ type Report = {
   hasteMax: number;
   /** Dano médio do duelo do mediano nas rodadas 1 a 3 (sementes 1 a 4), o `dragonDamage()` de `economy.test.ts`. */
   dd: number;
-  sens?: { median: number; slow: number };
+  sens?: { median: number; slow: number; /** por rodada 8 e 9 (64 sementes): vitórias do mediano que reage à partida e do que esquiva por contagem */ snap: number[]; count: number[] };
 };
 type Verdict = { violations: string[]; distance: number };
 
 const ROUNDS = 9;
 const DD_MIN = 322;
+/** 4 de 16 em 64 sementes: quanto a mais o contador tem de perder por rodada (8 e 9). */
+const COUNT_GOAL_64 = 16;
 const BOTS: Record<"P" | "M" | "S", BotSkill> = { P: PERFECT_BOT, M: MEDIAN_BOT, S: SLOW_BOT };
 const BASE_XP = (): number => valleyXp(createOverworld().combat.actors.map((a) => a.kind));
 
@@ -77,7 +79,14 @@ function evaluate(knobs: Knobs, seedCount: number, sens: boolean): Report {
       median += measureRound(round, many, baseXp, MEDIAN_BOT).wins;
       slow += measureRound(round, many, baseXp, SLOW_BOT).wins;
     }
-    report.sens = { median, slow };
+    // o mediano que esquiva por contagem (um toque 0,2 s depois do aviso) contra o que reage à partida (A2 de `lineage.hold.test.ts`)
+    const snap: number[] = [];
+    const count: number[] = [];
+    for (const round of [8, 9]) {
+      snap.push(measureRound(round, many, baseXp, MEDIAN_BOT).wins);
+      count.push(measureRound(round, many, baseXp, MEDIAN_BOT, 0, { countAfter: 0.2 }).wins);
+    }
+    report.sens = { median, slow, snap, count };
   }
   return report;
 }
@@ -131,6 +140,13 @@ function judge(r: Report): Verdict {
   if (r.lifeGrowth >= r.hasteMax) fail("a vida cresce mais que a pressa", r.lifeGrowth - r.hasteMax);
   // desenho (cabeçalho do teste): rodada 9 do mediano entre 1 e 8; entra só na distância
   if (wm[ROUNDS - 1] > up(8)) dist += (wm[ROUNDS - 1] - up(8)) / f / 10;
+  // objetivo da rodada 14: quem esquiva por contagem perde ao menos 4 de 16 duelos a mais, em cada uma das rodadas 8 e 9
+  if (r.sens) {
+    r.sens.snap.forEach((w, i) => {
+      const gap = w - r.sens!.count[i];
+      if (gap < COUNT_GOAL_64) fail(`contador r${8 + i}: perde só ${gap} a mais de 64 (meta ${COUNT_GOAL_64})`, (COUNT_GOAL_64 - gap) / 4);
+    });
+  }
   if (r.sens && r.sens.slow > r.sens.median - 8) fail(`lento × mediano: ${r.sens.slow} contra ${r.sens.median} (de 192)`, (r.sens.slow - (r.sens.median - 8)) / 8);
   return { violations: v, distance: dist };
 }
@@ -165,7 +181,7 @@ async function pool<A, B>(items: A[], width: number, deadline: number, fn: (a: A
 const rank = (a: { v: Verdict }, b: { v: Verdict }): number => a.v.violations.length - b.v.violations.length || a.v.distance - b.v.distance;
 const show = (r: Report, v: Verdict): string => {
   const c = (rows: RoundStats[]): string => rows.map((m) => m.wins).join(",");
-  return `${JSON.stringify(r.knobs)} P ${c(r.P)} M ${c(r.M)} S ${c(r.S)} main ${r.mainP.wins}/${r.mainM.wins}/${r.mainS.wins} (${r.mainM.longestWin.toFixed(0)}s)${r.sens ? ` sens M${r.sens.median} S${r.sens.slow}` : ""} → ${v.violations.length} travas, dist ${v.distance.toFixed(2)} ${v.violations.slice(0, 4).join("; ")}`;
+  return `${JSON.stringify(r.knobs)} P ${c(r.P)} M ${c(r.M)} S ${c(r.S)} main ${r.mainP.wins}/${r.mainM.wins}/${r.mainS.wins} (${r.mainM.longestWin.toFixed(0)}s)${r.sens ? ` sens M${r.sens.median} S${r.sens.slow} reage ${r.sens.snap.join("/")} conta ${r.sens.count.join("/")}` : ""} → ${v.violations.length} travas, dist ${v.distance.toFixed(2)} ${v.violations.slice(0, 4).join("; ")}`;
 };
 
 async function main(): Promise<void> {
@@ -174,7 +190,7 @@ async function main(): Promise<void> {
   const deadline = start + minutes * 60_000;
   const width = Math.max(1, Math.min(10, cpus().length - 2));
   // ponto de partida = o tuning de hoje; a grade varre ao redor dele (os eixos mudam de leva pra leva)
-  const base: Knobs = { fireDamage: T.fireDamage, roundDamage: T.roundDamage, roundHp: T.roundHp, maxFireHaste: T.maxFireHaste, roundTell: T.roundTell, roundHaste: T.roundHaste, swoopDamage: T.swoopDamage, fireLead: T.fireLead, holdMax: T.holdMax };
+  const base: Knobs = { fireDamage: T.fireDamage, roundDamage: T.roundDamage, roundHp: T.roundHp, maxFireHaste: T.maxFireHaste, roundTell: T.roundTell, roundHaste: T.roundHaste, swoopDamage: T.swoopDamage, fireLead: T.fireLead, holdMax: T.holdMax, holdRamp: T.holdRamp };
   const axes: { [K in keyof Knobs]?: number[] } = JSON.parse(process.env.CALIBRA_AXES ?? "{}");
   const grid: Knobs[] = Object.keys(axes).reduce<Knobs[]>(
     (acc, key) => acc.flatMap((k) => (axes[key as keyof Knobs] ?? [base[key as keyof Knobs]]).map((v) => ({ ...k, [key]: v }))),

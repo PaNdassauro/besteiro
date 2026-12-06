@@ -15,10 +15,11 @@ import { seen } from "../src/lib/world/signReach";
 import { field, groundAt, sample, waterLevel } from "../src/lib/world/field";
 import { MINOR_CYCLE, MINOR_SIGN, minors, type MinorKind } from "../src/lib/world/minor";
 import { world } from "../src/lib/world/world";
+import { trailDist } from "../src/lib/world/trails";
 
 const MAIS = process.argv.indexOf("--mais");
 const SEM = process.argv.indexOf("--sem-trilha");
-if (MAIS < 0 && SEM < 0 && minors().length > 0) {
+if (MAIS < 0 && SEM < 0 && process.argv.indexOf("--mata") < 0 && minors().length > 0) {
   console.error("minor.ts já tem miúdos: esvazie DATA e rode de novo.");
   process.exit(1);
 }
@@ -187,6 +188,74 @@ function addBlind(n: number): void {
     }
   }
   for (const c of chosen) console.log(`  [${c.x}, ${c.z}],`);
+}
+
+/**
+ * `--mata 18t,42` simula coisas de mata (sinal fixo de alcance 12 m, topo `TOPO` m) postas no chão que a medida "sem trilhas"
+ * ainda cega, em fases: `18t` = 18 usáveis, só a 3,4 a 6 m do eixo de uma trilha que já existe (sem trilha nova); `42` = 42 só
+ * pra ver, em qualquer lugar a 4,6 m ou mais das trilhas. Cada uma a 18 m ou mais das outras (nada de papel de parede).
+ * Imprime `[fase, x, z]` por linha e a curva (n → % sem nada, % na mata) na saída de erro.
+ */
+const TOPO = Number(process.env.TOPO ?? 3);
+const RANGE = 12;
+function addMata(plan: { n: number; trail: boolean }[]): void {
+  const fixed = signs().filter((g) => g.type !== "trilha");
+  const dense = field().forest;
+  const pts: { x: number; z: number; d: number; dense: boolean }[] = [];
+  for (let x = -HALF + DENSITY_STEP; x < HALF; x += DENSITY_STEP) {
+    for (let z = -HALF + DENSITY_STEP; z < HALF; z += DENSITY_STEP) {
+      if (!reach(x, z)) continue;
+      let d = Infinity;
+      for (const t of fixed) {
+        if (Math.hypot(t.x - x, t.z - z) >= d) continue;
+        const v = seen(x, z, t);
+        if (v !== null && v < d) d = v;
+      }
+      pts.push({ x, z, d, dense: sample(dense, x, z) > 0.5 });
+    }
+  }
+  const cand: (P & { td: number })[] = [];
+  for (let x = -HALF + 8; x <= HALF - 8; x += 2) {
+    for (let z = -HALF + 8; z <= HALF - 8; z += 2) {
+      if (sample(field().place, x, z) <= 2 || !fits(x, z)) continue;
+      cand.push({ x, z, td: trailDist(x, z) });
+    }
+  }
+  const out: { phase: number; x: number; z: number }[] = [];
+  const pc = (f: (p: (typeof pts)[number]) => boolean): string => ((pts.filter(f).length / pts.length) * 100).toFixed(2);
+  plan.forEach((ph, phase) => {
+    for (let k = 0; k < ph.n; k++) {
+      let best: { c: P; g: number } | null = null;
+      for (const c of cand) {
+        const td = (c as P & { td: number }).td;
+        if (ph.trail ? !(td >= 3.4 && td <= 6) : td < 4.6) continue;
+        if (out.some((o) => Math.hypot(o.x - c.x, o.z - c.z) < 18)) continue;
+        const s0 = { x: c.x, z: c.z, top: TOPO, range: RANGE, type: "cenario" as const };
+        let g = 0;
+        for (const p of pts) {
+          if (Number.isFinite(p.d) || Math.hypot(p.x - c.x, p.z - c.z) > RANGE) continue;
+          if (seen(p.x, p.z, s0) !== null) g += p.dense ? 1.15 : 1;
+        }
+        if (!best || g > best.g) best = { c, g };
+      }
+      if (!best || best.g <= 0) break;
+      out.push({ phase, ...best.c });
+      const s0 = { x: best.c.x, z: best.c.z, top: TOPO, range: RANGE, type: "cenario" as const };
+      for (const p of pts) {
+        if (Math.hypot(p.x - s0.x, p.z - s0.z) > RANGE) continue;
+        const v = seen(p.x, p.z, s0);
+        if (v !== null && v < p.d) p.d = v;
+      }
+      if (out.length % 5 === 0 || k === ph.n - 1) console.error(`fase ${phase} +${out.length}: sem nada ${pc((p) => !Number.isFinite(p.d))}% · mata ${pc((p) => !Number.isFinite(p.d) && p.dense)}% (ganho ${best.g.toFixed(0)})`);
+    }
+  });
+  for (const o of out) console.log(`${o.phase} ${o.x} ${o.z}`);
+}
+
+if (process.argv.indexOf("--mata") >= 0) {
+  const spec = process.argv[process.argv.indexOf("--mata") + 1] ?? "18t,40";
+  addMata(spec.split(",").map((t) => ({ n: parseInt(t, 10), trail: t.endsWith("t") })));
+  process.exit(0);
 }
 
 if (SEM >= 0) {

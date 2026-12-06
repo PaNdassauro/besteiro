@@ -6,6 +6,7 @@ import { createPlayer, NO_INPUT, stepPlayer, WORLD_MOVE, type Env, type Input, t
 import {
   createCombat,
   spawn,
+  PACKS,
   spawnWorld,
   stepCombat,
   WORLD_ARENA,
@@ -980,6 +981,26 @@ export function hintedMarks(s: Pick<Overworld, "story" | "marksRead">): { id: nu
 /** Os pontos que marcas de batedor revelaram e ainda não foram descobertos, achados nem lidos (o mapa e a bússola desenham um `?` em cada). */
 export const scoutedNow = (s: Pick<Overworld, "story" | "discovered" | "found" | "marksRead">): Scouted[] =>
   scoutedPoints(s.story, { discovered: s.discovered, found: s.found, marksRead: s.marksRead });
+
+/**
+ * Os perigos que o laço marcou e que ainda existem: a matilha com algum lobo de pé (os da mata moram no centro dela, o
+ * `home`; os que voltam depois de alguns dias a fazem voltar ao mapa) e a toca de lobo ainda não esvaziada. Matilha toda
+ * caída e toca esvaziada saem do mapa: `%` é aviso de perigo, e onde não há mais perigo ele mentiria.
+ */
+export function dangersNow(s: Pick<Overworld, "story" | "combat" | "minorsTaken" | "awakeDens">): { x: number; z: number }[] {
+  const wolfAlive = (id: number): boolean => s.combat.actors.some((a) => a.id === id && a.state !== "dead");
+  const tocas = minors().filter((m) => m.kind === "toca" && tocaOutcome(m) === "lobos");
+  return s.story.dangers.filter((d) => {
+    if (PACKS.some(([x, z]) => x === d.x && z === d.z)) {
+      return s.combat.actors.some((a) => a.kind === "lobo" && a.zone === "mundo" && a.state !== "dead" && a.home.x === d.x && a.home.z === d.z);
+    }
+    const toca = tocas.find((m) => m.x === d.x && m.z === d.z);
+    if (!toca) return true; // um ponto que não conhecemos: deixa como está
+    if (s.minorsTaken.includes(toca.id)) return false;
+    const awake = s.awakeDens[toca.id];
+    return awake === undefined || awake.some(wolfAlive);
+  });
+}
 
 /** Tem inimigo acordado por perto? (a escolha de vantagem espera a briga acabar) */
 export function nearThreat(s: Overworld): boolean {

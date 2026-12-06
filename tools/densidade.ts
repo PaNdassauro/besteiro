@@ -1,6 +1,7 @@
 // Quão denso é o vale: `npx -y tsx tools/densidade.ts`. Os mesmos números que `src/lib/density.test.ts` trava.
 import { densityReport, namedReport, payoffReport, signs, things, visibleReport } from "../src/lib/density";
 import { FOREST_MAX, FOREST_MAX_OLD } from "../src/lib/world/signReach";
+import { matas } from "../src/lib/world/matas";
 import { SCENERY } from "../src/lib/world/scenery";
 import { WAYMARKS } from "../src/lib/world/sites";
 import { trailMeters, trails } from "../src/lib/world/trails";
@@ -33,12 +34,20 @@ console.log(`sinais: ${v.count} · distância até o sinal visível mais próxim
 console.log(`sem nada à vista: ${(v.nothing * 100).toFixed(1)}% dos pontos · buracos (nada à vista ou > 75 m): ${v.holes.length}`);
 console.log(`  em aberto ${(v.nothingOpen * 100).toFixed(2)}% · na mata densa ${(v.nothingForest * 100).toFixed(2)}% · de um ponto sem nada até ver algo se anda: mediana ${v.walkToSee.median.toFixed(0)} m · p90 ${v.walkToSee.p90.toFixed(0)} m · máx ${v.walkToSee.max.toFixed(0)} m`);
 console.log(`piores 15: ${v.holes.slice(0, 15).map((h) => `${h.x},${h.z} (${Number.isFinite(h.d) ? h.d.toFixed(0) : "nada"})`).join("  ")}`);
+// os "piores" saem empatados em "nada" e a ordem do empate é a da varredura (x crescente): daí o oeste parecer o único buraco. A contagem por faixa de x mostra onde o nada de fato está.
+const BANDS: readonly [number, number][] = [[-300, -220], [-220, -140], [-140, -60], [-60, 20], [20, 100], [100, 180], [180, 300]];
+console.log(`pontos sem nada por faixa de x (${BANDS.map(([a, b]) => `${a}..${b}`).join(" | ")}): ${BANDS.map(([a, b]) => v.holes.filter((h) => !Number.isFinite(h.d) && h.x >= a && h.x < b).length).join(" | ")}`);
 const sem = visibleReport(75, signs(false, false));
 console.log(`sem trilhas, faróis nem cenário: mediana ${fmt(sem.median)} · p90 ${fmt(sem.p90)} · sem nada à vista ${(sem.nothing * 100).toFixed(1)}% (em aberto ${(sem.nothingOpen * 100).toFixed(2)}%, na mata ${(sem.nothingForest * 100).toFixed(2)}%)`);
 // a trilha é sinal rasteiro: quem não a vê no chão não tem nada. Esta linha diz quanto do vale depende só dela
 const semTrilha = visibleReport(75, signs().filter((g) => g.type !== "trilha"));
 console.log(`sem trilhas (com faróis e cenário): mediana ${fmt(semTrilha.median)} · p90 ${fmt(semTrilha.p90)} · sem nada à vista ${(semTrilha.nothing * 100).toFixed(1)}% (em aberto ${(semTrilha.nothingOpen * 100).toFixed(2)}%, na mata ${(semTrilha.nothingForest * 100).toFixed(2)}%)`);
 console.log(`cenário alto: ${SCENERY.map((c) => `${c.kind} ${c.x},${c.z}`).join(" · ")}`);
+{
+  const by: Record<string, number> = {};
+  for (const m of matas()) by[m.kind] = (by[m.kind] ?? 0) + 1;
+  console.log(`coisas de mata (só se veem, sinal fixo de 12 m): ${matas().length} · ${Object.entries(by).map(([k, n]) => `${k} ${n}`).join(" · ")}`);
+}
 console.log(`trilhas: ${trails().length} (${trailMeters().toFixed(0)} m) · faróis: ${WAYMARKS.filter((m) => m.beacon).map((m) => `${m.beacon} ${m.x},${m.z}`).join(" · ")}`);
 const o = visibleReport(75, signs(true), FOREST_MAX_OLD);
 console.log(`medida antiga (com bicho e gente, mata de ${FOREST_MAX_OLD} m): mediana ${fmt(o.median)} · p90 ${fmt(o.p90)} · máxima ${fmt(o.max)} · sem nada à vista ${(o.nothing * 100).toFixed(1)}%`);

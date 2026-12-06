@@ -4,6 +4,7 @@ import { FIND_RANGE_TALL, FIND_TOP, findSign, FOREST_DENSE, FOREST_MAX, FOREST_M
 import { finds } from "./world/finds";
 import { SIGN_MIN_TOP } from "../render/world/findSigns";
 import { MARCO_NOTES } from "./rpg/lore";
+import { matas } from "./world/matas";
 import { minors } from "./world/minor";
 import { WAYMARKS } from "./world/sites";
 import { field, sample, waterLevel } from "./world/field";
@@ -107,7 +108,7 @@ describe("mapa denso do que tem nome e história", () => {
     expect(list.some((t) => t.type === "bicho" || t.type === "gente")).toBe(false);
     expect(n.byType.bicho + n.byType.gente).toBe(0);
     expect(n.byType.miudo).toBe(minors().length); // todos têm texto próprio
-    expect(n.count).toBe(11 + 21 + 3 + WAYMARKS.length + 144);
+    expect(n.count).toBe(11 + 21 + 3 + WAYMARKS.length + 162); // 144 + os 18 usáveis de mata (jirau, árvore oca, ossada)
   });
 
   // sem bicho nem gente a medida é mais dura que a de "paga": trava o número real de agora, com pequena folga
@@ -129,8 +130,9 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
 
   it("só sinal FIXO conta: um por coisa que paga, menos bicho e gente (que andam), mais as trilhas, os faróis e o cenário alto", () => {
     const fixos = payoffs().filter((t) => t.type !== "bicho" && t.type !== "gente");
-    const guias = signs().filter((x) => x.type === "trilha" || x.type === "farol" || x.type === "cenario");
+    const guias = signs().filter((x) => x.type === "trilha" || x.type === "farol" || x.type === "cenario" || x.type === "mata");
     expect(signs().filter((x) => x.type === "cenario")).toHaveLength(6);
+    expect(signs().filter((x) => x.type === "mata")).toHaveLength(matas().length);
     expect(guias.length).toBeGreaterThan(0);
     expect(signs(false, false)).toHaveLength(fixos.length);
     expect(v.count).toBe(fixos.length + guias.length);
@@ -139,28 +141,29 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
   });
 
   // número real de agora (mata de 12 m, só sinal fixo, miúdo legível a 12 m, a copa só tapa o raio abaixo de CANOPY_BLOCK, alcances
-  // de silhueta de 4 colunas por medida em print, mais 2.486 m de trilha na mata (bordas e 106 vias de caçador), os 6 faróis,
-  // as 6 peças de cenário alto em campo aberto e os 144 miúdos, 46 deles acrescentados nos buracos que a medida ainda tinha, só
-  // de pedra, alforje, laço de caçador e marca de batedor, que não rendem ouro, frasco nem virote): mediana 22,4 m, p90 71 m,
-  // 5,03% do chão sem nada à vista (1,24% em aberto, 3,79% dentro de mata densa) e, de onde não se vê nada, até 14 m a pé.
-  // Sem as trilhas: 10,2% (1,58% / 8,62%). Antes dos 16 miúdos de mata: 6,17% (1,24% / 4,93%) e 12,9% sem trilha. Antes dos 30
-  // anteriores: 9,0% e 17,3%. Antes de tudo isso: mediana 39 m, p90 "nada", 23,1% sem nada (4,3% / 18,7%), 28 m a pé.
+  // de silhueta de 4 colunas por medida em print, mais 2.486 m de trilha na mata, os 6 faróis, as 6 peças de cenário alto em campo
+  // aberto, 162 miúdos (os 18 usáveis de mata, jirau, árvore oca e ossada, ao pé de trilha que já existe, sem trilha nova) e 40 coisas
+  // de mata que só se veem, de sinal fixo de 12 m): mediana 20,6 m, p90 62 m, 3,1% do chão sem nada à vista (0,87% em aberto, 2,18%
+  // dentro de mata densa) e, de onde não se vê nada, até 14 m a pé. Sem as trilhas: 4,4% (1,14% / 3,29%) e p90 67 m. Antes da rodada
+  // 14: 5,0% (1,24% / 3,72%), 10,0% sem trilha (1,58% / 8,46%) e p90 sem trilha "nada". Antes dos 16 miúdos de mata da rodada 12: 6,17% e
+  // 12,9% sem trilha; antes dos 30 anteriores: 9,0% e 17,3%; antes de tudo isso: mediana 39 m, p90 "nada", 23,1% sem nada, 28 m a pé.
   // As travas só apertam em relação a esses números de antes.
   it("de metade do chão pisável se vê algo a menos de 23 m (a meta do Ragnar é 30 m)", () => {
     expect(v.median).toBeLessThanOrEqual(23);
     // e a trava não é frouxa: miúdo não chama de longe, a mediana não é a de quando eles se liam a 24–32 m
-    expect(v.median).toBeGreaterThan(21);
+    // (a mata de 12 m ganhou 58 coisas na rodada 14 e a mediana caiu de 22,4 pra 20,6 m: o piso acompanha, sem passar de 19)
+    expect(v.median).toBeGreaterThan(19);
   });
 
-  it("de nove décimos do chão se vê algo a menos de 73 m, e onde se vê algo nunca é mais longe que 196 m (o fogo de farol)", () => {
-    expect(v.p90).toBeLessThanOrEqual(73);
+  it("de nove décimos do chão se vê algo a menos de 64 m, e onde se vê algo nunca é mais longe que 196 m (o fogo de farol)", () => {
+    expect(v.p90).toBeLessThanOrEqual(64);
     expect(v.max).toBeLessThanOrEqual(196);
   });
 
-  it("sem nada à vista: no máximo 5,2% do chão pisável (a meta é ≤ 8%), 1,3% em aberto (a meta é ≤ 1,5%) e 3,9% dentro de mata densa", () => {
-    expect(v.nothing).toBeLessThanOrEqual(0.052);
-    expect(v.nothingOpen).toBeLessThanOrEqual(0.013);
-    expect(v.nothingForest).toBeLessThanOrEqual(0.039);
+  it("sem nada à vista: no máximo 3,3% do chão pisável, 0,9% em aberto e 2,3% dentro de mata densa (era 5,2%, 1,3% e 3,9%)", () => {
+    expect(v.nothing).toBeLessThanOrEqual(0.033);
+    expect(v.nothingOpen).toBeLessThanOrEqual(0.009);
+    expect(v.nothingForest).toBeLessThanOrEqual(0.023);
     expect(v.nothingOpen + v.nothingForest).toBeCloseTo(v.nothing, 10);
   });
 
@@ -170,12 +173,14 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
     expect(v.walkToSee.max).toBeLessThanOrEqual(15);
   });
 
-  it("a trilha é sinal rasteiro, então o vale não pode depender só dela: sem as trilhas, com faróis e cenário, são no máximo 10,2% sem nada (1,6% em aberto)", () => {
+  it("a trilha é sinal rasteiro, então o vale não pode depender só dela: sem as trilhas, com faróis, cenário e coisas de mata, são no máximo 4,6% sem nada (1,2% em aberto, 3,5% na mata) e o p90 fica em 70 m (era 10,2% e p90 sem fim)", () => {
     // antes dos 30 miúdos de pedra e alforje: 17,3% (2,58% em aberto, 14,76% na mata); antes dos 16 de laço e marca: 12,9%. Esse é o chão de quem não enxerga a trilha no pé.
     const semTrilha = visibleReport(75, signs().filter((x) => x.type !== "trilha"));
-    expect(semTrilha.nothing).toBeLessThanOrEqual(0.102);
-    expect(semTrilha.nothingOpen).toBeLessThanOrEqual(0.016);
-    expect(semTrilha.nothing).toBeGreaterThan(v.nothing + 0.045);
+    expect(semTrilha.nothing).toBeLessThanOrEqual(0.046);
+    expect(semTrilha.nothingOpen).toBeLessThanOrEqual(0.012);
+    expect(semTrilha.nothingForest).toBeLessThanOrEqual(0.035);
+    expect(semTrilha.p90).toBeLessThanOrEqual(70);
+    expect(semTrilha.nothing).toBeGreaterThan(v.nothing + 0.008);
   });
 
   it("as trilhas, os faróis e o cenário pesam: sem eles a medida é a de antes (mais chão sem nada à vista e p90 sem fim)", () => {
@@ -188,11 +193,13 @@ describe("o que se VÊ de onde estou (sinal visível, não só o que existe)", (
 
   // Os 30 miúdos de pedra e alforje tinham baixado esta trava (de 2 m a 0,7 m): tapavam os mesmos buracos em aberto que as seis
   // peças de cenário. Os 16 de mata de agora ficam na mata, então o cenário voltou a pesar (+2,64 m na mediana, 1,71% em aberto
-  // e +1,04 ponto sem ele) e a trava volta a subir.
-  it("o cenário alto paga a mediana: sem as seis peças ela sobe mais de 2,2 m, o chão em aberto sem nada passa de 1,6% e o total sobe mais de 0,95 ponto", () => {
+  // e +1,04 ponto sem ele) e a trava volta a subir. Na rodada 14, as 58 coisas de mata (algumas em chão aberto, onde a medida ainda
+  // cegava) dividem esse trabalho com o cenário: sem as seis peças a mediana sobe 0,93 m (e não 2,64), então a trava desce pra
+  // 0,8 m. Não é frouxidão: o resto da medida melhorou (o total sem nada caiu de 5,0% pra 3,1%).
+  it("o cenário alto paga a mediana: sem as seis peças ela sobe mais de 0,8 m, o chão em aberto sem nada sobe mais de 0,4 ponto e o total sobe mais de 0,95 ponto", () => {
     const sem = visibleReport(75, signs().filter((x) => x.type !== "cenario"));
-    expect(sem.median - v.median).toBeGreaterThan(2.2);
-    expect(sem.nothingOpen).toBeGreaterThan(0.016);
+    expect(sem.median - v.median).toBeGreaterThan(0.8);
+    expect(sem.nothingOpen).toBeGreaterThan(v.nothingOpen + 0.004);
     expect(sem.nothing).toBeGreaterThan(v.nothing + 0.0095);
   });
 

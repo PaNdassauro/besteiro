@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { Find, FindKind } from "../../lib/world/finds";
 import { groundAt } from "../../lib/world/field";
-import { MINOR_SIGN, type MinorKind } from "../../lib/world/minor";
+import { MINOR_PERMANENT, MINOR_SIGN, type MinorKind } from "../../lib/world/minor";
 import type { Site } from "../../lib/world/sites";
 import { CUT_GEO_MATERIAL, NO_OUTLINE_LAYER } from "../obra";
 import { Builder } from "../structures";
@@ -351,45 +351,120 @@ const MINOR_BUILDERS: Record<MinorKind, (acc: MinorAcc, x: number, z: number, to
     acc.solid.bar([tip[0] - 0.8, y, tip[2]], [tip[0] + 0.8, y, tip[2]], 0.13, WOOD, ENDS);
     for (const dx of [-0.6, 0, 0.6]) acc.pale.bar([tip[0] + dx, y, tip[2]], [tip[0] + dx, y - 0.8 - 0.3 * jit(x + dx, z), tip[2]], 0.12, CANVAS_PALE, ENDS);
   },
-  // galho dobrado sobre o caminho do bicho, com a argola de corda pendurada (duas, em cruz: lê de qualquer lado)
+  // vara vergada em arco (um ∩ de 2,6 m, grossa, de pé nas duas pontas), com a corda descendo do alto e a laçada: uma argola
+  // pendurada (duas, em cruz: lê de qualquer lado) e outra aberta no chão. Era um galho fino com uma argola pequena: "uma armação"
   laco(acc, x, z, top) {
-    const tip = post(acc.solid, x + 1.1, z + 0.2, stake(x, z, x + 1.1, z + 0.2, top - 0.35), -0.9, 0, 0.16, WOOD);
-    const end: V3 = [tip[0] - 0.8, tip[1] - 0.25, tip[2]];
-    acc.solid.bar(tip, end, 0.13, WOOD, ENDS);
-    const cy = end[1] - 0.55;
-    const R = 0.5;
-    const N = 8;
-    for (const [ax, az] of [[1, 0], [0, 1]] as const) {
-      for (let k = 0; k < N; k++) {
-        const a0 = (k / N) * 2 * Math.PI;
-        const a1 = ((k + 1) / N) * 2 * Math.PI;
-        acc.pale.bar(
-          [end[0] + ax * Math.cos(a0) * R, cy + Math.sin(a0) * R, end[2] + az * Math.cos(a0) * R],
-          [end[0] + ax * Math.cos(a1) * R, cy + Math.sin(a1) * R, end[2] + az * Math.cos(a1) * R],
-          0.1,
-          CANVAS_PALE,
-          ENDS,
-        );
+    const rot = jit(x, z) * Math.PI;
+    const ax = Math.cos(rot);
+    const az = Math.sin(rot);
+    const H = top - 0.3;
+    const N = 6;
+    const arch = (k: number): V3 => {
+      const t = (k / N) * Math.PI;
+      const u = -Math.cos(t) * 1.3;
+      const px = x + ax * u;
+      const pz = z + az * u;
+      return [px, groundAt(px, pz) - 0.2 + Math.sin(t) * H, pz];
+    };
+    for (let k = 0; k < N; k++) acc.solid.bar(arch(k), arch(k + 1), 0.3, WOOD_PALE, ENDS);
+    const apex: V3 = [x, groundAt(x, z) + H, z];
+    const cy = apex[1] - 1.5; // centro da argola que pende
+    const R = 0.55;
+    const M = 8;
+    for (const [rx, rz] of [[ax, az], [-az, ax]] as const) {
+      for (let k = 0; k < M; k++) {
+        const a0 = (k / M) * 2 * Math.PI;
+        const a1 = ((k + 1) / M) * 2 * Math.PI;
+        acc.pale.bar([x + rx * Math.cos(a0) * R, cy + Math.sin(a0) * R, z + rz * Math.cos(a0) * R], [x + rx * Math.cos(a1) * R, cy + Math.sin(a1) * R, z + rz * Math.cos(a1) * R], 0.2, CANVAS_PALE, ENDS);
       }
     }
-    acc.pale.bar(end, [end[0], cy + R, end[2]], 0.08, CANVAS_PALE, ENDS);
+    acc.pale.bar(apex, [x, cy + R, z], 0.14, CANVAS_PALE, ENDS); // a corda
+    const gy = groundAt(x, z) + 0.05;
+    for (let k = 0; k < M; k++) {
+      const a0 = (k / M) * 2 * Math.PI;
+      const a1 = ((k + 1) / M) * 2 * Math.PI;
+      acc.pale.bar([x + Math.cos(a0) * 0.9, gy, z + Math.sin(a0) * 0.9], [x + Math.cos(a1) * 0.9, gy, z + Math.sin(a1) * 0.9], 0.2, CANVAS_PALE, ENDS); // a laçada no chão
+    }
   },
-  // tripé de varas amarradas no alto, com três tiras de pano: o batedor marca assim onde já passou
+  // poste grosso com uma travessa larga e TRÊS tiras de pano largas penduradas (a do meio aponta): o batedor marca assim onde já passou.
+  // Era um tripé de varas finas com fitas finas: "um tripé preto"
   marca(acc, x, z, top) {
-    const [, y] = ground(x, z);
-    const apex: V3 = [x, y + top, z];
+    const tip = post(acc.solid, x, z, top - 0.1, 0, 0, 0.26, WOOD_PALE);
+    const barY = tip[1] - 0.25;
+    acc.solid.bar([x - 1.15, barY, z], [x + 1.15, barY, z], 0.2, WOOD_PALE, ENDS);
     for (let k = 0; k < 3; k++) {
-      const a = (k / 3) * 2 * Math.PI + jit(x, z);
-      const fx = x + Math.cos(a) * 0.8;
-      const fz = z + Math.sin(a) * 0.8;
-      acc.solid.bar([fx, groundAt(fx, fz) - 0.2, fz], apex, 0.15, WOOD, ENDS);
+      const cx = x + (k - 1) * 0.85;
+      const len = 1.5 - (k === 1 ? 0 : 0.25) + 0.15 * jit(x + k, z);
+      acc.pale.quad2([cx - 0.28, barY - 0.1, z], [cx + 0.28, barY - 0.1, z], [cx + 0.26, barY - 0.1 - len, z], [cx - 0.26, barY - 0.1 - len, z], CANVAS_PALE);
+      acc.pale.quad2([cx, barY - 0.1, z - 0.28], [cx, barY - 0.1, z + 0.28], [cx, barY - 0.1 - len, z + 0.26], [cx, barY - 0.1 - len, z - 0.26], CANVAS_PALE);
     }
-    for (let k = 0; k < 3; k++) {
-      const a = (k / 3) * 2 * Math.PI + 0.9;
-      const bx = apex[0] + Math.cos(a) * 0.12;
-      const bz = apex[2] + Math.sin(a) * 0.12;
-      acc.pale.bar([bx, apex[1] - 0.15, bz], [bx, apex[1] - 0.9 - 0.3 * jit(x + k, z), bz], 0.16, k === 1 ? RIBBON_DARK : CANVAS_PALE, ENDS);
-    }
+  },
+  // plataforma de caçador (espera) a 3 m: quatro pernas abertas, piso claro de tábua, guarda baixa e a escada encostada. De longe
+  // é uma "mesa" de pernas altas com um risco inclinado, que nada mais na mata é
+  jirau(acc, x, z) {
+    const y = groundAt(x, z);
+    acc.solid.at(x, y, z, jit(x, z) * Math.PI, () => {
+      const H = 3.1;
+      for (const [lx, lz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]] as const) acc.solid.bar([lx * 1.25, -0.5, lz * 1.25], [lx * 1.05, H, lz * 1.05], 0.28, WOOD_PALE, ENDS);
+      for (const lz of [-1, 1]) {
+        acc.solid.bar([-1.15, 0.6, lz * 1.18], [1.0, H - 0.5, lz * 1.05], 0.14, WOOD, ENDS);
+        acc.solid.bar([1.15, 0.6, lz * 1.18], [-1.0, H - 0.5, lz * 1.05], 0.14, WOOD, ENDS);
+      }
+      acc.pale.box(2.9, 0.22, 2.9, 0, H - 0.11, 0, 0.82);
+      acc.solid.bar([-1.4, H + 0.7, -1.4], [-1.4, H, -1.4], 0.14, WOOD, ENDS);
+      acc.solid.bar([1.4, H + 0.7, -1.4], [1.4, H, -1.4], 0.14, WOOD, ENDS);
+      acc.solid.bar([-1.4, H + 0.7, -1.4], [1.4, H + 0.7, -1.4], 0.14, WOOD, ENDS); // guarda do fundo
+      acc.solid.bar([-1.4, H + 0.7, -1.4], [-1.4, H + 0.7, 1.4], 0.14, WOOD, ENDS); // guarda do lado
+      acc.solid.bar([1.4, H + 0.7, -1.4], [1.4, H + 0.7, 1.4], 0.14, WOOD, ENDS);
+      // a escada: dois varais da terra ao piso e seis degraus claros
+      for (const sx of [-0.4, 0.4]) acc.solid.bar([sx, -0.2, 2.5], [sx, H, 1.45], 0.14, WOOD_PALE, ENDS);
+      for (let k = 1; k <= 6; k++) {
+        const t = k / 7;
+        acc.pale.bar([-0.46, -0.2 + (H + 0.2) * t, 2.5 - 1.05 * t], [0.46, -0.2 + (H + 0.2) * t, 2.5 - 1.05 * t], 0.12, CANVAS_PALE, ENDS);
+      }
+    });
+  },
+  // árvore oca: tronco grosso e escuro, quebrado no alto em três tocos, com a fenda aberta (duas tiras claras) e a colmeia clara
+  // pendurada ao lado, em três discos que afinam
+  colmeia(acc, x, z) {
+    const y = groundAt(x, z);
+    acc.solid.at(x, y, z, jit(x, z) * Math.PI, () => {
+      acc.solid.cyl(0.95, 0.65, 4.2, 9, 0, -0.4, 0, WOOD);
+      acc.solid.prism(0.55, 0.5, 0.4, 0.4, 0.5, -0.25, 3.8, 0, WOOD); // tocos da quebra
+      acc.solid.prism(0.5, 0.5, 0.2, 0.2, 0.7, 0.25, 3.8, 0.1, WOOD);
+      acc.solid.prism(0.4, 0.4, 0.15, 0.15, 0.35, 0, 3.8, -0.25, WOOD);
+      acc.pale.bar([0, 0.6, 0.66], [0, 2.9, 0.62], 0.11, CANVAS_PALE, ENDS); // a fenda
+      acc.pale.bar([-0.42, 0.7, 0.62], [-0.42, 2.6, 0.58], 0.09, CANVAS_PALE, ENDS);
+      acc.solid.bar([0.7, 3.2, 0.2], [1.5, 3.1, 0.35], 0.16, WOOD, ENDS); // o galho de onde a colmeia pende
+      acc.pale.cyl(0.55, 0.75, 0.45, 8, 1.5, 2.55, 0.35, CANVAS_PALE);
+      acc.pale.cyl(0.75, 0.5, 0.45, 8, 1.5, 2.1, 0.35, CANVAS_PALE);
+      acc.pale.cyl(0.5, 0.18, 0.5, 8, 1.5, 1.65, 0.35, CANVAS_PALE);
+    });
+  },
+  // ossada de alce: costelas em arco no chão e o crânio num toco, com a galhada aberta em duas hastes de três pontas, tudo claro
+  ossada(acc, x, z) {
+    const y = groundAt(x, z);
+    acc.pale.at(x, y, z, jit(x, z) * Math.PI, () => {
+      acc.pale.bar([-1.2, 0.1, 0], [1.4, 0.1, 0], 0.16, CANVAS_PALE, ENDS); // a espinha
+      for (let k = 0; k < 5; k++) {
+        const px = -0.9 + k * 0.5;
+        const h = 1.05 - Math.abs(k - 2) * 0.12;
+        for (const sz of [-1, 1]) acc.pale.bar([px, 0.1, 0], [px, h, sz * 0.5], 0.1, CANVAS_PALE, ENDS);
+        acc.pale.bar([px, h, -0.5], [px, h, 0.5], 0.1, CANVAS_PALE, ENDS);
+      }
+      acc.pale.box(0.6, 0.5, 1.0, -1.45, 0.75, 0, CANVAS_PALE); // o crânio
+      for (const sz of [-1, 1]) {
+        const base: V3 = [-1.45, 1.3, sz * 0.3];
+        const tip: V3 = [-1.2, 2.8, sz * 1.5];
+        acc.pale.bar(base, tip, 0.14, CANVAS_PALE, ENDS);
+        for (const t of [0.35, 0.62, 0.88]) {
+          const bx = base[0] + (tip[0] - base[0]) * t;
+          const by = base[1] + (tip[1] - base[1]) * t;
+          const bz = base[2] + (tip[2] - base[2]) * t;
+          acc.pale.bar([bx, by, bz], [bx + 0.15, by + 0.7, bz + sz * 0.3], 0.1, CANVAS_PALE, ENDS);
+        }
+      }
+    });
   },
 };
 
@@ -557,7 +632,7 @@ export class FindSigns {
   /** o sinal alto de cada miúdo: até onde sobe acima do chão dele (m) */
   readonly minorInfo: { id: number; kind: MinorKind; top: number }[] = [];
   /** o trecho de cada miúdo nas duas malhas de sinal (índices no vetor de posições), pra apagar quando é pego */
-  private minorSpans: { id: number; solid: [number, number]; pale: [number, number]; gone: boolean }[] = [];
+  private minorSpans: { id: number; kind: MinorKind; solid: [number, number]; pale: [number, number]; gone: boolean }[] = [];
   private minorSolid: THREE.BufferAttribute | null = null;
   private minorPale: THREE.BufferAttribute | null = null;
   private takenSeen = -1;
@@ -630,7 +705,7 @@ export class FindSigns {
         for (let i = starts[n] + 1; i < b.pos.length; i += 3) top = Math.max(top, b.pos[i]);
       });
       this.minorInfo.push({ id: m.id, kind: m.kind, top: top - groundAt(m.x, m.z) });
-      this.minorSpans.push({ id: m.id, solid: [starts[0], macc.solid.pos.length], pale: [starts[1], macc.pale.pos.length], gone: false });
+      this.minorSpans.push({ id: m.id, kind: m.kind, solid: [starts[0], macc.solid.pos.length], pale: [starts[1], macc.pale.pos.length], gone: false });
       sparkOf.push({ id: m.id, set: 1, at: [m.x, groundAt(m.x, m.z) + m.top + 0.45, m.z] });
     }
     this.flags = acc.flags;
@@ -792,7 +867,7 @@ export class FindSigns {
   private hideTaken(taken: readonly number[]): void {
     this.takenSeen = taken.length;
     for (const sp of this.minorSpans) {
-      if (sp.gone || !taken.includes(sp.id)) continue;
+      if (sp.gone || !taken.includes(sp.id) || MINOR_PERMANENT.has(sp.kind)) continue; // jirau, árvore oca e ossada são a coisa, não um aviso
       sp.gone = true;
       this.revision++;
       for (const [attr, [from, to]] of [[this.minorSolid, sp.solid], [this.minorPale, sp.pale]] as const) {

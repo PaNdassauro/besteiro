@@ -916,3 +916,119 @@ Notas: **8 · 8 · 8 · 7,5 · 8,5** (Ragnar · Lúcia · Dário · Kenji · Mar
 | Ragnar, Lúcia | Lobo a 30 m é só olhos (41); blocos vermelhos sem dono (63) | **não feito**: a 30 m o lobo de frente tem 1 × 1 célula; o corpo não cabe sem aumentar o bicho. |
 | Ragnar | Uivo; arena do duelo com borda | **não feitos**. |
 
+
+## Rodada 13 (commit `3143ccd`, galeria de 76 prints; e à parte a leva `421f757`, 6 prints)
+
+Notas: **8,5 · 8 · 8,5 · 7,5 · 8,5** (Ragnar · Lúcia · Dário · Kenji · Marina). Rodada 12: 8 · 8 · 8 · 7,5 · 8,5.
+
+### Ragnar (mundo aberto) — 8,5 (a leva seguinte valeria 9 "se o 78 e o 11 mostrarem o anel")
+- Resolvidos: forca como silhueta (70, 66; a do 71 ele não acha), mata às 15 h (46), sem trilhas abaixo de 12% no
+  número (10,0%), economia de volta a 1,40. Em parte: trilha na sombra (61: "85% da tela é preto com rabiscos
+  claros, não consigo apontar a trilha"), totem (72 sim; 68 e 54 só a brasa). Não: trilha na mata (53), trilha de
+  noite (75), cortina do 22, lobo a 30 m (41).
+- Novo: "a tarde virou manhã" (48 às 16h32 igual ao meio-dia: "o mundo perdeu o relógio"); a encruzilhada (49)
+  perdeu a faixa e o cruzamento não se vê; os 15 piores pontos da medida estão todos em x de −290 a −220 ("o
+  oeste é um buraco inteiro"); outro teto mexido (trilhas 2.300 → 2.500 m). Laço (73) e marca (74) não se leem.
+- Leva seguinte: arena lê no 77; no 78 são dois pilares sem lintel e no 11 não vê o anel. Uivo só como texto.
+  `scout.ts` é boa ideia.
+- **Ultra denso: não.** Falta: (1) sem trilhas abaixo de 5% (hoje 10,0%); (2) p90 sem trilhas ≤ 75 m (hoje
+  "nada"); (3) fechar o buraco oeste (x ≤ −220); (4) mata abaixo de 4% (hoje 8,46%); (5) laço e marca que se leiam
+  à primeira olhada; (6) totem visível de dentro da mata.
+- Pra subir meio ponto: trilha que se aponte no 53, 61 e 75; cruzamento visível no 49; tarde com cara de tarde;
+  oeste com conteúdo que não seja pedra.
+
+### Lúcia (direção de arte) — 8
+- Resolvidos: ladrilho (62, 52, 53), manchas do 69, trilha na sombra no 31 e 37, luz presa em 53° ("vale a
+  troca; o 46 é o maior ganho da rodada"). Em parte: 61 (a trilha é mais uma linha entre dezenas, beira esquerda
+  falha), forca (57, 70 sim; 66 por pouco; 71 não), totem (72 sim; 68, 54 não), trilha de noite (75 "lê como
+  riacho"). Não: babado do 22, blocos vermelhos sem dono (63, 22), cunha de papel na água do 64.
+- **Regressão que escapou desde a rodada 12: o 07** (lobos de noite viraram máscaras de papel cheias de `+` e
+  `:`, com a gaiola vermelha de `=` em volta dos olhos). Pior quadro. Melhor: 73 (depois 46 e 39).
+- Cortes de meia célula e cunha: **confirma o descarte** ("confete de cunhas pela neve").
+- **Ultra bonito: não.** Em ordem: (1) 07 com lobo de noite em contorno de papel sobre tinta, olho de no máximo
+  2 células, nenhum vermelho em volta; (2) 15, 30, 44 sem ilha menor que 3 células, sem fita solta no céu, e a
+  reta vertical do 15 desenhada como traço; (3) 41 e 63: lobo a 30 m com corpo de pelo menos 3 × 2 células e aro,
+  vermelho sempre preso a um corpo; (4) 61: a trilha na sombra é a linha mais clara e mais contínua da zona;
+  (5) 22 sem babado; (6) 68 e 71 legíveis da beira da mata, ou fora da galeria.
+- Consertos pedidos: de noite o miolo de figura nunca sobe pra papel pelo tom por área; célula vermelha só onde o
+  `ACCENT_RUN` aprova (senão o vizinho vira tinta, nunca `=` vermelho); ilhas por duas iterações de maioria na
+  resolução de célula (troca se 6 dos 8 vizinhos são do tom oposto); reta vertical de 4 ou mais linhas ganha `|`
+  em papel do lado tinta; em volta da beira da trilha (2 células) a hachura de contorno some e buraco de até 2
+  amostras fecha; `trailField` × máscara de água.
+- Leva seguinte: 78 é forte ("portal monumental"); no 77 as pedras contra a serra em tinta parecem janelas
+  vazias (dar corpo); no 11 o anel não aparece.
+
+### Dário (sistemas) — 8,5 (a leva não muda a nota; com dois consertos, +0,25)
+- Resolvidos: cantil, lobo em cápsula, ablação sem TELL_SENSE, fogo que se evita andando. Em parte: economia (a
+  estrutura está honesta, mas `DRAGON_GOLD` caiu de 120 pra 110 e a razão fica a 0,003 do teto: "o mesmo vício com
+  outro botão"); espera variável (quem conta perde 1,9 em 16; o piso do teste é o valor medido, "teste calibrado
+  no resultado não é teste"; `holdRamp` 8 só dá 0,6 s na rodada 9).
+- Furos da leva: (1) o rasante atravessa os menires (desce a 1,5 m e passa 18 m além do jogador; o comentário "o
+  dragão voa por cima" é falso pro rasante); (2) a marca é meio enfeite (revela coisa a 34–63 m, distância de
+  vista; duas das seis apontam um lugar cuja borda de descoberta está a 3 e 7 m); (3) o uivo dá tempo (1,8 a
+  3,2 s) mas não dá rumo (ponto cardeal do mundo, som sem direção), e a caça que começa a menos de 18 m não
+  avisa; (4) o `%` do laço fica pra sempre sobre toca já esvaziada.
+- Pra 9: quem conta perde ≥ 4 em 16 nas rodadas 8 e 9, com a asserção na meta, e `holdRamp` perto de 4; teto com
+  folga (razão ≤ 1,37) sem mexer em `DRAGON_GOLD`; rasante que sobe ao passar do raio, com teste; marca que só
+  revela o que está fora da vista; uivo posicional e texto relativo; apagar o `%` da toca vazia; print da
+  segunda deixa.
+
+### Kenji (engenharia gráfica) — 7,5
+- Resolvidos: sondas commitadas, sonda do PREP, trilha pela derivada (custo). Em parte: hook (opcional por clone,
+  exige o dev no ar, e testa a árvore de trabalho, não o commit empurrado), saída cedo do `SHADE_EDGE` (quem sai
+  cedo é a beira; a sombra funda segue pagando 16 leituras). Não: `theirs` do `EDGE_PULL` (se o vizinho cair na
+  rampa o traço some dos dois lados).
+- **Bug achado**: a subamostra `(r & 3, r)` das vizinhas só cai na metade baixa da matriz de Bayer; em zona com
+  pontilhado o `around` lê ~0,06 mais escuro e o `TILE_FIELD` não enxerga justamente o ladrilho de Bayer. Correção:
+  `ivec2(((r * 2) + (r >> 1)) & 3, r)`, com caso na sonda.
+- Frágil: `dFdx`/`dFdy` (grossa ou fina conforme o driver; o corte `trailStep < 0,45` depende da orientação da
+  trilha na tela). Acento da sonda só em 129 (falta 127/128).
+- Cortes: "cada célula escolhe sozinha, sem continuidade: daí os dentes. O jeito certo é marching squares sobre
+  médias nos cantos das células."
+- Pra 8 (tudo sem GPU): hook que testa o commit empurrado (worktree + Vite próprio, ligado por `prepare`); viés do
+  Bayer; mip no lugar do anel do `SHADE_EDGE` e acento em 127/128; sonda do `theirs`; FINAL por célula,
+  `forestAt` uma vez, fumaça só perto. Pra 9: MRT e sondas dentro do `npm test` (sem GPU); tempo por passe e
+  sondas num driver de verdade (só com GPU).
+
+### Marina (joga pouco) — 8,5
+- Resolvido: diário sem "0 de 128" (sobra "dragões abatidos 0" e quebra de linha feia). Em parte: legenda da
+  bússola (22, 44, 45, 49, 60 certos; o 04, primeiro diálogo, mostra "? lugar novo"), tarde (46, 48 limpos; 49, 55
+  ainda com faixa). Não: forca (70 "só se eu já soubesse"; 66 batente de porta; 71 não acha), totem (72 "ninho ou
+  gaiola"), trilha na sombra ("o 61 piorou: quadro-negro rabiscado").
+- Leva seguinte: entende `?` e `%` pela legenda, mas não acha nenhum `%` no mapa (79); quatro `?` na bússola sem
+  saber qual é perto (81); o uivo não diz se é pra fugir nem pra que lado fica o leste (80); pedras: 77 sim, 11
+  não, 78 "duas torres, não uma entrada".
+- Pra 9: trilha na sombra como caminho claro da largura da do sol; forca que se leia sozinha; 04 com a missão;
+  uivo apontando o lado com seta.
+
+### O que foi feito com a rodada 13
+
+| Quem | Ponto | O que foi feito |
+|---|---|---|
+| Lúcia | 07: lobo de noite virou máscara de papel com gaiola vermelha (regressão) | **feito**: de noite ao ar livre a figura hostil é tinta e o tom por área não a clareia (`puppetNight`); o olho de perto encolheu (`EYE_MIN`). No print o lobo é contorno de papel sobre tinta, com dois blocos vermelhos pequenos. Sobra traço em acento em volta do lobo que arma o bote (é o aro do golpe armado, de propósito). |
+| Lúcia | Ilhas ao longe menores que 3 células; reta vertical do 15 como traço | **feito**: passe novo `MERGE` na resolução de célula (dois passes; troca de tom a célula solta com 6 dos 8 vizinhos do tom oposto; reta de 4 linhas de tinta contra papel ganha `|`). Espelho em TS (`farMerge.ts`) conferido contra o shader célula por célula (7.991 células, 0 divergências). |
+| Lúcia | Fita solta no céu do 44 (x 1180 a 1280) | **não feito**: é um pedaço de encosta da serra de fundo em sombra, aparecendo acima da orla. Não achei regra que a tire sem apagar a serra em tinta dos outros quadros. |
+| Lúcia, Ragnar | 41 e 63: lobo a 30 m com corpo de 3 × 2 células e aro; vermelho preso a um corpo | **feito, com ressalva**: a causa era o olho, não o aro. O raio do olho ignorava que o lobo é desenhado ×2 ao longe e o vão entre os olhos crescia junto: a 30 m o par tinha ~9 células e tapava o corpo. Agora os dois olhos se juntam num bloco de ~3 × 1 células preso à cabeça (`EYE_FAR`) e o corpo alarga só de lado (`WOLF_WIDE`). Em campo aberto a 30 m (print 82) lê corpo com patas, aro de papel e um bloco vermelho. Ressalva: lobo DENTRO da orla, atrás de tronco, segue sendo um bloco vermelho no meio da tinta (41, 63). Sonda nova prova que o aro existe a 30 m contra tinta. |
+| Lúcia, Ragnar, Marina | 61: trilha na sombra tem de ser a linha mais clara e contínua | **feito**: a faixa e uma margem ficam sem hachura nem vinco, as beiras saem em papel contínuo e o miolo leva pontilhado preso ao chão. Lê como caminho pontilhado que some na distância (61). De noite o miolo é o contrário (tinta lisa entre as beiras, no chão pontilhado do luar: 75). Na mata com sol (53) são duas beiras tracejadas. |
+| Lúcia, Ragnar | Babado e cortina do crepúsculo (22) | **feito**: o céu é de um tom só (`SKY_FLIP`): papel inteiro enquanto está claro, tinta de uma vez quando as estrelas acendem. O 22 (18h14) é a vila em silhueta contra o céu de papel; às 18h47 já é noite. |
+| Lúcia | Cunha de papel na água do 64; `trailField` × máscara de água | **não feito**. |
+| Lúcia | Célula vermelha só onde o `ACCENT_RUN` aprova | **não feito** (os `=` vermelhos que sobraram no 07 são o aro do golpe armado). |
+| Lúcia, Marina, Ragnar | Forca do 71 e totem (68, 54) ilegíveis | **feito em parte**: corredor sem árvore alta até a forca do oeste e até os dois totens (`world/clearings.ts`). A forca lê a 32 m (71) e o totem lê da beira da mata a 27 m (68: poste listrado com trave e brasa acima da copa). De DENTRO da mata densa o totem segue tapado pela copa. |
+| Lúcia | Menires contra a serra em tinta parecem janelas vazias (77) | **feito**: duas faixas de papel por face; no 77 leem como pedras em pé. |
+| Ragnar | Sem trilhas < 5%; mata < 4%; p90 sem trilhas ≤ 75 m | **feito** (medido): 4,4% sem trilhas (era 10,0%), 3,29% na mata (era 8,46%), p90 67 m (era "nada"). Com trilhas: 3,1%. Vieram de 40 peças só de ver (árvore tombada com a raiz no ar, roda de cogumelos, canoa emborcada, carvoaria) e 18 miúdos de três tipos novos (jirau, colmeia, ossada de alce). Nenhum teto subiu: os metros de trilha seguem 2.486 de 2.500. |
+| Ragnar | Buraco do oeste (x ≤ −220) | **em parte**: era em boa parte da impressão (os "15 piores" são empates ordenados por x). Por faixa de x, o oeste tem 9 pontos sem nada, contra 1 a 21 nas outras. |
+| Ragnar, Lúcia, Marina | Laço (73) e marca (74) não se leem | **feito em parte**: o laço é um arco grosso com argola pendurada (73 lê como arco no fim de uma trilha); a marca é um poste com trave e três tiras (74: tiras claras num poste, pequeno). |
+| Ragnar | Tarde com cara de tarde (48); cruzamento visível no 49 | **não feito**. |
+| Ragnar, Marina | 78: portal de fora são duas torres; 11 não mostra o anel | **feito em parte**: a trilha sobe em espiral e chega tangente, então o portal no anel só se via de lado. O portal saiu do anel e ficou atravessado na trilha, 2 m antes do fim dela, de frente pra quem sobe (no pior ponto dos últimos 45 m, 29° fora do eixo); o anel abriu a boca do lado da chegada (duas soltas tapavam o portal a 30 e 44 m: travado em teste); os menires passaram a ligar o aro de papel também fora do duelo. A 20 m (93) lê como dois pilares listrados com lintel. Ressalva: o vão dá pra serra em tinta, então por dentro ele é preto, não céu. O 11 mostra os menires na base do quadro, atrás da besta. |
+| Dário | Rasante atravessa os menires | **feito**: passa do raio da arena e sobe a 12 m (`ringClearance`), com teste (`dragon.ring.test.ts`: 3 rodadas, 3 sementes, 11 posições; e o primeiro acerto do rasante é igual com e sem a subida). Custo: jogador encostado na borda (r ≥ 31) deixa de levar um acerto tardio em 30 de 252 casos. |
+| Dário | Marca revela coisa à vista | **feito**: só revela o que está a mais de 70 m (e lugar com a borda de descoberta a mais de 20 m). As seis marcas apontam agora a 71–117 m. |
+| Dário | `%` fica sobre toca esvaziada | **feito** (`dangersNow`), com teste. |
+| Dário | Razão da economia ≤ 1,37 sem mexer em `DRAGON_GOLD` | **feito por um preço**: `DRAGON_GOLD` voltou a 120 e a razão caiu pra 1,345 e 1,343 subindo o minério do Dago de 18 pra 25 (`ORE_PRICE`). É mudança de preço, não só de modelo: fica dito. |
+| Dário | Quem conta perde ≥ 4 em 16 nas rodadas 8 e 9; `holdRamp` perto de 4 | **não atingido**: `holdRamp` foi a 4 (espera de 0,3 s na rodada 3, 0,6 s da 5 em diante), mas quem conta perde 10 e 11 em 64 (2,5 e 2,75 em 16). Está como `it.fails` com o número medido no título; o piso travado subiu de 10 pra 18 em 128. |
+| Dário, Marina | Uivo sem rumo | **feito**: som com lado (estéreo) e texto relativo com seta ("<< um uivo, atrás"). Caça que começa a menos de 18 m segue sem aviso. |
+| Kenji | Hook testa a árvore de trabalho | **feito**: testa o commit empurrado num worktree com Vite próprio, e liga sozinho no `npm install`. |
+| Kenji | Viés do Bayer na subamostra das vizinhas | **feito**, com caso na sonda e controle negativo (a amostragem antiga dá 0 de 72). |
+| Kenji | Mip no lugar do anel do `SHADE_EDGE`; acento em 127/128; sonda do `theirs`; FINAL por célula; `forestAt` uma vez; fumaça só perto; MRT; sondas no `npm test` | **não feito**. O MERGE acrescentou dois passes de tela cheia na resolução de célula (2 chamadas por quadro). |
+| Marina | 04 mostra "? lugar novo" em vez da missão | **feito**: a legenda sempre mostra o objetivo. |
+| Marina | Não acha `%` no mapa; quatro `?` na bússola | **feito**: `%` e `?` em bloco destacado no mapa, com legenda; o `?` da bússola leva nome ("rastro do batedor") e distância. |
+| Marina | Diário com "dragões abatidos 0" e palavra sozinha na linha | **feito**. |

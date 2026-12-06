@@ -22,11 +22,44 @@ export function cardinalOf(dx: number, dz: number): Cardinal {
 /** "ao norte", "ao sul", "a leste"…: a preposição que cada ponto pede. */
 export const toward = (c: Cardinal): string => (c === "norte" || c === "sul" ? `ao ${c}` : `a ${c}`);
 
-/** A linha do uivo: o ponto cardeal de onde ele veio, visto de `from`. */
-export const howlLine = (from: { x: number; z: number }, at: { x: number; z: number }): string => `um uivo, ${toward(cardinalOf(at.x - from.x, at.z - from.z))}`;
-
 /** Diferença de ângulos em (-π, π]. */
 export const wrapAngle = (a: number): number => Math.atan2(Math.sin(a), Math.cos(a));
+
+/** Até quantos radianos do olhar (±30°) um som conta como "à frente". */
+export const HOWL_FRONT = (30 * Math.PI) / 180;
+/** Daí até 120° do olhar é o lado (esquerda ou direita); além disso é "atrás" (mesmo limite da bússola). */
+export const HOWL_SIDE = (120 * Math.PI) / 180;
+
+/**
+ * Pra que lado fica `at`, visto de quem está em `from` olhando pra `yaw` (a convenção da bússola: yaw 0 olha
+ * pra -z e cresce virando à esquerda). Devolve o ângulo relativo em (-π, π]: positivo é à esquerda.
+ */
+export const relativeBearing = (from: { x: number; z: number }, yaw: number, at: { x: number; z: number }): number => wrapAngle(yawTo(from.x, from.z, at.x, at.z) - yaw);
+
+/**
+ * A linha do uivo, relativa a quem ouve, com a seta no formato da bússola:
+ * `um uivo, à frente` (±30°), `< um uivo, à esquerda` / `um uivo, à direita >` (até 120°) e
+ * `<< um uivo, atrás` / `um uivo, atrás >>` (além disso, a seta dupla pro lado mais curto de virar).
+ */
+export function howlLine(from: { x: number; z: number }, yaw: number, at: { x: number; z: number }): string {
+  const rel = relativeBearing(from, yaw, at);
+  const abs = Math.abs(rel);
+  const left = rel > 0;
+  if (abs <= HOWL_FRONT) return "um uivo, à frente";
+  if (abs <= HOWL_SIDE) return left ? "< um uivo, à esquerda" : "um uivo, à direita >";
+  return left ? "<< um uivo, atrás" : "um uivo, atrás >>";
+}
+
+/**
+ * Pan (-1 esquerda .. 1 direita) e ganho (0..1) do uivo pra quem ouve: o lado vem do seno do ângulo
+ * relativo; atrás o som vai pro centro e fica mais baixo (até 55% no sentido contrário ao olhar).
+ */
+export function howlMix(from: { x: number; z: number }, yaw: number, at: { x: number; z: number }): { pan: number; gain: number } {
+  const rel = relativeBearing(from, yaw, at);
+  const pan = Math.max(-1, Math.min(1, -Math.sin(rel)));
+  const gain = 1 - 0.45 * Math.max(0, -Math.cos(rel));
+  return { pan: Object.is(pan, -0) ? 0 : pan, gain };
+}
 
 /**
  * `pin`: o marcador nunca some; fora da faixa, gruda na ponta do lado em que está, com uma seta.
@@ -179,10 +212,11 @@ function nearestToCenter(yaw: number, markers: readonly Marker[], win: number): 
  *    lado da virada (`< ! Odila · 90 m`, `! Odila · 90 m >`) e seta dupla (`<<` / `>>`) além de
  *    `CAPTION_BEHIND`. Se um outro sinal está bem no centro (`CAPTION_SIDE_WINDOW`) e as duas partes
  *    cabem inteiras na largura, ele vai junto: `! Odila · 90 m >   ·   ? lugar novo · 126 m`.
- * 2. Sem objetivo: o sinal mais perto do centro, dentro de `win` (empate: o mais perto em metros).
+ * 2. Sem alvo mas com missão ativa (`objective`, o texto dela): o texto, e o outro sinal junto se couber.
+ *    Sem missão nenhuma: o sinal mais perto do centro, dentro de `win` (empate: o mais perto em metros).
  * 3. Sem nada disso, só espaços (o tamanho fixo mantém a caixa do HUD parada).
  */
-export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW): string {
+export function compassCaption(yaw: number, width: number, markers: readonly Marker[], win = CAPTION_WINDOW, objective = ""): string {
   const goal = markers.filter((m) => m.pin).sort((a, b) => (a.dist ?? Infinity) - (b.dist ?? Infinity))[0];
   let text = "";
   if (goal) {
@@ -194,6 +228,14 @@ export function compassCaption(yaw: number, width: number, markers: readonly Mar
       text = d > 0 ? `${"<".repeat(dir)} ${text}` : `${text} ${">".repeat(dir)}`;
     }
     const other = nearestToCenter(yaw, markers.filter((m) => !m.pin), CAPTION_SIDE_WINDOW);
+    if (other) {
+      const both = text + CAPTION_SEP + captionBody(other);
+      if (both.length <= width) text = both;
+    }
+  } else if (objective !== "") {
+    // missão sem alvo no mundo (caçar, juntar): a legenda diz o que ela pede, em texto, e não um sinal qualquer
+    text = objective;
+    const other = nearestToCenter(yaw, markers, CAPTION_SIDE_WINDOW);
     if (other) {
       const both = text + CAPTION_SEP + captionBody(other);
       if (both.length <= width) text = both;
@@ -219,6 +261,30 @@ export const TALLY_SHOW_TOTAL_AT = 100;
 export function tally(found: number, total: number, invite: string): string {
   if (found <= 0) return invite;
   return total <= TALLY_SMALL_TOTAL || found >= TALLY_SHOW_TOTAL_AT ? `${found} de ${total}` : `${found}`;
+}
+
+/** Colunas que cabem com folga numa linha do painel do diário (a caixa tem 74ch, mas a fonte real mede mais largo). */
+export const PANEL_ROW_WIDTH = 58;
+
+/**
+ * Uma linha de lista do diário, `  rótulo   valor`. Se não cabe em `width` colunas, o valor desce inteiro
+ * pra linha de baixo, recuado: nunca sobra uma palavra sozinha pendurada no fim (o navegador quebrava
+ * onde dava). Valor ainda maior que a linha de baixo quebra por palavras, com o mesmo recuo.
+ */
+export function listRow(label: string, value: string, width = PANEL_ROW_WIDTH, indent = 6): string {
+  const first = `  ${label}   ${value}`;
+  if (first.length <= width) return first;
+  const room = Math.max(8, width - indent);
+  const lines: string[] = [];
+  let line = "";
+  for (const w of value.split(" ")) {
+    if (line !== "" && line.length + 1 + w.length > room) {
+      lines.push(line);
+      line = w;
+    } else line = line === "" ? w : `${line} ${w}`;
+  }
+  if (line !== "") lines.push(line);
+  return [`  ${label}`, ...lines.map((l) => " ".repeat(indent) + l)].join("\n");
 }
 
 /** Número com vírgula decimal, sem zeros sobrando: `num(0.75) = "0,75"`, `num(2.5) = "2,5"`, `num(3) = "3"`. */

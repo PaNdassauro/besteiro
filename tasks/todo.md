@@ -116,8 +116,8 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - [x] bússola sempre com a missão; diário sem "0 de 144"
   - [ ] não feitos, ficam pra próxima: ilhas ao longe por componente conexo, lobo com corpo a 30 m, uivo, arena do
         duelo com borda, miúdo que paga outra coisa, MRT e medida em GPU de verdade
-- [ ] Galeria da rodada 13 e personas conferindo a leva da rodada 12; PR atualizado (sem merge: precisa de permissão).
-- [ ] Leva da rodada 13 (enquanto a galeria roda; cada item só fecha depois de visto em print):
+- [x] Galeria da rodada 13 e personas conferindo a leva da rodada 12; PR atualizado (sem merge: precisa de permissão).
+- [x] Leva da rodada 13 (enquanto a galeria roda; cada item só fecha depois de visto em print):
   - [x] miúdo que paga informação: a marca de batedor revela o lugar ou achado mais perto (mapa e bússola), o laço
         marca a matilha mais perto no mapa (`%`)
   - [x] uivo: a matilha que começa a caçar de longe avisa (som e uma linha com o ponto cardeal)
@@ -125,6 +125,36 @@ interface de jogo existente, não. Tudo aqui é original: as **Terras de Brumafr
   - [x] borda de massa ao longe em corte (meia célula e cunha) no lugar da escada de blocos: **testado e
         descartado**. Em print (15, lado a lado) piora: a cunha tem uma inclinação só e vira dente solto na beira, e o
         corte expõe o chiado de amostra que o tom por área esconde (blocos de papel dentro da massa). Código removido.
+- [x] Rodada 13 das personas (commit `3143ccd` + leva `421f757`): 8,5 · 8 · 8,5 · 7,5 · 8,5. "Ultra bonito" e "ultra
+      denso" seguem **não**, com lista exata do que falta (em `tasks/criticas.md`).
+- [x] Leva da rodada 14 (cada item só fecha visto em print ou medido; o que não fechou está escrito):
+  - Imagem (filtro)
+    - [x] 07: lobo de noite volta a ser contorno de papel sobre tinta (visto)
+    - [x] ilhas ao longe: passe de maioria na resolução de célula; reta vertical longa ganha traço (sonda + print 15)
+    - [x] trilha na sombra lê como caminho (61), de noite também (75)
+    - [ ] cunha de papel na água (64): não feito
+    - [x] viés do Bayer na subamostra das vizinhas, com caso na sonda
+    - [ ] acento em 127/128 na sonda: não feito
+    - [x] babado do 22 (céu de um tom só)
+    - [x] lobo a 30 m com corpo, aro e um bloco vermelho só (82, campo aberto); dentro da orla segue bloco solto
+    - [ ] fita solta no céu do 44: não feito
+  - Mundo
+    - [x] sem trilhas 4,4% (< 5%), mata 3,29% (< 4%), p90 sem trilhas 67 m (≤ 75)
+    - [x] laço e marca redesenhados (73, 74); forca do 71 a 32 m; totem da beira da mata (68)
+    - [ ] totem de DENTRO da mata densa: não feito
+    - [x] menires com faixas de papel (77)
+    - [x] portal atravessado na trilha, de frente pra quem sobe (78, 92, 93); o vão dá pra serra em tinta
+  - Regras
+    - [x] rasante não atravessa os menires, com teste
+    - [x] marca só revela o que está fora da vista; `%` some da toca esvaziada
+    - [x] economia com folga (1,345) e `DRAGON_GOLD` de volta a 120, ao preço de subir o minério de 18 pra 25
+    - [ ] quem conta perdendo ≥ 4 em 16: NÃO atingido (2,5 e 2,75); `it.fails` com o número medido
+    - [x] uivo com rumo (som com lado, texto relativo)
+  - HUD
+    - [x] 04 com a missão; uivo com seta; `%` no mapa; `?` com nome; diário limpo (vistos em print)
+  - Ferramentas
+    - [x] hook de pre-push testa o commit empurrado e liga sozinho
+- [ ] Galeria da rodada 14 e personas de novo; PR atualizado (sem merge: precisa de permissão).
 
 ## Personas (críticas a cada entrega)
 1. Veterano de RPG de mundo aberto (centenas de horas no gênero): mundo, ritmo, descoberta, "dá vontade de ir ali?".

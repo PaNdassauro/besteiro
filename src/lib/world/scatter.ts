@@ -3,6 +3,7 @@ import { HALF } from "./layout";
 import { hash2, smoothstep } from "./noise";
 import { PEAK, SNOW_LINE } from "./terrain";
 import { SCENERY_CLEAR, sceneryDist } from "./scenery";
+import { clearedAt } from "./clearings";
 import { TRAIL_CLEAR, trailDist } from "./trails";
 import type { Prop, PropKind } from "./types";
 
@@ -171,6 +172,7 @@ export function scatterKind(rule: Rule, seed: number, keepout: (x: number, z: nu
       // trilha pisada na mata: nada nasce em cima dela
       if (trailDist(x, z) < TRAIL_CLEAR) continue;
       if (sceneryDist(x, z) < SCENERY_CLEAR) continue;
+      if (clearedAt(rule.kind, x, z)) continue; // clareira de leitura da forca e dos totens
       if (rule.kind !== "reeds" && s.water < 0) continue;
       if (r0 >= rule.density(s)) continue;
       const k = hash2(ix, iz, seed + 3);

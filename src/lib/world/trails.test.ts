@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { reachFromRoad } from "../density";
 import { FIELD_STEP, field, sample } from "./field";
-import { minors } from "./minor";
+import { MINOR_BESIDE_TRAIL, minors } from "./minor";
 import { FOREST_DENSE } from "./signReach";
 import { WAYMARKS } from "./sites";
 import { TRAIL_CLEAR, TRAIL_FADE, TRAIL_HALF, TRAIL_FIELD, TRAIL_SEE, trailDist, trailField, trailFieldDist, trailMeters, trails, trailSigns, TRAIL_VIAS, type TrailPt } from "./trails";
@@ -29,7 +29,7 @@ describe("trilhas pisadas na mata", () => {
   const list = trails();
   const bordas = list.filter((t) => t.role === "borda");
   const alvos = [
-    ...minors().filter((m) => dense(m.x, m.z)).map((m) => ({ kind: "miudo" as const, id: m.id, x: m.x, z: m.z })),
+    ...minors().filter((m) => dense(m.x, m.z) && !MINOR_BESIDE_TRAIL.has(m.kind)).map((m) => ({ kind: "miudo" as const, id: m.id, x: m.x, z: m.z })),
     ...WAYMARKS.flatMap((m, i) => (dense(m.x, m.z) ? [{ kind: "marco" as const, id: i, x: m.x, z: m.z }] : [])),
   ];
 
@@ -41,6 +41,20 @@ describe("trilhas pisadas na mata", () => {
       if (t) expect(dist(t.pts[0], a), `${a.kind} ${a.id}`).toBeLessThanOrEqual(3);
     }
     expect(bordas).toHaveLength(alvos.length);
+  });
+
+  // Os 18 usáveis de mata da rodada 14 (jirau, árvore oca, ossada) não pedem trilha de borda: o teto de metros não sobe. Em troca, a
+  // regra deles é mais forte que "tem uma trilha até a borda": moram AO PÉ de uma trilha que já existe (a 3,2 m, o raio que a busca
+  // deixa livre em volta de um miúdo, a 6,5 m do eixo), então se chega a eles andando pela rede.
+  it("jirau, árvore oca e ossada moram a 3,2 a 6,5 m do eixo de uma trilha que já existe", () => {
+    const beside = minors().filter((m) => MINOR_BESIDE_TRAIL.has(m.kind));
+    expect(beside).toHaveLength(18);
+    for (const m of beside) {
+      const d = trailDist(m.x, m.z);
+      expect(d, `${m.kind}#${m.id} ${m.x},${m.z}`).toBeGreaterThanOrEqual(3.2);
+      expect(d, `${m.kind}#${m.id} ${m.x},${m.z}`).toBeLessThanOrEqual(6.5);
+      expect(bordas.some((q) => q.target.kind === "miudo" && q.target.id === m.id)).toBe(false);
+    }
   });
 
   it("toda trilha começa fora de mata densa, na estrada, ou emenda numa trilha que já começou", () => {

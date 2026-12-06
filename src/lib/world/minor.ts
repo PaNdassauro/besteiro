@@ -7,7 +7,17 @@
  */
 import type { StructureKind } from "./types";
 
-export type MinorKind = "aljava" | "erva" | "alforje" | "pedra" | "toca" | "laco" | "marca";
+export type MinorKind = "aljava" | "erva" | "alforje" | "pedra" | "toca" | "laco" | "marca" | "jirau" | "colmeia" | "ossada";
+
+/**
+ * Os três tipos de MATA (rodada 14): objetos de verdade, não bandeirinhas. O desenho do sinal É a coisa (um jirau, uma árvore
+ * oca, uma ossada), então não some quando se usa (`MINOR_PERMANENT`), e a coisa barra o passo (`MINOR_BODY`). Moram ao pé de uma
+ * trilha de caçador que já existe (`MINOR_BESIDE_TRAIL`): não pedem trilha de borda, que estouraria o teto de metros.
+ */
+export const MINOR_PERMANENT: ReadonlySet<MinorKind> = new Set<MinorKind>(["jirau", "colmeia", "ossada"]);
+export const MINOR_BESIDE_TRAIL: ReadonlySet<MinorKind> = MINOR_PERMANENT;
+/** Quanto o corpo do tipo barra (raio do círculo no chão, m); sem entrada: se pisa. */
+export const MINOR_BODY: Readonly<Partial<Record<MinorKind, number>>> = { jirau: 1.2, colmeia: 0.8 };
 
 /** A ordem em que o gerador reparte os tipos (a cada 11 miúdos: 4 tocas, 3 aljavas, 2 pedras, 1 alforje e 1 erva; o que rende ouro ou frasco é raro de propósito, ver `economy.test.ts`). */
 export const MINOR_CYCLE: readonly MinorKind[] = ["aljava", "toca", "pedra", "alforje", "toca", "aljava", "erva", "pedra", "toca", "toca", "aljava"];
@@ -28,6 +38,10 @@ export const MINOR_PIECE: Readonly<Record<MinorKind, { piece: StructureKind; w: 
   laco: { piece: "rack", w: 1.8, d: 1, h: 1.5 },
   // marca de batedor: o montinho de pedras empilhadas, ~1,2 m
   marca: { piece: "cairn", w: 1.1, d: 1.1, h: 1.2 },
+  // as três de mata: a peça do chão é só o pé da coisa (o resto é o sinal, que fica)
+  jirau: { piece: "cairn", w: 1.2, d: 1.2, h: 0.6 }, // pedras de lastro no pé de uma das pernas
+  colmeia: { piece: "herb", w: 1.4, d: 1.4, h: 0.5 }, // samambaia nas raízes da árvore oca
+  ossada: { piece: "bones", w: 1.6, d: 2.8, h: 0.4 }, // as costelas no chão
 };
 
 /**
@@ -49,8 +63,11 @@ export const MINOR_SIGN: Readonly<Record<MinorKind, { top: number; range: number
   erva: { top: 2.1, range: MINOR_READ }, // leque de lâminas escuras e claras
   pedra: { top: 2.6, range: MINOR_READ }, // a pedra com um pano amarrado
   toca: { top: 2.8, range: MINOR_READ }, // estaca em T com ossos
-  laco: { top: 2.7, range: MINOR_READ }, // galho dobrado com a argola de corda pendurada
-  marca: { top: 2.6, range: MINOR_READ }, // tripé de varas com tiras de pano
+  laco: { top: 2.7, range: MINOR_READ }, // arco de vara com a corda e a laçada no chão
+  marca: { top: 2.6, range: MINOR_READ }, // poste com travessa e três tiras de pano
+  jirau: { top: 3.9, range: MINOR_READ }, // plataforma de caçador em quatro pernas, com a escada
+  colmeia: { top: 4.4, range: MINOR_READ }, // tronco oco quebrado no alto, com a colmeia clara pendurada
+  ossada: { top: 2.9, range: MINOR_READ }, // crânio de alce com a galhada aberta, e as costelas
 };
 
 /** O que o aviso do HUD chama cada tipo. */
@@ -62,6 +79,9 @@ export const MINOR_LABEL: Readonly<Record<MinorKind, string>> = {
   toca: "espiar a toca",
   laco: "examinar o laço de caçador",
   marca: "ler a marca do batedor",
+  jirau: "subir no jirau e olhar em volta",
+  colmeia: "tirar o mel da árvore oca",
+  ossada: "examinar a ossada do alce",
 };
 
 const DATA: readonly (readonly [MinorKind, number, number])[] = [
@@ -216,6 +236,26 @@ const DATA: readonly (readonly [MinorKind, number, number])[] = [
   ["pedra", -176, -40],
   ["laco", -28, 76],
   ["marca", 64, -260],
+  // ids 144 a 161: dezoito miúdos USÁVEIS de mata (rodada 14), seis jiraus, seis árvores ocas e seis ossadas, ao pé de uma trilha de
+  // caçador que já existe (a 3,4 a 6 m do eixo: `MINOR_BESIDE_TRAIL`), nos vazios que a medida SEM trilhas ainda tem (`tools/miudos.ts --mata 18t,40`)
+  ["jirau", -270, -144],
+  ["colmeia", -270, 218],
+  ["ossada", -214, -260],
+  ["jirau", -206, -20],
+  ["colmeia", -164, -30],
+  ["ossada", -130, -44],
+  ["jirau", -86, -80],
+  ["colmeia", -66, 94],
+  ["ossada", -62, -240],
+  ["jirau", -34, -180],
+  ["colmeia", 10, -156],
+  ["ossada", 18, -180],
+  ["jirau", 24, 250],
+  ["colmeia", 146, -30],
+  ["ossada", 160, 124],
+  ["jirau", 170, 14],
+  ["colmeia", 182, -10],
+  ["ossada", 240, -82],
 ];
 
 let cache: Minor[] | null = null;

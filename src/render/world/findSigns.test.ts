@@ -112,9 +112,12 @@ describe("sinais dos achados", () => {
       expect(i.top, `${i.kind} ${i.id}`).toBeGreaterThanOrEqual(MINOR_SIGN[i.kind].top * 0.85);
       expect(i.top, `${i.kind} ${i.id}`).toBeLessThanOrEqual(MINOR_SIGN[i.kind].top + 1.6); // a estaca fica ao lado: em encosta o pé dela sobe
     }
-    expect(kinds.size).toBe(7); // aljava, erva, alforje, pedra, toca, laço e marca
+    expect(kinds.size).toBe(10); // aljava, erva, alforje, pedra, toca, laço, marca, jirau, árvore oca e ossada
     // pego, o sinal alto some (sinal de pé em lugar vazio é pista que mente); os outros ficam
     const [first, second] = all;
+    // jirau, árvore oca e ossada SÃO a coisa: pegos, o sinal fica (nenhum aviso some, a coisa continua lá)
+    const perm = all.filter((m) => m.kind === "jirau" || m.kind === "colmeia" || m.kind === "ossada");
+    expect(perm).toHaveLength(18);
     expect(s2.minorSignTris(first.id)).toBeGreaterThan(0);
     const rev = s2.revision;
     s2.update(0, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
@@ -124,6 +127,10 @@ describe("sinais dos achados", () => {
     s2.update(1, { x: 0, y: 2, z: 0 }, 1, [], [first.id]);
     expect(s2.revision).toBe(rev + 1);
     expect(s2.minorSignTris(second.id)).toBeGreaterThan(0);
+    const before = perm.map((m) => s2.minorSignTris(m.id));
+    s2.update(2, { x: 0, y: 2, z: 0 }, 1, [], perm.map((m) => m.id));
+    expect(perm.map((m) => s2.minorSignTris(m.id))).toEqual(before);
+    expect(before.every((n) => n > 0)).toBe(true);
     for (const name of ["signs:minors", "signs:minorsPale"]) {
       const pos = (s2.group.getObjectByName(name) as THREE.Mesh).geometry.getAttribute("position");
       for (let i = 0; i < pos.count; i++) expect(Number.isFinite(pos.getY(i))).toBe(true);

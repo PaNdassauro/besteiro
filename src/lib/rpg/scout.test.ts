@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { createOverworld, loadGame, saveGame, scoutedNow } from "../overworld";
+import { createOverworld, dangersNow, loadGame, saveGame, scoutedNow } from "../overworld";
 import { finds } from "../world/finds";
 import { PLACES } from "../world/layout";
 import { minors, type Minor } from "../world/minor";
 import { WAYMARKS } from "../world/sites";
 import { cardinalOf } from "../hud";
 import { minorReward, tocaOutcome, wolfDens, type MinorCtx } from "./minorRewards";
-import { DANGER_GLYPH, SCOUT_RADIUS, SCOUT_MARK_RADIUS, SCOUT_TEXT, SNARE_RADIUS, SNARE_TEXT, scoutReveal, scoutedPoints, snareMark } from "./scout";
+import { DANGER_GLYPH, SCOUT_FAR_RADIUS, SCOUT_MARK_RADIUS, SCOUT_MIN_DIST, SCOUT_MIN_EDGE, SCOUT_RADIUS, SCOUT_TEXT, SNARE_RADIUS, SNARE_TEXT, scoutReveal, scoutedPoints, snareMark } from "./scout";
+import { PACKS } from "./actors";
 import { createStory, loadStory, saveStory, type StoryEvent } from "./story";
 
 const all = minors();
@@ -17,15 +18,24 @@ const toasts = (ev: StoryEvent[]): string[] => ev.flatMap((e) => (e.type === "to
 const none = { discovered: [], found: [], marksRead: [] } as const;
 const ctx: MinorCtx = { found: [], marksRead: [], minorsTaken: [], hp: 100, maxHp: 100 };
 
-/** Os candidatos (lugares por descobrir e achados) por distância crescente a partir de `from`. */
+/** Os candidatos FORA DA VISTA (a mais de 70 m; lugar com a borda de descoberta a mais de 20 m) por distância crescente. */
 const ranked = (from: { x: number; z: number }): { kind: "place" | "find"; id: string; d: number }[] =>
   [
-    ...PLACES.filter((p) => p.discover > 0).map((p) => ({ kind: "place" as const, id: p.id as string, d: away(from, p) })),
-    ...finds().map((f) => ({ kind: "find" as const, id: String(f.id), d: away(from, f) })),
+    ...PLACES.filter((p) => p.discover > 0 && away(from, p) > SCOUT_MIN_DIST && away(from, p) - p.discover > SCOUT_MIN_EDGE).map((p) => ({ kind: "place" as const, id: p.id as string, d: away(from, p) })),
+    ...finds().filter((f) => away(from, f) > SCOUT_MIN_DIST).map((f) => ({ kind: "find" as const, id: String(f.id), d: away(from, f) })),
   ].sort((a, b) => a.d - b.d);
+/** O ponto (lugar, achado ou marco) que uma história tem de revelado, na ordem em que entrou. */
+const pointOf = (s: ReturnType<typeof createStory>): { x: number; z: number; label: string } => {
+  if (s.scoutMarks.length > 0) return { ...WAYMARKS[s.scoutMarks[0]], label: `marco ${s.scoutMarks[0]}` };
+  const f = finds().find((q) => q.id === s.scoutFinds[0]);
+  if (f) return { x: f.x, z: f.z, label: `achado ${f.id}` };
+  const p = PLACES.find((q) => q.id === s.scoutPlaces[0]);
+  if (!p) throw new Error("nada revelado");
+  return { x: p.x, z: p.z, label: p.id };
+};
 
-describe("marca de batedor: revela o lugar ou achado por descobrir mais perto", () => {
-  it("há seis marcas, e cada uma, lida do seu lugar, revela UM ponto: o mais perto de todos (lugar ou achado) até 150 m", () => {
+describe("marca de batedor: revela o lugar ou achado fora da vista mais perto", () => {
+  it("há seis marcas, e cada uma, lida do seu lugar, revela UM ponto: o mais perto dentre os fora da vista (lugar ou achado), até 150 m ou, se não há, até 320 m", () => {
     expect(marcas.length).toBeGreaterThanOrEqual(6);
     let revealed = 0;
     for (const m of marcas) {
@@ -35,13 +45,72 @@ describe("marca de batedor: revela o lugar ou achado por descobrir mais perto", 
       const total = s.scoutPlaces.length + s.scoutFinds.length + s.scoutMarks.length;
       expect(total, `marca ${m.id}: só um`).toBe(1);
       expect(toasts(ev)).toHaveLength(1);
-      if (best.d <= SCOUT_RADIUS) {
+      if (best.d <= SCOUT_FAR_RADIUS) {
         revealed++;
         if (best.kind === "place") expect(s.scoutPlaces).toEqual([best.id]);
         else expect(s.scoutFinds).toEqual([Number(best.id)]);
       }
     }
-    expect(revealed, "ao menos uma marca revela um lugar ou achado").toBeGreaterThan(0);
+    expect(revealed, "as seis marcas revelam um lugar ou achado").toBe(marcas.length);
+  });
+
+  it("numa partida nova cada marca revela algo a mais de 70 m dela (e, se é lugar, com a borda a mais de 20 m); nenhuma repete a outra", () => {
+    expect(SCOUT_MIN_DIST).toBe(70);
+    expect(SCOUT_MIN_EDGE).toBe(20);
+    // lidas na mesma partida (uma depois da outra) e cada uma numa partida nova
+    const seq = createStory();
+    const seen = new Set<string>();
+    for (const m of marcas) {
+      const before = { pl: seq.scoutPlaces.length, fi: seq.scoutFinds.length, mk: seq.scoutMarks.length };
+      scoutReveal(seq, none, m);
+      const fresh = createStory();
+      scoutReveal(fresh, none, m);
+      const alone = pointOf(fresh);
+      expect(away(m, alone), `marca ${m.id} (sozinha): ${alone.label}`).toBeGreaterThan(SCOUT_MIN_DIST);
+      const place = PLACES.find((p) => p.id === alone.label);
+      if (place) expect(away(m, place) - place.discover, `marca ${m.id}: borda de ${place.id}`).toBeGreaterThan(SCOUT_MIN_EDGE);
+      const label = seq.scoutPlaces.length > before.pl ? `lugar ${seq.scoutPlaces.at(-1)}` : seq.scoutFinds.length > before.fi ? `achado ${seq.scoutFinds.at(-1)}` : `marco ${seq.scoutMarks.at(-1)}`;
+      expect(seen.has(label), `marca ${m.id} repete ${label}`).toBe(false);
+      seen.add(label);
+    }
+    expect(seen.size).toBe(marcas.length);
+  });
+
+  it("nada que a marca revela está à vista dela: o que fica a menos de 70 m (ou um lugar que se descobre a menos de 20 m) é pulado", () => {
+    const m = marcas[0];
+    const s = createStory();
+    for (let i = 0; i < 40; i++) scoutReveal(s, none, m);
+    for (const id of s.scoutPlaces) {
+      const p = PLACES.find((q) => q.id === id);
+      if (!p) throw new Error(id);
+      expect(away(m, p)).toBeGreaterThan(SCOUT_MIN_DIST);
+      expect(away(m, p) - p.discover).toBeGreaterThan(SCOUT_MIN_EDGE);
+    }
+    for (const id of s.scoutFinds) {
+      const f = finds().find((q) => q.id === id);
+      if (!f) throw new Error(String(id));
+      expect(away(m, f)).toBeGreaterThan(SCOUT_MIN_DIST);
+    }
+    for (const i of s.scoutMarks) expect(away(m, WAYMARKS[i])).toBeGreaterThan(SCOUT_MIN_DIST);
+    // e as que ficaram de fora existem (senão o filtro não teria o que filtrar)
+    expect(finds().some((f) => away(m, f) <= SCOUT_MIN_DIST) || PLACES.some((p) => p.discover > 0 && (away(m, p) <= SCOUT_MIN_DIST || away(m, p) - p.discover <= SCOUT_MIN_EDGE))).toBe(true);
+  });
+
+  it("sem nada fora da vista até 150 m o raio cresce (até 320 m) em vez de apontar pro que está debaixo do nariz", () => {
+    const m = marcas[0];
+    const all150 = ranked(m).filter((c) => c.d <= SCOUT_RADIUS);
+    const known = {
+      discovered: all150.filter((c) => c.kind === "place").map((c) => c.id as (typeof PLACES)[number]["id"]),
+      found: all150.filter((c) => c.kind === "find").map((c) => Number(c.id)),
+      marksRead: [] as number[],
+    };
+    const s = createStory();
+    scoutReveal(s, known, m);
+    const next = ranked(m).find((c) => !all150.some((a) => a.id === c.id && a.kind === c.kind));
+    if (!next) throw new Error("sem ponto além de 150 m");
+    expect(next.d).toBeGreaterThan(SCOUT_RADIUS);
+    if (next.d <= SCOUT_FAR_RADIUS) expect(pointOf(s).label).toBe(next.kind === "place" ? next.id : `achado ${next.id}`);
+    expect(away(m, pointOf(s))).toBeGreaterThan(SCOUT_MIN_DIST);
   });
 
   it("a segunda marca (lida do mesmo lugar) revela o seguinte mais perto, nunca o mesmo", () => {
@@ -84,8 +153,10 @@ describe("marca de batedor: revela o lugar ou achado por descobrir mais perto", 
     };
     const s = createStory();
     scoutReveal(s, known, m);
-    expect(s.scoutPlaces).toEqual([]);
-    expect(s.scoutFinds).toEqual([]);
+    // nada do que já se conhece, e (os de até 150 m são todos conhecidos) o que sobra está além deles
+    for (const id of s.scoutPlaces) expect(known.discovered).not.toContain(id);
+    for (const id of s.scoutFinds) expect(known.found).not.toContain(id);
+    for (const c of near) expect([...s.scoutPlaces, ...s.scoutFinds.map(String)]).not.toContain(c.id);
   });
 
   it("se tudo por perto já é conhecido, aponta o marco não lido mais perto; se nem isso, só conta que o batedor não deixou mais nada", () => {
@@ -248,5 +319,63 @@ describe("o sinal do laço no mapa", () => {
     expect(rows.join("")).not.toContain(DANGER_GLYPH);
     const marked = renderMap({ cols: 110, rows: 40, discovered: [], player: { x: 0, z: 0, yaw: 0 }, markers: [{ x: 120, z: 120, glyph: DANGER_GLYPH }] });
     expect(marked.join("")).toContain(DANGER_GLYPH);
+  });
+});
+
+describe("o `%` do mapa some quando o perigo acabou", () => {
+  const dens = wolfDens(all);
+  const markAll = (s: ReturnType<typeof createOverworld>): void => {
+    for (const d of dens) s.story.dangers.push({ x: d.x, z: d.z });
+  };
+
+  it("com tudo vivo, todas as moradas marcadas continuam no mapa (cada matilha tem lobo de pé em casa)", () => {
+    const s = createOverworld();
+    markAll(s);
+    for (const [x, z] of PACKS) {
+      expect(
+        s.combat.actors.some((a) => a.kind === "lobo" && a.zone === "mundo" && a.state !== "dead" && a.home.x === x && a.home.z === z),
+        `matilha ${x},${z} sem lobo`,
+      ).toBe(true);
+    }
+    expect(dangersNow(s)).toHaveLength(dens.length);
+  });
+
+  it("matilha com todos os lobos caídos sai do mapa; basta um de pé pra ela ficar, e quando eles voltam o `%` volta", () => {
+    const s = createOverworld();
+    markAll(s);
+    const [x, z] = PACKS[0];
+    const pack = s.combat.actors.filter((a) => a.kind === "lobo" && a.home.x === x && a.home.z === z);
+    expect(pack.length).toBeGreaterThan(1);
+    for (const w of pack.slice(1)) w.state = "dead";
+    expect(dangersNow(s)).toHaveLength(dens.length);
+    pack[0].state = "dead";
+    const left = dangersNow(s);
+    expect(left).toHaveLength(dens.length - 1);
+    expect(left.some((d) => d.x === x && d.z === z)).toBe(false);
+    for (const w of pack) w.state = "idle";
+    expect(dangersNow(s)).toHaveLength(dens.length);
+  });
+
+  it("toca de lobo esvaziada (pega) sai do mapa; a que acordou lobos só sai quando eles morrem", () => {
+    const s = createOverworld();
+    markAll(s);
+    const toca = all.find((m) => m.kind === "toca" && tocaOutcome(m) === "lobos");
+    if (!toca) throw new Error("sem toca de lobo");
+    s.awakeDens[toca.id] = [s.combat.actors.find((a) => a.kind === "lobo" && a.state !== "dead")?.id ?? -1];
+    expect(dangersNow(s).some((d) => d.x === toca.x && d.z === toca.z)).toBe(true);
+    delete s.awakeDens[toca.id];
+    s.minorsTaken.push(toca.id);
+    expect(dangersNow(s).some((d) => d.x === toca.x && d.z === toca.z)).toBe(false);
+    expect(dangersNow(s)).toHaveLength(dens.length - 1);
+  });
+
+  it("só filtra o que já estava marcado: sem marca nenhuma o mapa não ganha `%`, e o save/registro das marcas não muda", () => {
+    const s = createOverworld();
+    expect(dangersNow(s)).toEqual([]);
+    s.story.dangers.push({ x: 1234, z: 5678 }); // ponto desconhecido: fica como está
+    expect(dangersNow(s)).toEqual([{ x: 1234, z: 5678 }]);
+    const before = s.story.dangers.length;
+    dangersNow(s);
+    expect(s.story.dangers).toHaveLength(before);
   });
 });

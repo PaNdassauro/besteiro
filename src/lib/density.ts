@@ -15,6 +15,7 @@ import { field, groundAt, sample } from "./world/field";
 import { finds } from "./world/finds";
 import { HALF, PLACES, place } from "./world/layout";
 import { beaconSign } from "./world/beacons";
+import { matas, mataSign } from "./world/matas";
 import { MINOR_SIGN, minors } from "./world/minor";
 import { findSign, FIXED_SIGN, FOREST_DENSE, FOREST_MAX, seen, type Sign } from "./world/signReach";
 import { SCENERY, scenerySign } from "./world/scenery";
@@ -198,7 +199,7 @@ export function signs(moving = false, guides = true): Sign[] {
   for (const m of WAYMARKS) out.push({ x: m.x, z: m.z, type: "marco", ...FIXED_SIGN.marco });
   for (const m of minors()) out.push({ x: m.x, z: m.z, type: "miudo", ...MINOR_SIGN[m.kind] });
   if (guides) {
-    out.push(...trailSigns(), ...SCENERY.map(scenerySign));
+    out.push(...trailSigns(), ...SCENERY.map(scenerySign), ...matas().map(mataSign));
     for (const m of WAYMARKS) if (m.beacon) out.push(beaconSign(m.x, m.z, m.beacon));
   }
   return out;

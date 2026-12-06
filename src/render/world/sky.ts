@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { AMBIENT_LIGHT, dayK, lightDir, shadowK, SUN_LIGHT, sunDir } from "../../lib/daylight";
 import { lightHours } from "../shadowGate";
-import { NO_OUTLINE_LAYER } from "../obra";
+import { NO_OUTLINE_LAYER, SKY_FLIP, skyPaperAt } from "../obra";
 
 const SKY_VERT = /* glsl */ `
 varying vec3 vDir;
@@ -75,6 +75,8 @@ export class Sky {
   private moon: THREE.Mesh;
   /** Cor da névoa/horizonte agora (pra Fog combinar). */
   readonly horizon = new THREE.Color();
+  /** Quanto do céu o filtro pinta de papel liso agora (ver `SKY_FLIP`). */
+  paper = 1;
   private tmpA = new THREE.Color();
   private tmpB = new THREE.Color();
   private tmpC = new THREE.Color();
@@ -203,7 +205,8 @@ export class Sky {
 
     this.group.position.copy(eye);
     (this.stars.material as THREE.PointsMaterial).opacity = 1;
-    this.stars.visible = skyK < 0.3;
+    this.stars.visible = skyK < SKY_FLIP.from;
+    this.paper = skyPaperAt(skyK);
     this.moon.position.set(-s.x * 820, Math.max(-200, -s.y * 820 + 120), -s.z * 820 + 200);
     this.moon.visible = this.moon.position.y > -20;
 

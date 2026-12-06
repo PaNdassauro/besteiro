@@ -3,7 +3,7 @@
  * guarda quais o besteiro já leu (`Story.notes`) e `journalNotes` as devolve na ordem em que foram lidas.
  * O id das notas de achado é `<tipo>.<id do achado>`.
  */
-import { ALFORJE_NOTES, ALJAVA_NOTES, ESCONDERIJO_NOTES, FIM_NOTES } from "./minorLore";
+import { ALFORJE_NOTES, ALJAVA_NOTES, ESCONDERIJO_NOTES, FIM_NOTES, JIRAU_NOTES, OSSADA_NOTES } from "./minorLore";
 
 export type Note = { title: string; text: string };
 
@@ -99,10 +99,10 @@ export const LACO_NOTES: readonly Note[] = [
 export const MARCA_NOTES: readonly Note[] = [
   { title: "Marca do batedor cansado", text: "Três varas amarradas e uma fita presa no alto: “Cheguei até aqui sem mapa. Daqui pra frente, me siga ou me esqueça.” Entre as pedras, um nó de corda e nenhuma moeda." },
   { title: "Marca de água", text: "No montinho de pedras, um traço de carvão e uma gota desenhada. Quem marcou achou água a uma hora dali e esqueceu de dizer em que direção." },
-  { title: "Marca do rumo errado", text: "As varas do tripé apontam todas pro mesmo lado, e o pano preso na ponta de uma delas aponta pro outro. Um dos dois mente. O batedor dizia que era sempre o pano." },
+  { title: "Marca do rumo errado", text: "As três tiras de pano apontam pra lados diferentes, e a do meio, a única de verdade, aponta pro oposto da trave. Um dos dois mente. O batedor dizia que era sempre o pano." },
   { title: "Marca da última contagem", text: "Doze pedras empilhadas, uma por noite dormida. A décima terceira caiu ao lado, e nenhuma noite foi riscada depois dela." },
-  { title: "Marca do rebanho", text: "Um nó de lã no alto do tripé: “Aqui passou o pastor com as ovelhas, e três ficaram pra trás. Quem achar, fique com a metade.”" },
-  { title: "Marca da mata fechada", text: "Tripé de varas e uma tira de pano escuro: o batedor marcava assim os trechos onde não se vê o céu. Ao pé, o aviso: “Aqui a bússola mente. A trilha, mais ainda.”" },
+  { title: "Marca do rebanho", text: "Um nó de lã na ponta da trave: “Aqui passou o pastor com as ovelhas, e três ficaram pra trás. Quem achar, fique com a metade.”" },
+  { title: "Marca da mata fechada", text: "Um poste, uma trave e três tiras de pano escuro: o batedor marcava assim os trechos onde não se vê o céu. Ao pé, o aviso: “Aqui a bússola mente. A trilha, mais ainda.”" },
 ];
 
 export const NOTES: Readonly<Record<string, Note>> = {
@@ -138,6 +138,8 @@ export const NOTES: Readonly<Record<string, Note>> = {
   ...Object.fromEntries(LACO_NOTES.map((n, i): [string, Note] => [`laco.${i}`, n])),
   ...Object.fromEntries(MARCA_NOTES.map((n, i): [string, Note] => [`marca.${i}`, n])),
   ...Object.fromEntries(ALJAVA_NOTES.map((n, i): [string, Note] => [`aljava.${i}`, n])),
+  ...Object.fromEntries(JIRAU_NOTES.map((n, i): [string, Note] => [`jirau.${i}`, n])),
+  ...Object.fromEntries(OSSADA_NOTES.map((n, i): [string, Note] => [`ossada.${i}`, n])),
   ...Object.fromEntries(ALFORJE_NOTES.map((n, i): [string, Note] => [`alforje.${i}`, n])),
   ...Object.fromEntries(ESCONDERIJO_NOTES.map((n, i): [string, Note] => [`esconderijo.${i}`, n])),
   "fim.irmao": FIM_NOTES.irmao,

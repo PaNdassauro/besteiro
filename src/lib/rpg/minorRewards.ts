@@ -12,7 +12,7 @@ import { WAYMARKS } from "../world/sites";
 import type { PlaceId } from "../world/layout";
 import { PACKS } from "./actors";
 import { LACO_NOTES, MARCA_NOTES, PEDRA_NOTES } from "./lore";
-import { ALFORJE_NOTES, ALJAVA_NOTES, ERVA_TEXTS, ESCONDERIJO_NOTES, TOCA_TEXTS, type MinorTarget, type TocaOutcome } from "./minorLore";
+import { ALFORJE_NOTES, ALJAVA_NOTES, COLMEIA_TEXTS, ERVA_TEXTS, ESCONDERIJO_NOTES, JIRAU_NOTES, OSSADA_NOTES, TOCA_TEXTS, type MinorTarget, type TocaOutcome } from "./minorLore";
 import { scoutReveal, snareMark } from "./scout";
 import { addNote, gainXp, grantGold, grantItem, NOTES_TITLE, type Story, type StoryEvent } from "./story";
 
@@ -32,6 +32,12 @@ export const ERVA_XP = 2;
 export const PEDRA_XP = 3;
 export const LACO_XP = 3;
 export const MARCA_XP = 3;
+/** Os três de mata: a vista do jirau (nota, XP e uma pista no mapa), o mel da árvore oca (cura; vida cheia vira XP) e a ossada (nota e XP). Nenhum dá ouro, frasco nem virote. */
+export const JIRAU_XP = 3;
+export const COLMEIA_XP = 3;
+export const OSSADA_XP = 4;
+/** Vida que o mel devolve. */
+export const MEL_HEAL = 10;
 export const NINHO_XP = 6;
 export const MARCO_XP = 8;
 /** O prêmio de quem lê os `MARCOS_CORE` primeiros marcos: o frasco máximo sobe (e o novo já vem cheio). */
@@ -88,6 +94,12 @@ export function minorText(m: Minor, all: readonly Minor[]): string | null {
       return LACO_NOTES[i]?.text ?? null;
     case "marca":
       return MARCA_NOTES[i]?.text ?? null;
+    case "jirau":
+      return JIRAU_NOTES[i]?.text ?? null;
+    case "colmeia":
+      return COLMEIA_TEXTS[i] ?? null;
+    case "ossada":
+      return OSSADA_NOTES[i]?.text ?? null;
     case "erva":
       return ERVA_TEXTS[i] ?? null;
     case "toca": {
@@ -107,6 +119,8 @@ export function minorTarget(m: Minor, all: readonly Minor[]): MinorTarget | null
       return ALFORJE_NOTES[i]?.target ?? null;
     case "toca":
       return tocaOutcome(m) === "esconderijo" ? (ESCONDERIJO_NOTES[i]?.target ?? null) : null;
+    case "jirau":
+      return JIRAU_NOTES[i]?.target ?? null;
     default:
       return null;
   }
@@ -217,6 +231,25 @@ export function minorReward(story: Story, m: Minor, all: readonly Minor[], ctx: 
       gainXp(story, ev, MARCA_XP);
       // informação, não ouro: o lugar ou achado por descobrir mais perto vai pro mapa e pra bússola
       ev.push(...scoutReveal(story, { discovered: ctx.discovered ?? [], found: ctx.found, marksRead: ctx.marksRead }, m));
+      break;
+    case "jirau":
+      note(story, `jirau.${i}`, ev, "do alto do jirau, a vista.");
+      gainXp(story, ev, JIRAU_XP);
+      // informação, não ouro: o lugar do texto vai pro mapa como pista
+      point(story, ctx, m, all, ev);
+      break;
+    case "colmeia":
+      if (ctx.hp < ctx.maxHp) {
+        ev.push(toast(`${COLMEIA_TEXTS[i] ?? "o mel de uma árvore oca."} +${MEL_HEAL} de vida.`));
+        effect = { type: "heal", hp: MEL_HEAL };
+      } else {
+        ev.push(toast(COLMEIA_TEXTS[i] ?? "o mel de uma árvore oca."));
+        gainXp(story, ev, COLMEIA_XP);
+      }
+      break;
+    case "ossada":
+      note(story, `ossada.${i}`, ev, "a ossada de um alce.");
+      gainXp(story, ev, OSSADA_XP);
       break;
     case "toca": {
       const o = tocaOutcome(m);

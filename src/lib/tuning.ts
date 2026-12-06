@@ -42,6 +42,7 @@ export const T = {
   arenaHpScale: 0.16,
   orbitR: 24,
   orbitH: 11,
+  ringClearY: 12, // altura (m) em que o dragão passa por cima do anel de menires: acima do lintel (PORTAL_H + LINTEL_H) mais o raio do corpo; 0 desliga
   fireSpeed: 24,
   fireDamage: 9,
   fireR: 1.0,
@@ -70,7 +71,7 @@ export const T = {
   maxHaste: 3.8, // pressa = menos tempo entre um ataque e outro (teto folgado: a rodada 9 chega a 3,0)
   maxFireHaste: 1.8, // o sopro acelera só até aqui (a pressa maior vira intervalo menor entre ataques)
   holdMax: 0.6, // espera máxima (s) depois da pose de aviso, sorteada a cada sopro e rasante: quem esquiva por contagem erra
-  holdRamp: 8, // a espera cresce de 0 (rodada 1) até `holdMax` nesta quantidade de rodadas
+  holdRamp: 4, // a espera cresce de 0 (rodada 1) até `holdMax` nesta quantidade de rodadas (rodada 3 já espera 0,3 s; era 8: só chegava a 0,6 s na 9)
   roundTell: 0.03, // o aviso (sopro e rasante) encurta 3% por rodada (era 5%)...
   minTell: 0.75, // ...até 75% do original (do Negro, 0,9 × isso), ainda legível (a rodada 9 fica em 76%)
 } as const;

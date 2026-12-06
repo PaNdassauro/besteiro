@@ -3,7 +3,9 @@ import { reachFromRoad } from "../density";
 import { PEDRA_NOTES } from "../rpg/lore";
 import { groundAt, waterLevel } from "./field";
 import { HALF } from "./layout";
-import { MINOR_CYCLE, MINOR_PIECE, MINOR_REACH, minors } from "./minor";
+import { JIRAU_NOTES } from "../rpg/minorLore";
+import { finds } from "./finds";
+import { MINOR_BESIDE_TRAIL, MINOR_BODY, MINOR_CYCLE, MINOR_PERMANENT, MINOR_PIECE, MINOR_REACH, minors, type MinorKind } from "./minor";
 import { allSites } from "./sites";
 import { world } from "./world";
 
@@ -16,8 +18,8 @@ describe("minors(): os dados dos miúdos", () => {
     expect(list.length).toBeGreaterThanOrEqual(60);
   });
 
-  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 67 acrescentados não têm aljava (teto de virotes)", () => {
-    expect(list).toHaveLength(144);
+  it("os 77 primeiros não mudam (o save antigo guarda `minorsTaken` por id) e os 85 acrescentados não têm aljava (teto de virotes)", () => {
+    expect(list).toHaveLength(162);
     expect(list.slice(0, 77).map((m) => m.kind)).toEqual(Array.from({ length: 77 }, (_, i) => MINOR_CYCLE[i % MINOR_CYCLE.length]));
     expect(list[0]).toMatchObject({ kind: "aljava", x: -60.2, z: -9 });
     expect(list[77]).toMatchObject({ kind: "pedra", x: 92, z: 200 });
@@ -70,5 +72,41 @@ describe("minors(): os dados dos miúdos", () => {
       expect(s, `${m.kind}#${m.id}`).toBeDefined();
       expect(s).toMatchObject({ kind: piece, w, d, h, place: null });
     }
+  });
+
+  it("os 18 usáveis de mata (ids 144 a 161): seis jiraus, seis árvores ocas e seis ossadas, que são a coisa e por isso ficam e barram", () => {
+    const mata = list.slice(144);
+    expect(mata).toHaveLength(18);
+    for (const k of ["jirau", "colmeia", "ossada"] as MinorKind[]) {
+      expect(mata.filter((m) => m.kind === k), k).toHaveLength(6);
+      expect(MINOR_PERMANENT.has(k) && MINOR_BESIDE_TRAIL.has(k), k).toBe(true);
+    }
+    expect(list.slice(0, 144).some((m) => MINOR_PERMANENT.has(m.kind))).toBe(false);
+    expect(MINOR_BODY.jirau).toBeGreaterThan(0.5);
+    expect(MINOR_BODY.colmeia).toBeGreaterThan(0.5);
+  });
+
+  it("o jirau aponta pro lugar do texto: o rumo e a distância batem (70 a 220 m)", () => {
+    const jiraus = list.filter((m) => m.kind === "jirau");
+    expect(jiraus).toHaveLength(JIRAU_NOTES.length);
+    // rumo que o texto de cada jirau cita, na ordem
+    const rumo = ["sul", "sul", "nordeste", "nordeste", "norte", "nordeste"];
+    jiraus.forEach((m, i) => {
+      const t = JIRAU_NOTES[i].target;
+      expect(t.type).toBe("achado");
+      const f = finds().find((q) => q.id === (t.type === "achado" ? t.id : -1));
+      if (!f) throw new Error("achado sumiu");
+      const d = Math.hypot(f.x - m.x, f.z - m.z);
+      expect(d, `jirau ${i}`).toBeGreaterThan(70);
+      expect(d, `jirau ${i}`).toBeLessThan(220);
+      // o rumo: norte é -z, leste é +x
+      const dx = f.x - m.x;
+      const dz = f.z - m.z;
+      const norte = dz < -Math.abs(dx) * 0.4;
+      const sul = dz > Math.abs(dx) * 0.4;
+      const leste = dx > Math.abs(dz) * 0.4;
+      const ok = rumo[i] === "sul" ? sul : rumo[i] === "norte" ? norte : norte && leste;
+      expect(ok, `jirau ${i} (${rumo[i]})`).toBe(true);
+    });
   });
 });

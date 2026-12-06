@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { MEDIAN_BOT, SLOW_BOT, TELL_SENSE } from "./bot";
+import { holdMaxFor } from "./dragon";
 import { botDuel, DUEL_DAMAGE_BUDGET, loadoutAt, measureRound, valleyXp } from "./duelBot";
 import { createOverworld } from "./overworld";
 import { T } from "./tuning";
@@ -53,19 +54,32 @@ describe("a espera depois do aviso não vira alvo grátis (A3)", () => {
 });
 
 describe("o bot esquiva pela partida, não pela contagem (A2)", () => {
-  // Medido (64 sementes, rodadas 8 e 9, bot mediano): reagir à partida 60 e 41 vitórias; esquivar por contagem 52 e 34.
-  // É MENOS que os 4 de 16 por rodada que se queria: a espera só pesa nos rasantes, e parte da defesa contra eles não é a
-  // esquiva (a mira trava na partida e o bot anda de lado). O piso abaixo é o medido, não o desejado.
-  it("rodadas 8 e 9, 64 sementes: o mediano que esquiva por contagem (um toque 0,2 s depois do aviso) vence ao menos 10 duelos a menos que o que reage à partida", () => {
+  // Medido (64 sementes, bot mediano, `holdRamp` 4): reagir à partida 59 e 43 vitórias nas rodadas 8 e 9; esquivar por
+  // contagem 49 e 32. Ou seja, o contador perde 10 e 11 duelos a mais de 64 (2,5 e 2,75 de 16). Com `holdRamp` 8 (antes) eram 10 e 11 também:
+  // a espera de 0,6 s já estava inteira na rodada 9, e subi-la (`holdMax` 0,8 e 1,0, medido na calibragem da rodada 14) quebra a
+  // linhagem (o dano das rodadas 1 a 3 cai de 322 e o lento deixa de cair de forma contínua) sem abrir a distância de forma estável.
+  const gapOf = (round: number): number => {
     const seeds = seedsOf(64);
-    let snap = 0;
-    let count = 0;
-    for (const round of [8, 9]) {
-      snap += measureRound(round, seeds, BASE_XP, MEDIAN_BOT).wins;
-      count += measureRound(round, seeds, BASE_XP, MEDIAN_BOT, 0, { countAfter: 0.2 }).wins;
-    }
-    expect(snap - count, `reage à partida ${snap}/128, por contagem ${count}/128`).toBeGreaterThanOrEqual(10);
+    return measureRound(round, seeds, BASE_XP, MEDIAN_BOT).wins - measureRound(round, seeds, BASE_XP, MEDIAN_BOT, 0, { countAfter: 0.2 }).wins;
+  };
+
+  it("a espera já existe nas rodadas 3 a 5: 0 na primeira (honesta com quem nunca jogou), cresce e chega ao máximo na 5", () => {
+    expect(holdMaxFor(1)).toBe(0);
+    expect(holdMaxFor(3)).toBeGreaterThanOrEqual(0.25);
+    expect(holdMaxFor(5)).toBeCloseTo(T.holdMax, 9);
   });
+
+  it("rodadas 8 e 9, 64 sementes: o mediano que esquiva por contagem (um toque 0,2 s depois do aviso) vence ao menos 18 duelos a menos que o que reage à partida (os dois, somados)", () => {
+    const gap = gapOf(8) + gapOf(9);
+    expect(gap, `o contador perde ${gap} a mais de 128`).toBeGreaterThanOrEqual(18);
+  }, 120000);
+
+  // A META era 4 de 16 por rodada (16 de 64, em cada uma das duas). NÃO foi atingida: o honesto medido é 10 e 11. Fica como
+  // `it.fails`: quando alguém abrir a distância de verdade o teste passa a falhar de propósito e esta meta vira o piso.
+  it.fails("META (não atingida, medido 10 e 11 de 64): o contador perde ao menos 4 de 16 (16 de 64) a mais em CADA uma das rodadas 8 e 9", () => {
+    expect(gapOf(8)).toBeGreaterThanOrEqual(16);
+    expect(gapOf(9)).toBeGreaterThanOrEqual(16);
+  }, 120000);
 });
 
 describe("quem pune o lento é a física do aviso, não a fórmula do erro (A7)", () => {

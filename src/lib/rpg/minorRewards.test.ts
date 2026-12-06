@@ -132,8 +132,9 @@ describe("pistas dos miúdos: o alvo é fixo, existe e bate com o texto", () => 
   /** Até onde um alvo pode ficar do miúdo que aponta: 200 m, um terço da largura do vale (640 m), uns três minutos a pé. */
   const MAX_TARGET_M = 200;
 
-  it("são 54 os que apontam: 21 aljavas, 23 alforjes e 10 esconderijos de toca, e os outros miúdos não apontam", () => {
-    expect(pointers).toHaveLength(54);
+  it("são 60 os que apontam: 21 aljavas, 23 alforjes, 10 esconderijos de toca e 6 jiraus, e os outros miúdos não apontam", () => {
+    expect(pointers).toHaveLength(60);
+    expect(pointers.filter((p) => p.m.kind === "jirau")).toHaveLength(6);
     expect(pointers.filter((p) => p.m.kind === "aljava")).toHaveLength(21);
     expect(pointers.filter((p) => p.m.kind === "alforje")).toHaveLength(23);
     expect(pointers.filter((p) => p.m.kind === "toca")).toHaveLength(10);

@@ -5,14 +5,21 @@ import { CUT_GEO_MATERIAL } from "../obra";
 import { Builder } from "../structures";
 
 /**
- * A borda do cume (dados e regra em `lib/world/peakRing.ts`): um círculo de menires em tinta, logo fora do raio da arena,
- * com um portal (duas pedras mais altas e um lintel) onde a trilha chega. Tudo em `INK` contra o papel do céu e do
+ * A borda do cume (dados e regra em `lib/world/peakRing.ts`): um círculo de 12 menires em tinta, logo fora do raio da
+ * arena, com UM vão de entrada onde a trilha acaba. O portal (duas pedras mais altas e um lintel) não está no anel:
+ * atravessa a própria trilha, uns metros antes do fim, de frente pra quem sobe (no anel ele se via de lado). Tudo em `INK` contra o papel do céu e do
  * chão, numa malha só que projeta sombra: UMA chamada de desenho (mais o passe de geometria do filtro e o de sombra).
  * Cada pedra é um prisma que afina pra cima, mais uma ponta mais fina, inclinada pra fora com um jitter semeado, e
  * enterrada até o pé mais baixo (a encosta cai do lado de fora). Malha fixa: nada aqui se mexe.
  * Ligação: `new PeakRingMesh()` e `scene.add(ring.group)`; não precisa de `update`.
  */
 export const RING_INK = 0.05;
+/** Tom das tiras de papel nas faces: o filtro decide o tom pela luminância, e tinta sobre a serra em tinta lia como "janela vazia". */
+export const RING_STRIP = 0.9;
+/** Tiras por face (largura em m, e a que fração da largura da pedra cada uma fica do eixo) e a folga que as tira da face. */
+const STRIP_W = 0.34;
+const STRIP_AT: readonly number[] = [-0.24, 0.24];
+const STRIP_OUT = 0.05;
 
 /** O pé mais baixo do chão sob a planta de uma pedra (4 cantos e o centro): a pedra enterra até ali. */
 function lowestGround(s: RingStone): number {
@@ -38,10 +45,28 @@ function stone(b: Builder, s: RingStone, floor: number): void {
     b.prism(s.w, s.d, s.w * 0.82, s.d * 0.82, body, 0, 0, 0, RING_INK);
     // a ponta: mais estreita, um pouco torta, é o que faz do bloco um menir e não um pilar
     b.prism(s.w * 0.82, s.d * 0.82, s.w * 0.42, s.d * 0.5, H - body, 0, body, 0, RING_INK);
+    strips(b, s, body);
   });
 }
 
-/** O lintel: uma laje grossa sobre as duas pedras do portal, mais comprida que o vão. */
+/**
+ * Tiras verticais de papel nas duas faces largas (a de dentro, +z local, e a de fora, -z): uma pedra em tinta contra a
+ * serra em tinta sumia ("janelas vazias"); com duas riscas claras ela ganha corpo e lê como pedra. Seguem o afinar do corpo.
+ */
+function strips(b: Builder, s: RingStone, body: number): void {
+  const y0 = body * 0.14;
+  const y1 = body * 0.9;
+  const taper = (y: number): number => 1 - 0.18 * (y / body);
+  for (const at of STRIP_AT) {
+    const xa = (at - STRIP_W / (2 * s.w)) * s.w;
+    const xb = (at + STRIP_W / (2 * s.w)) * s.w;
+    const f = (x: number, y: number, side: 1 | -1): [number, number, number] => [x * taper(y), y, side * (s.d * taper(y) * 0.5 + STRIP_OUT)];
+    b.quad(f(xa, y0, 1), f(xb, y0, 1), f(xb, y1, 1), f(xa, y1, 1), RING_STRIP);
+    b.quad(f(xb, y0, -1), f(xa, y0, -1), f(xa, y1, -1), f(xb, y1, -1), RING_STRIP);
+  }
+}
+
+/** O lintel: uma laje grossa sobre as duas pedras do portal (sobre a trilha), mais comprida que o vão. */
 function lintel(b: Builder, r: PeakRing): void {
   const L = r.lintel;
   b.box(L.len, L.thick, L.d, L.x, L.y, L.z, RING_INK, { ry: L.yaw });

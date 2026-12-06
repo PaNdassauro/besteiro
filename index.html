@@ -151,6 +151,8 @@
         overflow: hidden;
         font-size: 16px;
         line-height: 1.45;
+        /* sem palavra sozinha na última linha das frases longas (falas, missões) */
+        text-wrap: pretty;
       }
       #panel:empty {
         display: none;
@@ -175,6 +177,17 @@
       /* o jogador no mapa: um quadro em cor de acento */
       #panel .me {
         background: var(--accent);
+        color: var(--ink);
+        font-weight: bold;
+      }
+      /* `%` (matilha) e `?` revelado no mapa: um bloco de cor, pra saltar do meio das matas e penhascos */
+      #panel .hot {
+        background: var(--accent);
+        color: var(--ink);
+        font-weight: bold;
+      }
+      #panel .lead {
+        background: var(--paper);
         color: var(--ink);
         font-weight: bold;
       }

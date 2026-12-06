@@ -63,6 +63,7 @@ export type Dragon = {
   hold: number; // espera sorteada (s) depois da pose de aviso, até a segunda deixa (`snap`); 0 fora do sopro e do rasante
   flight: number; // duração estimada do rasante em curso (s)
   dive: number; // inclinação da descida do rasante (m de altura por m de avanço)
+  overshoot: number; // quanto o rasante segue além do jogador, em planta (m)
   orbit: number;
   orbitDir: number;
   lastAttack: Attack | null;
@@ -170,6 +171,7 @@ export function createDragon(level = 1, hpScale = 1): Dragon {
     hold: 0,
     flight: 0,
     dive: 0,
+    overshoot: 0,
     orbit: 0,
     orbitDir: 1,
     lastAttack: null,
@@ -277,6 +279,48 @@ function spitFire(s: State): void {
 const SWOOP_Y = 1.5;
 const SWOOP_OVERSHOOT = 18;
 
+/** Distância (m), depois do raio da arena, em que a altura mínima chega ao teto (ver `ringClearance`). */
+export const RING_CLEAR_RAMP = 0.5;
+/**
+ * Metros depois do ponto de mira em que o rasante começa a subir. A passagem testa contato nas 12 primeiras vértebras (até
+ * 11 · SPACING atrás da cabeça), então a subida só começa quando a última delas já passou pelo ponto de mira: subir antes
+ * levantaria o corpo que ainda ia roçar no jogador e mudaria quem leva o golpe.
+ */
+const EXIT_GRACE = 12 * SPACING;
+
+/**
+ * Altura mínima (acima do chão do cume) de qualquer ponto do dragão a `r` m do centro: no raio da arena ou aquém é 0 (o
+ * jogador só alcança até `T.arenaR`, então o dano lá dentro não muda); a partir dele sobe em `RING_CLEAR_RAMP` m até
+ * `T.ringClearY`, acima do topo dos menires do anel (a face de dentro das pedras fica a 0,6 m do raio da arena). O anel é
+ * de pedra: sem isso o rasante, que segue 18 m depois do jogador a 1,5 m de altura, atravessava os menires.
+ */
+export const ringClearance = (r: number): number => T.ringClearY * Math.min(1, Math.max(0, (r - T.arenaR) / RING_CLEAR_RAMP));
+
+/**
+ * Quanto o rasante já subiu depois de passar o jogador, em metros acima de `SWOOP_Y`: começa `EXIT_GRACE` m depois do
+ * ponto de mira e chega à altura do anel justo quando a linha toca o raio da arena (se o ponto de mira já está além, sobe
+ * de uma vez). Só conta depois da passagem: antes dela o rasante é o de sempre, então o golpe não muda.
+ */
+function exitRise(d: Dragon): number {
+  if (T.ringClearY <= 0) return 0;
+  const head = d.spine[0];
+  const dx = d.anchor.x - head.x;
+  const dz = d.anchor.z - head.z;
+  const m = Math.hypot(dx, dz);
+  const past = d.overshoot - m; // quanto a cabeça já andou depois do ponto de mira, em planta
+  if (past <= EXIT_GRACE || m < 1e-6) return 0;
+  const ux = dx / m;
+  const uz = dz / m;
+  // o ponto de mira: `overshoot` antes da âncora, na mesma linha
+  const px = d.anchor.x - ux * d.overshoot;
+  const pz = d.anchor.z - uz * d.overshoot;
+  const b = px * ux + pz * uz;
+  const c = px * px + pz * pz - T.arenaR * T.arenaR;
+  const reach = c >= 0 ? 0 : -b + Math.sqrt(b * b - c); // da mira até o raio da arena, ao longo da linha
+  const span = Math.max(0.5, reach - EXIT_GRACE);
+  return (T.ringClearY - SWOOP_Y) * Math.min(1, (past - EXIT_GRACE) / span);
+}
+
 /** Nos primeiros 40% do voo o rasante ainda corrige a mira; depois a linha está travada. */
 export const SWOOP_TRACK_FRAC = 0.4;
 /** Giro máximo da mira (rad/s): acompanha quem corre de lado, mas não quem esquiva (o dash desloca ~4 m de uma vez). */
@@ -303,7 +347,7 @@ function trackSwoop(d: Dragon, p: State["player"], dt: number): void {
 function glideSwoop(d: Dragon, dt: number): number {
   const head = d.spine[0];
   const ahead = Math.hypot(d.anchor.x - head.x, d.anchor.z - head.z) - SWOOP_OVERSHOOT;
-  const y = SWOOP_Y + d.dive * Math.max(0, ahead);
+  const y = SWOOP_Y + d.dive * Math.max(0, ahead) + exitRise(d);
   const vy = (y - head.y) / dt;
   head.y = y;
   return vy;
@@ -372,6 +416,7 @@ export function stepDragon(s: State, dt: number): void {
         const aim = v3(p.pos.x + p.vel.x * lead, 1.5, p.pos.z + p.vel.z * lead);
         const dir = norm(sub(aim, d.spine[0]));
         d.anchor = v3(aim.x + dir.x * SWOOP_OVERSHOOT, SWOOP_Y, aim.z + dir.z * SWOOP_OVERSHOOT);
+        d.overshoot = Math.hypot(dir.x, dir.z) * SWOOP_OVERSHOOT;
         d.flight = dist(d.spine[0], d.anchor) / T.swoopSpeed;
         // desce em reta: chega à altura do jogador quando passa por ele (e não 18 m depois, lá em cima)
         d.dive = Math.max(0, (d.spine[0].y - SWOOP_Y) / Math.max(1, Math.hypot(aim.x - d.spine[0].x, aim.z - d.spine[0].z)));
@@ -439,7 +484,9 @@ export function stepDragon(s: State, dt: number): void {
       const dir = norm(sub(d.spine[i], d.spine[i - 1]), v3(0, 0, -1));
       d.spine[i] = add(d.spine[i - 1], scale(dir, SPACING));
     }
-    const floor = spineRadius(i) * 0.8;
+    // fora do raio da arena, por cima do anel de menires (o dragão nunca atravessa uma pedra)
+    const clear = ringClearance(Math.hypot(d.spine[i].x, d.spine[i].z));
+    const floor = Math.max(spineRadius(i) * 0.8, clear);
     if (d.spine[i].y < floor) {
       d.spine[i].y = floor;
       if (i === 0 && d.vel.y < 0) d.vel.y = 0;

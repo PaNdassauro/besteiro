@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { FAR_MERGE } from "../lib/farMerge";
 import { cellCoverage, normalizeMasks, SUB_X, SUB_Y } from "../lib/glyphShape";
 
 /**
@@ -101,7 +102,7 @@ export const SHADE_EDGE = { x: 2.5, y: 1.5 } as const;
  * trilha inteira lia como vala; com o miolo em papel na sombra, de perto era uma lâmina branca de meia tela.)
  * Rareia entre `far` e `end` metros; de noite só aparece até `night` m (o que a lanterna alcança).
  */
-export const TRAIL_BAND = { half: 0.6, far: 26, end: 40, night: 12, dash: 0.6, duty: 0.92 } as const;
+export const TRAIL_BAND = { half: 0.6, far: 26, end: 40, night: 12, dash: 0.6, duty: 0.92, clearMin: 0.4, clearK: 0.035, dots: 0.5 } as const;
 /** Acima deste `day` a besta sai do passe de cor (só contorno, o mundo por dentro); abaixo, volta a ser desenhada com luz. */
 /** Fração de amostras de acento a partir da qual a célula sai como bloco cheio de acento (abaixo, só a marca é tingida). */
 export const ACCENT_SOLID = 0.5;
@@ -133,6 +134,15 @@ export function accentCompact(lit: (x: number, y: number) => boolean, x: number,
  * não ganha aro); de longe 0,8%: a 30 m, 4% são 1,2 m, e o lobo encostado no tronco ficava sem aro nenhum, só
  * com os olhos (tinta sobre tinta).
  */
+/**
+ * Céu de um tom só. Com o zênite escurecendo antes do horizonte, o crepúsculo era uma faixa de papel debaixo de um
+ * teto de tinta, e as nuvens recortavam a fronteira em babado. Agora o céu inteiro é papel enquanto `skyK` (o
+ * quanto o céu está claro, 0..1, em `world/sky.ts`) está acima de `from + span`, e vira tinta de uma vez ao cair
+ * abaixo de `from` (é quando as estrelas acendem). Entre os dois, as células trocam aos poucos por um limiar
+ * ordenado (alguns segundos de jogo), pra meia tela não piscar num quadro só.
+ */
+export const SKY_FLIP = { from: 0.3, span: 0.03 } as const;
+export const skyPaperAt = (skyK: number): number => Math.min(1, Math.max(0, (skyK - SKY_FLIP.from) / SKY_FLIP.span));
 export const HALO_FRONT = { near: 0.04, far: 0.008, from: 10, to: 25 } as const;
 /**
  * Paredão: chão com a normal abaixo de `lo` (mais de ~45°) é rocha em tinta. Ali os pontos de sombra de perto
@@ -151,6 +161,13 @@ export const STEEP = { lo: 0.72, hi: 0.86, near: 1.5 } as const;
  * cheio; a borda em escada das massas ao longe vira contorno.
  */
 export const FAR_AREA = { rx: 3, ry: 2, snap: 0.55, blend: 0.2 } as const;
+/**
+ * Maioria ao longe (o passe MERGE; regra e espelho em `lib/farMerge`). O que o MATCH escreve no canal b da célula:
+ * 0 = não mexer; `flat` = pode trocar (a marca some); `stroke` = pode trocar (o traço fica). `?tune=merge:0` desliga.
+ */
+export const MERGE_B = { flat: 0.5, stroke: 1.0 } as const;
+/** O glifo do traço da reta vertical. */
+export const BAR_GLYPH = SIMPLE.indexOf("|");
 /**
  * Traço encostado na borda lateral da célula é puxado uma amostra pra dentro antes do casamento (1 = ligado). Medido
  * no shader de verdade (`npm run sonda`): sem isto a vertical de 1 amostra some em 2 de 4 fases e a de 2 em 1 de 4.
@@ -403,6 +420,8 @@ uniform float skyLo; // o céu usa sempre a curva dura, e depois vira dois tons 
 uniform float skyHi;
 uniform float puppet; // 0 sem teatro de sombras .. 1 dia claro
 uniform float heldOut; // 1 = a besta ficou fora do passe de cor (de dia): o miolo dela é o mundo, em dois tons
+uniform float skyPaper; // < 0: céu pelo tom de cada ponto; 0..1: quanto do céu é papel liso (ver SKY_FLIP)
+uniform float puppetNight; // 1 = noite ao ar livre: figura hostil é tinta com contorno em papel (ver o bloco)
 uniform float puppetNear; // até aqui a figura tem detalhe; depois de puppetFar é silhueta
 uniform float puppetFar;
 uniform float waterInk; // 1 = a água é tinta com brilhos de papel também de dia (papel liso de dia lia como areia)
@@ -538,6 +557,8 @@ void main() {
   float v = smoothstep(sky ? skyLo : lo, sky ? skyHi : hi, pow(clamp(lum * exposure, 0.0, 1.0), gamma));
   // o céu é chapado: papel ou tinta, com a fronteira onde o degradê cruza o meio (nada de grade de marcas no ar)
   if (sky) v = step(0.5, v);
+  // céu de um tom só (ver SKY_FLIP): papel inteiro até virar tinta, sem fronteira no meio do ar
+  if (sky && skyPaper > bayer4(ivec2(p.x / ${SUB_X}, p.y / ${SUB_Y})) - 0.03) v = 1.0;
   // preto é preto e branco é branco: o pontilhado só vive no meio, e some com a distância
   float mid = step(black, v) * step(v, 1.0 - black);
   float calm = 1.0 - smoothstep(calmNear, calmFar, dist);
@@ -561,6 +582,14 @@ void main() {
     shade = puppet * smoothstep(puppetNear, puppetFar, dist);
     v = min(v, 1.0 - shade);
   }
+  // de noite, ao ar livre: bicho e gente hostil são tinta com o contorno em papel, a qualquer distância (o luar
+  // fazia do lobo de perto uma máscara de papel cheia de meio-tom); quem não é hostil guarda o rosto de perto.
+  // O risco de dentro fica: é ele que desenha o bicho no escuro
+  if (puppetNight > 0.5 && accent < 0.5 && mark(q) > 0.5) {
+    float cls = texelFetch(tNormal, q, 0).a;
+    if (cls > ${cut(GEO_CUTS.hostileLo)}) v = 0.0;
+    else if (cls > ${cut(GEO_CUTS.cutHi)}) v = min(v, 1.0 - smoothstep(puppetNear, puppetFar, dist));
+  }
   // a besta não entra no passe de cor: o miolo é o mundo atrás dela, em dois tons lisos, e o contorno sai da
   // profundidade. (Tinta fixa era a maior massa preta da tela; papel fixo, a maior mancha clara na sombra; lendo o
   // fundo em 8 pontos, piscava.)
@@ -579,7 +608,11 @@ void main() {
   float trailDist = trailD(worldAt(q, invDepth(q)));
   float trailStep = length(vec2(dFdx(trailDist), dFdy(trailDist)));
   bool trail = false;
-  bool trailCore = false;
+  // na sombra: a faixa da trilha mais uma margem (~2 células de cada lado) fica tinta lisa, sem hachura nem vinco
+  // de terreno. As duas beiras em papel têm de ser as linhas mais claras e contínuas dali: no meio das curvas de
+  // nível a trilha era mais um risco entre dezenas
+  bool trailClear = false;
+  bool trailEdge = false;
   // de noite só a que a lanterna alcança
   if (gnd && dist < mix(${TRAIL_BAND.night.toFixed(1)}, ${TRAIL_BAND.end.toFixed(1)}, groundFlat)) {
     vec3 P = worldAt(q, invDepth(q));
@@ -592,12 +625,13 @@ void main() {
       // de perto a faixa enchia meia tela, uma lâmina branca num campo de tinta. Fica tinta lisa (sem hachura), e
       // as duas beiras saem em traço de papel: o negativo da versão ao sol
       if (in0 && lit) trail = true;
-      if (in0 && !lit) trailCore = true;
+      if (!lit && trailDist < ${TRAIL_BAND.half.toFixed(2)} + max(${TRAIL_BAND.clearMin.toFixed(2)}, dist * ${TRAIL_BAND.clearK.toFixed(3)})) trailClear = true;
       // beira: faixa de duas amostras centrada no cruzamento (com uma só, o casamento de glifo perdia o traço).
       // Passo grande demais é borda de objeto na frente do chão, ou chão rasante ao longe: ali não há beira
       bool cross = abs(trailDist - ${TRAIL_BAND.half.toFixed(2)}) < trailStep && trailStep < ${(TRAIL_BAND.half * 0.75).toFixed(2)};
       if (cross && (!lit || hash21(floor(P.xz / ${TRAIL_BAND.dash.toFixed(2)})) < ${TRAIL_BAND.duty.toFixed(2)})) {
         trail = true;
+        trailEdge = true;
         line = 1.0;
       }
     }
@@ -609,7 +643,7 @@ void main() {
   // paredão (ver STEEP): curva de nível desde perto, e sem pontos de sombra
   float steep = 1.0 - smoothstep(${STEEP.lo.toFixed(2)}, ${STEEP.hi.toFixed(2)}, up);
   float hNear = mix(hatchNear, ${STEEP.near.toFixed(1)}, steep);
-  if (hatch > 0.01 && v <= 0.0 && dist > hNear * 0.6 && dist < hatchFar && gnd && !trailCore) {
+  if (hatch > 0.01 && v <= 0.0 && dist > hNear * 0.6 && dist < hatchFar && gnd && !trailClear) {
     hatched = true;
     if (up < hatchFlat) {
       float t = log2(max(dist * hatchStep, 0.125));
@@ -647,7 +681,14 @@ void main() {
   // (fixo: com o campo de visão da mira na conta, o padrão fervia ao mirar) e dobra com a distância; as duas
   // oitavas vizinhas se revezam por fract(log2 d), então não há anel de costura em volta do besteiro
   bool floored = false;
-  if (groundFloor > 0.001 && v < groundFloor && dist < groundFar && gnd) {
+  // o miolo da trilha na sombra leva o mesmo pontilhado, cheio e sem depender da beira da sombra: uma faixa de chão
+  // pisado mais clara que a tinta em volta (duas beiras finas num quadro todo preto não liam como caminho, e o
+  // miolo em papel liso era uma lâmina branca)
+  bool trailCore = trailClear && trailDist < ${TRAIL_BAND.half.toFixed(2)};
+  // (o tom do chão aqui antes do miolo: de noite o luar deixa o chão em meio-tom, não em tinta)
+  float coreTone = v;
+  if (trailCore) v = 0.0;
+  if (groundFloor > 0.001 && v < groundFloor && gnd && (dist < groundFar || trailCore)) {
     float lg = log2(max(dist, 0.5));
     float g = exp2(floor(lg)) * ${(0.7265 * 3 / 45).toFixed(5)};
     float oct = smoothstep(0.15, 0.85, fract(lg));
@@ -666,6 +707,10 @@ void main() {
       if (sun >= 2) break;
     }
     fill *= min(1.0, float(sun) * 0.5);
+    // o miolo da trilha é o NEGATIVO do chão em volta: onde a sombra é tinta lisa ele leva pontos; onde o chão já
+    // está pontilhado (beira de sombra) ou em meio-tom (luar) ele fica tinta lisa entre as duas beiras. Com os mesmos pontos dos
+    // dois lados a trilha de noite sumia no pontilhado
+    if (trailCore) fill = ${TRAIL_BAND.dots.toFixed(2)} * (1.0 - clamp(fill / max(groundFill, 1e-4), 0.0, 1.0)) * (1.0 - smoothstep(0.05, 0.25, coreTone));
     bool on = hash21(c1.xz + c1.y * 17.0 + g) < fill * (1.0 - oct) || hash21(c2.xz + c2.y * 17.0 + 2.0 * g) < fill * oct;
     float f = on ? groundFloor : 0.0;
     if (f > v) {
@@ -674,7 +719,9 @@ void main() {
     }
   }
   if (edges > 0.5 && (edgeAt(q) || edgeAt(q + ivec2(1, 0)) || edgeAt(q + ivec2(0, 1)) || edgeAt(q + ivec2(1, 1)))) {
-    line = 1.0;
+    // vinco de chão em volta da trilha na sombra não se desenha (ver trailClear); recorte de pedra ou tronco, sim
+    bool crease = trailClear && !trailEdge && groundAt(q + ivec2(1, 0)) && groundAt(q + ivec2(0, 1)) && groundAt(q + ivec2(1, 1));
+    if (!crease) line = 1.0;
   }
   // teatro de sombras: some o risco de dentro da figura; o do recorte fica (é ele que dá forma à silhueta)
   if (shade > 0.5 && mark(q + ivec2(3, 0)) > 0.5 && mark(q - ivec2(3, 0)) > 0.5 && mark(q + ivec2(0, 3)) > 0.5 && mark(q - ivec2(0, 3)) > 0.5) line = 0.0;
@@ -711,7 +758,8 @@ void main() {
   // alfa: zona de distância + marca (ver PREP_A). Chão hachurado nunca conta como "de perto": curva de nível é
   // traço simples, colchete ali vira texto solto
   float keepTone = shade > 0.5 ? ${cut(PREP_A.figure)} : (mark(q) > 0.5 || held > 0.5 || accent > 0.5 || floored || ringed || trail) ? ${cut(PREP_A.keep)} : 0.0;
-  float zone = dist < simpleFar && !hatched ? ${cut(PREP_A.near)} : dist < (calmNear + calmFar) * 0.45 * (${(1 - FAR_AREA.blend).toFixed(2)} + ${(2 * FAR_AREA.blend).toFixed(2)} * bayer4(p)) ? ${cut(PREP_A.mid)} : ${cut(PREP_A.far)};
+  // (a beira da trilha também: em colchete ela lia como texto solto, não como caminho)
+  float zone = dist < simpleFar && !hatched && !trailEdge && !trailClear ? ${cut(PREP_A.near)} : dist < (calmNear + calmFar) * 0.45 * (${(1 - FAR_AREA.blend).toFixed(2)} + ${(2 * FAR_AREA.blend).toFixed(2)} * bayer4(p)) ? ${cut(PREP_A.mid)} : ${cut(PREP_A.far)};
   gl_FragColor = vec4(v, accent, line, water ? 0.0 : zone + keepTone);
 }`;
 
@@ -785,6 +833,8 @@ void main() {
   }
   mean /= ${SUB_Y}.0;
   acc /= ${SUB_X * SUB_Y}.0;
+  // célula de longe, de dia, sem figura nem acento: o passe de maioria (MERGE) pode levá-la com a vizinhança
+  bool loose = area > 0.01 && midN < ${SUB_X * SUB_Y}.0 * 0.5 && prot < 0.5 && acc < 0.02;
   // polaridade: célula clara é papel com tinta por cima (vídeo inverso); escura, tinta com papel.
   // o que brilha em cor de acento fica sempre sobre tinta
   // no meio da escala as duas se alternam em xadrez (Bayer por célula): é o único jeito de ter 50%
@@ -814,9 +864,11 @@ void main() {
           bool inner = abs(dx) <= 2 && abs(dy) <= 1;
           if (!inner && farK < 0.01) continue;
           ivec2 o = (cell + ivec2(dx, dy)) * ivec2(${SUB_X}, ${SUB_Y});
-          // 6 das 24 amostras de cada célula vizinha (uma por linha, em diagonal) bastam pra média
+          // 6 das 24 amostras de cada célula vizinha (uma por linha) bastam pra média. As colunas (0, 2, 1, 3, 2, 0)
+          // pegam metade alta e metade baixa da matriz de Bayer em qualquer fase da grade: na diagonal reta
+          // (r & 3, r) caíam todas na metade baixa, e um pontilhado de 50% lia mais escuro do que é
           float sum = 0.0;
-          for (int r = 0; r < ${SUB_Y}; r++) sum += texelFetch(tPrep, clamp(o + ivec2(r & 3, r), ivec2(0), last), 0).r;
+          for (int r = 0; r < ${SUB_Y}; r++) sum += texelFetch(tPrep, clamp(o + ivec2((r * 2 + (r >> 1)) & 3, r), ivec2(0), last), 0).r;
           if (inner) {
             sumIn += sum;
             // vizinha em meio-tom (nem tinta nem papel)
@@ -861,7 +913,7 @@ void main() {
       // o pontilhado por amostra some na média da célula; este, por célula, quebra as faixas de tom
       float mv = d > 0.05 ? d + th * cellDither : 0.0;
       int t = int(clamp(mv, 0.0, 0.999) * ${RAMP_N}.0);
-      gl_FragColor = vec4(float(ramp[t]) / 255.0, acc, mean, inv);
+      gl_FragColor = vec4(float(ramp[t]) / 255.0, acc, loose ? ${MERGE_B.flat.toFixed(1)} : 0.0, inv);
       return;
     }
   }
@@ -882,7 +934,57 @@ void main() {
       best = g;
     }
   }
-  gl_FragColor = vec4(float(best) / 255.0, acc, mean, inv);
+  gl_FragColor = vec4(float(best) / 255.0, acc, loose ? ${MERGE_B.stroke.toFixed(1)} : 0.0, inv);
+}`;
+
+/**
+ * Passe de maioria, na resolução de célula, só ao longe e de dia (ver FAR_MERGE): a célula troca de tom quando
+ * `flip` ou mais das 8 vizinhas têm o tom oposto. Duas voltas matam ilha e dente de até 2 células, que o casamento
+ * (célula a célula) não tem como ver. Na última volta, a reta vertical longa entre tinta e papel ganha um traço.
+ */
+const MERGE = /* glsl */ `
+uniform sampler2D tCells;
+uniform float lastPass;
+void main() {
+  ivec2 c = ivec2(gl_FragCoord.xy);
+  ivec2 last = textureSize(tCells, 0) - 1;
+  vec4 me = texelFetch(tCells, c, 0);
+  gl_FragColor = me;
+  if (me.b < 0.25) return;
+  bool paper = me.a > 0.5;
+  float opp = 0.0;
+  for (int dy = -1; dy <= 1; dy++) {
+    for (int dx = -1; dx <= 1; dx++) {
+      if (dx == 0 && dy == 0) continue;
+      if ((texelFetch(tCells, clamp(c + ivec2(dx, dy), ivec2(0), last), 0).a > 0.5) != paper) opp += 1.0;
+    }
+  }
+  if (opp >= ${FAR_MERGE.flip}.0) {
+    // quem tem traço guarda o traço na outra polaridade (poste fino vira risco); marca de tom some
+    gl_FragColor = vec4(me.b > 0.75 ? me.r : 0.0, me.g, me.b, paper ? 0.0 : 1.0);
+    return;
+  }
+  // reta vertical: célula lisa de tinta com papel de um lado, e o mesmo nas vizinhas de cima e de baixo
+  if (lastPass > 0.5 && !paper && me.r * 255.0 < 0.5) {
+    for (int side = -1; side <= 1; side += 2) {
+      int run = 1;
+      for (int sgn = -1; sgn <= 1; sgn += 2) {
+        for (int k = 1; k < ${FAR_MERGE.straight}; k++) {
+          ivec2 o = c + ivec2(0, k * sgn);
+          if (o.y < 0 || o.y > last.y) break;
+          bool ink = texelFetch(tCells, o, 0).a < 0.5;
+          bool lit = texelFetch(tCells, clamp(o + ivec2(side, 0), ivec2(0), last), 0).a > 0.5;
+          if (!ink || !lit) break;
+          run++;
+        }
+      }
+      ivec2 n = clamp(c + ivec2(side, 0), ivec2(0), last);
+      if (texelFetch(tCells, n, 0).a > 0.5 && run >= ${FAR_MERGE.straight}) {
+        gl_FragColor = vec4(${BAR_GLYPH}.0 / 255.0, me.g, me.b, 0.0);
+        return;
+      }
+    }
+  }
 }`;
 
 const FINAL = /* glsl */ `
@@ -979,6 +1081,10 @@ export type Frame = {
   hurtDir?: number;
   /** Ganho de exposição do chão com o sol baixo (`groundLift` em `lib/daylight.ts`); omitido = 1. */
   groundLift?: number;
+  /** Ao ar livre (não na cripta): de noite, figura hostil vira tinta com contorno em papel. Na cripta o osso claro segue claro. */
+  openNight?: boolean;
+  /** Quanto do céu é papel liso, 0..1 (ver `SKY_FLIP`); sem o campo, o céu sai pelo tom de cada ponto. */
+  skyPaper?: number;
 };
 
 type TuneKey =
@@ -1016,12 +1122,14 @@ type TuneKey =
   | "hatchDash"
   | "waterInk"
   | "puppet"
+  | "skyPaper"
   | "puppetNear"
   | "puppetFar"
   | "area"
   | "areaSnap"
   | "farEdge"
-  | "edgePull";
+  | "edgePull"
+  | "merge";
 
 /** Sem trilha: um texel vazio (a arena e a cripta não têm campo de distância). */
 const NO_TRAIL = new THREE.DataTexture(new Uint8Array([0]), 1, 1, THREE.RedFormat, THREE.UnsignedByteType);
@@ -1032,6 +1140,7 @@ export class ObraPass {
   private geo: THREE.WebGLRenderTarget;
   private prep: THREE.WebGLRenderTarget;
   private cells: THREE.WebGLRenderTarget;
+  private cells2: THREE.WebGLRenderTarget;
   /** Piso de tom de perto com sol a pino (0 = desligado). */
   private nearFloorDay = 0;
   /** Tom do chão em sombra de perto com sol a pino (0 = breu; `?tune=groundFloor:0`). */
@@ -1068,7 +1177,10 @@ export class ObraPass {
   });
   private prepMat: THREE.ShaderMaterial;
   private matchMat: THREE.ShaderMaterial;
+  private mergeMat: THREE.ShaderMaterial;
   private finalMat: THREE.ShaderMaterial;
+  /** Passe de maioria ao longe ligado (`?tune=merge:0` desliga). */
+  private mergeOn = true;
   private quad: THREE.Mesh;
   private quadScene = new THREE.Scene();
   // rascunho do passe de geometria (troca de material sem alocar por quadro)
@@ -1092,6 +1204,7 @@ export class ObraPass {
     this.geo = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: true, depthTexture: new THREE.DepthTexture(2, 2) });
     this.prep = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
     this.cells = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
+    this.cells2 = new THREE.WebGLRenderTarget(2, 2, { ...nearest, depthBuffer: false });
     const { atlas, masks, rows, ramp } = makeGlyphs();
 
     this.prepMat = new THREE.ShaderMaterial({
@@ -1140,6 +1253,8 @@ export class ObraPass {
         waterInk: { value: 1 },
         // `puppet` é reescrito a cada quadro (só de dia)
         puppet: { value: 0 },
+        puppetNight: { value: 0 },
+        skyPaper: { value: -1 },
         heldOut: { value: 1 },
         puppetNear: { value: PUPPET.near },
         puppetFar: { value: PUPPET.far },
@@ -1173,6 +1288,12 @@ export class ObraPass {
         edgePull: { value: EDGE_PULL },
         areaSnap: { value: AREA_SNAP },
       },
+    });
+    this.mergeMat = new THREE.ShaderMaterial({
+      vertexShader: VERT,
+      fragmentShader: MERGE,
+      depthTest: false,
+      uniforms: { tCells: { value: this.cells.texture }, lastPass: { value: 0 } },
     });
     this.finalMat = new THREE.ShaderMaterial({
       vertexShader: VERT,
@@ -1233,6 +1354,10 @@ export class ObraPass {
         this.areaDay = v;
         continue;
       }
+      if (name === "merge") {
+        this.mergeOn = v > 0.5;
+        continue;
+      }
       if (name === "puppet") {
         this.puppetDay = v;
         continue;
@@ -1278,7 +1403,41 @@ export class ObraPass {
     this.geo.setSize(cols * SUB_X * 2, rows * SUB_Y * 2);
     this.prep.setSize(cols * SUB_X, rows * SUB_Y);
     this.cells.setSize(cols, rows);
+    this.cells2.setSize(cols, rows);
     (this.finalMat.uniforms.grid.value as THREE.Vector2).set(cols, rows);
+  }
+
+  /** As voltas do passe de maioria: lê `src`, termina em `a` (número par de voltas, com `b` de rascunho). */
+  private merge(renderer: THREE.WebGLRenderer, src: THREE.Texture, a: THREE.WebGLRenderTarget, b: THREE.WebGLRenderTarget): void {
+    const u = this.mergeMat.uniforms;
+    for (let i = 0; i < FAR_MERGE.passes; i++) {
+      u.tCells.value = i === 0 ? src : i % 2 === 1 ? b.texture : a.texture;
+      u.lastPass.value = i === FAR_MERGE.passes - 1 ? 1 : 0;
+      this.pass(renderer, this.mergeMat, i % 2 === 0 ? b : a);
+    }
+  }
+
+  /** Sonda de teste: roda o passe MERGE de verdade sobre uma grade de células sintética (RGBA por célula, linha 0 embaixo). */
+  probeMerge(renderer: THREE.WebGLRenderer, cells: Uint8Array, cols: number, rows: number): Uint8Array {
+    if (cells.length !== cols * rows * 4) throw new Error(`sonda: ${cells.length} bytes pra ${cols} x ${rows} células`);
+    const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, depthBuffer: false };
+    const tex = new THREE.DataTexture(cells, cols, rows, THREE.RGBAFormat, THREE.UnsignedByteType);
+    tex.needsUpdate = true;
+    const a = new THREE.WebGLRenderTarget(cols, rows, nearest);
+    const b = new THREE.WebGLRenderTarget(cols, rows, nearest);
+    const target = renderer.getRenderTarget();
+    const px = new Uint8Array(cols * rows * 4);
+    try {
+      this.merge(renderer, tex, a, b);
+      renderer.readRenderTargetPixels(a, 0, 0, cols, rows, px);
+    } finally {
+      this.mergeMat.uniforms.tCells.value = this.cells.texture;
+      renderer.setRenderTarget(target);
+      tex.dispose();
+      a.dispose();
+      b.dispose();
+    }
+    return px;
   }
 
   private pass(renderer: THREE.WebGLRenderer, mat: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget | null): void {
@@ -1339,6 +1498,19 @@ export class ObraPass {
     renderer.readRenderTargetPixels(this.prep, 0, 0, width, height, data);
     renderer.setRenderTarget(target);
     return { data, width, height };
+  }
+
+  /**
+   * Sonda de teste: desenha a cena pelo filtro inteiro e devolve as células depois do MATCH e do MERGE (RGBA por
+   * célula: glifo, acento, marca de troca, papel; `cols` × `rows`, linha 0 embaixo).
+   */
+  probeCells(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.PerspectiveCamera, frame: Frame): { data: Uint8Array; cols: number; rows: number } {
+    const target = renderer.getRenderTarget();
+    this.render(renderer, scene, camera, frame);
+    const data = new Uint8Array(this.cols * this.rows * 4);
+    renderer.readRenderTargetPixels(this.cells, 0, 0, this.cols, this.rows, data);
+    renderer.setRenderTarget(target);
+    return { data, cols: this.cols, rows: this.rows };
   }
 
   /**
@@ -1423,6 +1595,8 @@ export class ObraPass {
     const dayK = Math.min(1, Math.max(0, (frame.day - 0.35) / 0.4));
     this.matchMat.uniforms.area.value = this.areaDay * dayK;
     pu.puppet.value = this.puppetDay * dayK;
+    pu.skyPaper.value = frame.skyPaper ?? -1;
+    pu.puppetNight.value = frame.openNight === true && frame.day < 0.35 ? this.puppetDay : 0;
     pu.groundFloor.value = this.groundFloorDay * dayK;
     pu.groundFlat.value = this.groundFlatDay * dayK;
     pu.groundLift.value = frame.groundLift ?? 1;
@@ -1489,6 +1663,7 @@ export class ObraPass {
 
     this.pass(renderer, this.prepMat, this.prep);
     this.pass(renderer, this.matchMat, this.cells);
+    if (this.mergeOn) this.merge(renderer, this.cells.texture, this.cells, this.cells2);
     this.pass(renderer, this.finalMat, null);
   }
 }

@@ -43,10 +43,21 @@ export class Sfx {
     src.start();
   }
 
-  /** O uivo da matilha: um tom grave que sobe e desce devagar (~1,2 s), com um fiapo de oitava acima. Dia e noite iguais. */
-  howl(): void {
+  /**
+   * O uivo da matilha: um tom grave que sobe e desce devagar (~1,2 s), com um fiapo de oitava acima. Dia e noite iguais.
+   * `pan`: -1 esquerda .. 1 direita; `gain` (0..1) abaixa o conjunto (atrás de quem ouve, mais baixo e no centro).
+   * Sem contexto de áudio (ou sem panner no navegador) não quebra: toca no centro ou não toca.
+   */
+  howl(pan = 0, gain = 1): void {
     const c = this.ctx;
     if (!c || this.muted) return;
+    const out = c.createGain();
+    out.gain.value = Math.max(0, Math.min(1, gain));
+    if (typeof c.createStereoPanner === "function") {
+      const p = c.createStereoPanner();
+      p.pan.value = Math.max(-1, Math.min(1, pan));
+      out.connect(p).connect(c.destination);
+    } else out.connect(c.destination);
     const t = c.currentTime;
     const dur = 1.2;
     for (const [mul, vol] of [[1, 0.22], [2, 0.05]] as const) {
@@ -59,7 +70,7 @@ export class Sfx {
       g.gain.setValueAtTime(0.001, t);
       g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.3);
       g.gain.exponentialRampToValueAtTime(0.001, t + dur);
-      o.connect(g).connect(c.destination);
+      o.connect(g).connect(out);
       o.start(t);
       o.stop(t + dur);
     }

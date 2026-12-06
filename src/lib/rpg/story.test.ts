@@ -10,6 +10,7 @@ import {
   NPC_HINTS,
   damageTakenMult,
   MANOPLA_MULT,
+  ORE_PRICE,
   DRAGON_XP_BASE,
   dragonXp,
   MAX_LEVEL,
@@ -455,13 +456,13 @@ describe("lojas", () => {
     expect(s.gold).toBe(100);
   });
 
-  it("Sága vende poção por 25 e Dago minério por 18", () => {
+  it("Sága vende poção por 25 e Dago minério pelo mesmo preço (ORE_PRICE)", () => {
     const s = createStory();
     s.gold = 50;
     say(s, "saga", "comprar uma poção");
     expect(s.items.pocao).toBe(3);
     expect(s.gold).toBe(25);
-    s.gold = 18;
+    s.gold = ORE_PRICE;
     say(s, "dago", "comprar um minério");
     expect(s.items.minerio).toBe(1);
     expect(s.gold).toBe(0);

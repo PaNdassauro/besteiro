@@ -149,6 +149,39 @@ export const ERVA_TEXTS: readonly string[] = [
 ];
 
 /**
+ * 6 jiraus de caçador (os usáveis de mata, na ordem de `minors()`): subir dá a vista, que marca no mapa um lugar a ~100 m, o do
+ * texto. O alvo bate com o rumo e a distância do jirau (`minor.test.ts` confere que ficam entre 70 e 220 m e o rumo do texto).
+ */
+export const JIRAU_NOTES: readonly PointNote[] = [
+  { title: "Jirau do pastor", text: "Do alto, ao sul, um monte baixo cercado de pedras em fileira, como ovelhas contadas: a cova do pastor. Alguém riscou o rumo na tábua do piso, com a unha.", target: achado(2) },
+  { title: "Jirau do lenhador", text: "Uma fumaça fraca ao sul, subindo reta de um teto de capim: a cabana do ermitão da serra. O lenhador que armou o jirau riscou na guarda: “chaminé que não apaga é casa com dono.”", target: achado(12) },
+  { title: "Jirau do vigia de ninhos", text: "Daqui se vê, a nordeste, uma cabana sem vizinho e sem fala: a do ermitão mudo. Na guarda, dezessete riscos de gente que subiu só pra olhar e desceu sem dizer o que viu.", target: achado(5) },
+  { title: "Jirau do contrabandista", text: "A nordeste, um tapume torto entre as árvores e, atrás dele, a sombra de caixotes: a toca do contrabandista. O piso está limpo de folha, como se alguém subisse todo dia.", target: achado(10) },
+  { title: "Jirau da atalaia", text: "Ao norte, acima da copa, os dentes de uma torre sem teto: a atalaia velha. Quem armou o jirau queria o mesmo que a guarnição: ver quem vem antes de ser visto.", target: achado(21) },
+  { title: "Jirau do mascate", text: "A nordeste, duas rodas de carroça viradas pro céu, brilhando no meio do mato: a carroça do mascate. A escada tem um degrau novo, de quem sobe e desce com pressa.", target: achado(7) },
+];
+
+/** 6 árvores ocas com colmeia: o mel é o aviso curto na tela (cura; com a vida cheia, vira um pouco de XP). */
+export const COLMEIA_TEXTS: readonly string[] = [
+  "O mel escorre do tronco oco, escuro e grosso. As abelhas, de mau humor, deixam você tirar um favo.",
+  "Um favo inteiro, ainda morno de sol, sai do oco da árvore. É doce a ponto de fechar a garganta.",
+  "A colmeia pende de um galho quebrado. Você tira o mel com a faca e as abelhas fingem não ver.",
+  "No oco, o mel é tão escuro que parece breu. Tem gosto de resina e de verão.",
+  "Fumaça de palha seca acalma as abelhas, e o favo sai sem uma ferroada. O mel cola nos dedos por duas horas.",
+  "Alguém já levou metade do favo e amarrou um pano de agradecimento no tronco. Você deixa a outra metade pra ele e leva uma colherada.",
+];
+
+/** 6 ossadas de alce: só XP e a nota. */
+export const OSSADA_NOTES: readonly Note[] = [
+  { title: "Alce do inverno longo", text: "A galhada tem catorze pontas, e uma está lascada de pancada em pedra. Quem o caçou deixou o crânio inteiro: respeito, ou medo de que ele levantasse." },
+  { title: "Alce de duas mortes", text: "Duas flechas de mãos diferentes entre as costelas, de gente que nunca se encontrou. Cada caçador jurou, depois, que o alce era dele." },
+  { title: "Último da manada", text: "As costelas fazem um arco quase inteiro, como o casco de um barco emborcado. A manada foi pro norte; este ficou, e é por isso que a mata ainda lembra dele." },
+  { title: "Galhada de bom agouro", text: "Alguém amarrou fitas vermelhas nas pontas. Dizem que quem toca a galhada de uma ossada limpa não erra o próximo tiro. Ninguém nunca contou se funciona." },
+  { title: "O alce do mapa", text: "Um alce riscado a carvão no crânio e uma seta pro oeste. A seta aponta pra onde o bicho morreu, não pra onde ele ia." },
+  { title: "Ossada com dono", text: "O crânio está virado pra uma pedra de afiar, a uns passos. O caçador deixou a faca ali por um inverno inteiro, em respeito, e a ferrugem ficou no desenho dela." },
+];
+
+/**
  * A nota "história concluída" de cada cadeia (ver `chains.ts`): amarra os três elos e o achado do fim. O texto fala
  * de quem os leu na ordem; quem chega ao achado por fora não a recebe.
  */

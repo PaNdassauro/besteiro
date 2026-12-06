@@ -360,8 +360,8 @@ export const QUEST_GOLD = { linhagem: 100, selo: 80, selovendido: 220, peles: 45
  * Empatam em M = 10 (o modelo de poções de `economy.test.ts` dá ~10 numa partida): com menos compras que isso o selo vendido rende mais, com mais compras a amizade de Sága vence.
  */
 export const SEAL_BREAK_EVEN_POTIONS = 10;
-/** Ouro do primeiro dragão abatido (era 120: com a renda e o dano contando os mesmos dragões, 110 fecha o teto de 1,40 sem passar os miúdos de 10% da renda). */
-export const DRAGON_GOLD = 110;
+/** Ouro do primeiro dragão abatido: o tesouro do covil, o valor de design (120). Não é botão de economia: a folga do teto vem do preço do minério (`ORE_PRICE`). */
+export const DRAGON_GOLD = 120;
 /**
  * Ouro do dragão da rodada `round`: só o primeiro paga (`DRAGON_GOLD`); do segundo em diante o prêmio é escama e XP,
  * sem ouro. Era 120 por dragão; com a renda contando os mesmos dragões que o dano do duelo (economia honesta), a
@@ -416,6 +416,12 @@ export function trophies(s: Pick<Story, "flags"> & ScaleBook): Trophy[] {
 export const POTION_PRICE = 25;
 export const POTION_PRICE_FRIEND = 20;
 export const POTION_PRICE_ANGRY = 30;
+/**
+ * Minério no Dago: o preço de uma poção (`POTION_PRICE`), porque é o mesmo tipo de compra (uma unidade de consumo no
+ * balcão de um vendedor sem concorrente) e porque tinha ficado a 18, mais barato que a poção, sendo que o minério é o gargalo
+ * da besta (3 por reforço, 9 no total) e só 20% dos mortos o soltam. Era 18 duplicado em dois lugares (a loja e o teste de economia).
+ */
+export const ORE_PRICE = POTION_PRICE;
 /** Quanto a loja paga por uma moeda antiga. */
 export const COIN_VALUE = 20;
 
@@ -1294,9 +1300,9 @@ const DAGO: TalkTree = {
   entry: () => "ola",
   nodes: {
     ola: {
-      say: "Mina Velha: sem teto firme e sem patrão. Tenho minério, dezoito de ouro o pedaço, e uma tosse que ninguém quer ouvir.",
+      say: `Mina Velha: sem teto firme e sem patrão. Tenho minério, ${ORE_PRICE} de ouro o pedaço, e uma tosse que ninguém quer ouvir.`,
       opts: [
-        shop({ noun: "um minério", item: "minerio", qty: 1, price: 18, next: "ola" }),
+        shop({ noun: "um minério", item: "minerio", qty: 1, price: ORE_PRICE, next: "ola" }),
         sellCoin("ola"),
         { label: "o selo da guilda", show: (s) => s.items.selo > 0 && !s.quests.selo.done, next: "selo" },
         MAIS,

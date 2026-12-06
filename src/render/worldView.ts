@@ -15,7 +15,7 @@ import { MINOR_PIECE, minors } from "../lib/world/minor";
 import { WAYMARKS } from "../lib/world/sites";
 import { trailField } from "../lib/world/trails";
 import { world } from "../lib/world/world";
-import { ActorModel, REST, WOLF_HEAD_TURN, wolfDrawScale, type Pose } from "./actorModels";
+import { ActorModel, REST, WOLF_HEAD_TURN, wolfDrawScale, wolfWide, type Pose } from "./actorModels";
 import { Crossbow } from "./crossbow";
 import { DuelLayer } from "./duelLayer";
 import { FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, HOSTILE_GEO_MATERIAL, markGroundColor, NO_OUTLINE_LAYER, ObraPass, PALETTES, SILHOUETTE_LAYER, type Palette } from "./obra";
@@ -25,6 +25,8 @@ import { PropField } from "./world/propField";
 import { FindSigns } from "./world/findSigns";
 import { Beacons } from "./world/beacons";
 import { PeakRingMesh } from "./world/peakRing";
+import { peakRing } from "../lib/world/peakRing";
+import { MataMeshes } from "./world/matas";
 import { SceneryMeshes } from "./world/scenery";
 import { buildSites, GLOW_COLOR, RUNE_GLOW } from "./world/siteMeshes";
 import { Sky } from "./world/sky";
@@ -43,6 +45,8 @@ const FOG_HIGH_GAIN = 9;
 /** Quanto o olho em acento do lobo encolhe com sol alto (0 = igual à noite). */
 export /** Até onde (m) um miúdo ou marco liga o aro de figura. */
 const CUT_RANGE = 40;
+/** Menir do cume (5 a 8 m de altura): o aro dele ainda tem uma célula a esta distância. */
+const RING_CUT_RANGE = 90;
 const EYE_DAY_SHRINK = 0.65;
 /** O encolhimento de dia vale inteiro até `NEAR` metros e some em `FAR`. */
 /** Entre estas distâncias (m) os olhos do lobo deixam de seguir a cabeça e passam a encarar a câmera. */
@@ -82,6 +86,7 @@ export class WorldView {
   private forestBeacons = new Beacons(WAYMARKS);
   /** Cenário alto de campo aberto (cruzeiro, forca, moinho): silhueta que se lê a 70–100 m, com um miúdo no pé. */
   private scenery = new SceneryMeshes();
+  private matas = new MataMeshes();
   /** A borda do cume: o círculo de menires em volta da arena do dragão, com o portal onde a trilha chega. */
   private peakRing = new PeakRingMesh();
   private duel = new DuelLayer();
@@ -106,7 +111,7 @@ export class WorldView {
   private slamFill = new THREE.Mesh();
   private figures = false;
   /** miúdos e marcos (classe de figura no filtro): com um deles à vista, o aro liga */
-  private readonly cuts: readonly { x: number; y: number; z: number; h: number }[];
+  private readonly cuts: readonly { x: number; y: number; z: number; h: number; range: number }[];
   // gente e bicho não entram no mapa de sombra (quem se mexe o refazia 4× por segundo): cada um tem um disco no chão
   private blobs: THREE.InstancedMesh;
   private blobN = 0;
@@ -172,7 +177,13 @@ export class WorldView {
     far.userData.geoMaterial = GROUND_GEO_MATERIAL;
     this.props = new PropField(w);
     const sites = buildSites(w.sites);
-    this.cuts = w.sites.filter((t) => t.cut).map((t) => ({ x: t.x, y: t.y, z: t.z, h: t.h }));
+    // (os menires do cume são recorte grande: sem entrar aqui só ganhavam aro durante o duelo, e o portal contra a
+    // serra em tinta era um bloco preto sem vão)
+    const ring = peakRing();
+    this.cuts = [
+      ...w.sites.filter((t) => t.cut).map((t) => ({ x: t.x, y: t.y, z: t.z, h: t.h, range: CUT_RANGE })),
+      ...ring.stones.map((t) => ({ x: t.x, y: ring.floor, z: t.z, h: t.h, range: RING_CUT_RANGE })),
+    ];
     for (const o of sites.children) if (o.name === RUNE_GLOW) this.runes.push(o);
     // o fogo de cada farol: um lume que cresce com a distância pra nunca caber em menos de umas células
     // (de longe a chama de verdade tem um pixel e perde o acento na média)
@@ -192,7 +203,7 @@ export class WorldView {
       WAYMARKS,
       minors().map((m) => ({ id: m.id, kind: m.kind, x: m.x, z: m.z, top: MINOR_PIECE[m.kind].h })),
     ); // sinal de longe de cada achado (fumaça, mastros, cruz...)
-    this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.forestBeacons.group, this.scenery.group, this.peakRing.group, this.water.group, this.sky.group);
+    this.outdoors.add(ground, far, this.props.group, sites, this.signs.group, this.forestBeacons.group, this.scenery.group, this.matas.group, this.peakRing.group, this.water.group, this.sky.group);
     this.scene.add(this.outdoors, ...this.sky.lights());
 
     // a cripta: 400 m abaixo do vale, só aparece quando se está nela
@@ -411,7 +422,7 @@ export class WorldView {
     for (const t of this.cuts) {
       const dx = t.x - c.x;
       const dz = t.z - c.z;
-      if (dx * dx + dz * dz < CUT_RANGE * CUT_RANGE && this.inView(t.x, t.y + t.h * 0.5, t.z, t.h)) return true;
+      if (dx * dx + dz * dz < t.range * t.range && this.inView(t.x, t.y + t.h * 0.5, t.z, t.h)) return true;
     }
     return false;
   }
@@ -468,7 +479,8 @@ export class WorldView {
         this.foeZ = a.pos.z;
       }
       const drawn = a.kind === "lobo" ? wolfDrawScale(d) : 1;
-      b.model.group.scale.setScalar(drawn);
+      // (de longe o lobo alarga só de lado: ver WOLF_WIDE)
+      b.model.group.scale.set(drawn * (a.kind === "lobo" ? wolfWide(d) : 1), drawn, drawn);
       this.blob(a.pos.x, a.pos.y, a.pos.z, def.radius * 1.25 * drawn);
       // o aro só custa quando há figura no quadro
       if (this.inView(a.pos.x, a.pos.y + def.height * drawn * 0.5, a.pos.z, def.height * drawn)) this.figures = true;
@@ -735,6 +747,8 @@ export class WorldView {
       hurt: Math.min(1, p.hurtT * 2.5),
       hurtDir,
       figures: this.figures,
+      openNight: !under,
+      skyPaper: under ? undefined : this.sky.paper,
       danger: !s.dead && p.hp < p.maxHp * 0.3 ? 1 : 0,
       focus: Math.min(1, p.focus),
       time: this.clock,

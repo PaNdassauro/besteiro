@@ -33,11 +33,18 @@ por `ObraPass.probeFinal` / `probeMatch` (textura sintética) e `probePrep` (cen
   ladrilho); traço reto de 1 ou 2 amostras não some em nenhuma fase da grade (`EDGE_PULL`: traço encostado na borda
   lateral da célula é puxado uma amostra pra dentro; sem isso a vertical de 1 amostra sumia em 2 de 4 fases e a de 2
   em 1 de 4; `?tune=edgePull:0` mostra o filtro sem o puxão);
-- PREP: trilha ao sol (duas beiras finas, miolo em papel) e na sombra (duas beiras contínuas, miolo em tinta), nada
-  de traço sem trilha, e o chão de dia em dois tons com um corte só (varre os 256 cinzas).
-`npm run navegador` roda sondas e orçamento. **Antes de todo push** o hook `.githooks/pre-push` roda tipos e sondas
-(e o orçamento, se o push mexe em `src/render`); liga-se uma vez por clone com `git config core.hooksPath .githooks`,
-e os caminhos da máquina ficam em `.navegador.env` (fora do git). Regra de filtro nova entra com a sonda dela.
+- PREP: trilha ao sol (duas beiras finas, miolo em papel) e na sombra (duas beiras contínuas, miolo pontilhado num
+  chão de tinta), nada de traço sem trilha, e o chão de dia em dois tons com um corte só (varre os 256 cinzas);
+- MERGE: o passe de maioria do shader × o espelho em TS (`mergeCells`, em `src/lib/farMerge.ts`), célula por célula;
+- figura ao longe, no filtro inteiro e na grade do jogo (`probeFigure`, por `ObraPass.probeCells`): caixa escura a 12
+  e a 30 m contra um paredão de tinta guarda o aro de papel em volta; com o aro desligado, some (controle negativo).
+`npm run navegador` roda sondas e orçamento no dev que estiver no ar. **Antes de todo push** o hook `.githooks/pre-push`
+testa o commit empurrado, não a árvore de trabalho: cria um worktree destacado num diretório temporário (com
+`node_modules` por symlink), sobe um Vite próprio dele numa porta livre (não precisa de dev no ar) e roda ali tipos,
+sondas e, se o push mexe em `src/render` ou no orçamento (ou não dá pra saber), o orçamento. No fim mata o Vite pelo PID
+e remove o worktree, mesmo com Ctrl-C. O `npm install` liga o hook sozinho (script `prepare`: `core.hooksPath`); os
+caminhos da máquina ficam em `.navegador.env` (fora do git). Pular de propósito: `git push --no-verify`. Regra de
+filtro nova entra com a sonda dela.
 
 Atalhos de URL do mundo (pra print e depuração): `?go` pula a abertura · `?new` ignora o jogo salvo ·
 `?at=x,z&yaw=&pitch=` põe o besteiro num ponto (sem passar pela colisão) · `?hour=` · `?pal=0..4` · `?cell=` ·
@@ -71,12 +78,22 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     erva: três enchem um frasco e as que sobram viram frasco assim que a bolsa tem lugar; toca: desfecho fixo por id (fuga,
     lobos, esconderijo ou ninho). A toca de lobo só vira pega quando os lobos que acordou morrem (`awakeDens`, fora do save).
     **Miúdo que paga informação** (`rpg/scout.ts`): a marca de batedor revela o lugar ou achado por descobrir mais perto
-    (até 150 m; senão o marco não lido mais perto, até 300 m) como `?` no mapa e na bússola; o laço de caçador marca no
-    mapa a matilha ou toca mais perto (até 200 m) com `%`. Save: `scoutPlaces`, `scoutFinds`, `scoutMarks`, `dangers`,
+    entre os que estão FORA da vista (a mais de `SCOUT_MIN_DIST` = 70 m, e lugar só com a borda de descoberta a mais de
+    20 m; até 150 m, senão até 320 m; por último o marco não lido) como `?` no mapa e na bússola; o laço de caçador marca
+    no mapa a matilha ou toca mais perto (até 200 m) com `%`, que some quando os lobos dali morrem (`dangersNow`). Save: `scoutPlaces`, `scoutFinds`, `scoutMarks`, `dangers`,
     `scoutLog` na história (zod com default). **Uivo**: matilha calma que começa a caçar a mais de 18 m solta o evento
-    `howl` (um por caçada): som e uma linha com o ponto cardeal. `?revela` e `?uivo` são parâmetros de print.
-    **Borda do cume** (`world/peakRing.ts`, malha em `render/world/peakRing.ts`): 12 menires em tinta a 35,5 m do centro
-    da arena (o raio da regra é 34) e um portal com lintel onde a trilha chega; colidem fora do duelo.
+    `howl` (um por caçada): som com lado (estéreo, `howlMix`) e uma linha relativa a quem ouve, com seta (`howlLine`). `?revela` e `?uivo` são parâmetros de print.
+    **Borda do cume** (`world/peakRing.ts`, malha em `render/world/peakRing.ts`): 12 menires em tinta com duas faixas de
+    papel por face, a ~35,5 m do centro da arena (o raio da regra é 34), e um portal (duas pedras de 8 m com lintel de
+    1,8 m) ATRAVESSADO NA TRILHA, 2 m antes do fim dela (`PORTAL_BACK`), de frente pra quem sobe: a trilha do pico é uma
+    espiral e chega tangente, então portal no anel só se via de lado. O anel não tem solta do lado da chegada
+    (`RING_MOUTH`: senão elas tapam o portal). Colidem fora do duelo, e ligam o aro de papel quando estão à vista
+    (`RING_CUT_RANGE` em `worldView.ts`). O rasante do dragão sobe ao passar do raio da arena (`ringClearance` em `dragon.ts`,
+    `T.ringClearY`): nenhuma vértebra cruza pedra nem lintel (`dragon.ring.test.ts`).
+    **Coisa de mata** (`world/matas.ts`, malha em `render/world/matas.ts`): 40 peças só de ver (árvore tombada com a raiz
+    no ar, roda de cogumelos, canoa emborcada, carvoaria), sinal fixo a 12 m; e 18 miúdos de três tipos novos (jirau,
+    colmeia, ossada de alce: ids 144 a 161), que ficam de pé depois de usados (`MINOR_PERMANENT`) e moram a até 6,5 m de
+    uma trilha que já existia. `world/clearings.ts` abre corredor sem árvore alta até a forca do oeste e os totens.
     Quem chega ao achado final TENDO pegado os três elos conclui a cadeia (`rpg/chains.ts`: objeto único sem preço, nota
     "História concluída" e uma fala nova de Ilse, Sága ou Hakon, marcada em `story.flags["fim.*"]`); sem os elos, ou com o
     achado já revirado antes, é o prêmio normal.
@@ -116,7 +133,9 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
   - `obra.ts` — o filtro. Passe de cor; passe de geometria (normal + profundidade) em que cada malha troca de
     material (`userData.geoMaterial`, ou o chapado pra quem está na `SILHOUETTE_LAYER`, ou o de normais); depois
     PREP (tom + contorno por amostra, 4×6 amostras por célula), MATCH (escolhe o glifo: pela forma do traço onde
-    há contorno, pela rampa ` .':-=+` onde não há; polaridade por célula, alternada em xadrez no meio-tom) e FINAL
+    há contorno, pela rampa ` .':-=+` onde não há; polaridade por célula, alternada em xadrez no meio-tom), MERGE
+    (`FAR_MERGE`, dois passes na resolução de célula, só nas células que o MATCH marca como soltas: troca de tom a que
+    tem 6 dos 8 vizinhos do tom oposto, e reta vertical de 4 linhas de tinta contra papel ganha `|`; `?tune=merge:0`) e FINAL
     (atlas de glifos, paleta, moldura de dano/perigo/foco). **Regra de tom** (`TONE_DAY`/`TONE_NIGHT`): três tons e
     mais nada, tinta lisa, papel liso e uma marca leve entre os dois; de dia a curva é dura (mata em massa de
     tinta recortada por contorno, chão em papel), de noite é larga. Sem xadrez de polaridade nem mistura de glifos
@@ -125,7 +144,7 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     de perto (até 14–32 m, onde a hachura entra) o chão em sombra é pontilhado de papel preso ao mundo (`GROUND_SHADE`), e árvore,
     pedra e casa (tinta) se soltam dele. De dia o chão tem só dois tons (`groundFlat`): ao sol, papel liso (e sem pontilhado ordenado antes do corte). **Sol baixo**: só o chão (classe de relevo) ganha um ganho de exposição quando o sol baixa (`groundLift` em `lib/daylight.ts`, uniform `groundLift`), senão o vale inteiro virava tinta das ~15h45 em diante com o céu ainda claro; a sombra segue tinta (teto do ganho travado em teste). O ganho vale também pro CHÃO que se vê por dentro da besta (ela fica fora do passe de cor: sem isso era massa preta sobre chão de papel), e só pro chão: o material de cor do relevo grava `GROUND_COLOR_ALPHA` no alfa do passe de cor (`markGroundColor`), senão tronco, casa e bicho por dentro do contorno viravam papel. Com o disco do sol posto e o céu ainda claro a luz segue sem sombra projetada (`shadowK` em `lib/daylight.ts`). A LUZ não desce abaixo de `LIGHT_MIN_Y` (`lightDir` em `lib/daylight.ts`; o disco do sol segue o caminho de verdade): presa em ~53° (0,8), a sombra de um pinheiro fica em ~9 m o dia todo. Sombra comprida em 1 bit é faixa de tinta: a 40° (15 h) a mata inteira virava tinta e em campo aberto a faixa lia como rio; a hora se lê no disco do sol, no rumo da sombra e no céu. Com isso o chão plano tem a mesma luz das 7h30 às 16h30 e o `groundLift` só age no crepúsculo. **Pontos só na beira da sombra** (`SHADE_EDGE`): a amostra em sombra só leva ponto se houver chão ao sol a ~2,5 colunas ou 1,5 linha (8 leituras num anel); sombra funda é tinta lisa (pontos enchendo uma massa eram chiado). **Trilha** (`TRAIL_BAND`, no PREP): a beira, a 0,6 m do eixo, leva traço de duas amostras, achado pela derivada do campo de distância (`dFdx`/`dFdy`, calculada fora de qualquer `if`; sem leitura de vizinho). Ao sol o traço é de tinta, com falhas, ladeando o chão de papel; na sombra o miolo fica tinta lisa (sem hachura) e as beiras saem contínuas em papel (miolo em papel na sombra, de perto, era uma lâmina branca de meia tela). Rareia entre 26 e 40 m; de noite só até 12 m; o campo chega por `ObraPass.setTrail`. **Paredão** (`STEEP`): chão a mais de ~45° não leva pontos de sombra e ganha curva de nível desde 1,5 m (estrato de pedra; os pontos, enchendo meia tela, liam como céu estrelado). Os pontos de sombra RAREIAM com a distância (em 1 bit, ponto fraco ainda é ponto). **A mata de dia é dia**: árvore dentro de mata densa não projeta sombra (`castsShadow` em `world/propField.ts`; copa sobre copa cobria o chão de tinta e a mata lia como noite; decidido POR INSTÂNCIA: grupo misto leva o atributo `casts` e o material de profundidade `DEPTH_BY_INSTANCE`, sem dividir a malha, que custava chamada de desenho em todo quadro) e o chão de mata é papel como o campo (`FOREST_FLOOR` em `world/terrainMesh.ts`, um tico mais claro); tronco, bicho e sinal se recortam nele. Árvore de borda e de campo segue com sombra. **Tom por área** (`AREA_SNAP`, no MATCH): de dia, célula sem traço cujo
     entorno de 5 × 3 células é quase todo de um tom vai junto; além da zona do meio (~60 m) a janela é 7 × 5, basta maioria e não sobra meio-tom (`FAR_AREA`: copa rala vista do cume era retalho); a passagem de uma janela pra outra é uma faixa pontilhada de ±20% em volta dos ~60 m (a fração de amostras "de longe" da célula mistura janelas e limiares: trocar seco era uma costura que andava com a câmera), e célula de longe indecisa com os dois tons dentro ganha traço na fronteira em vez de virar bloco (`?tune=farEdge:0` desliga). **Longe em dois tons**: entre `calmNear` e `calmFar`
-    o meio-tom some; o céu é sempre dois tons lisos. **Teatro de sombras** (`PUPPET`): de dia, gente e bicho além
+    o meio-tom some; o céu é um tom só (`SKY_FLIP`: papel inteiro enquanto está claro, tinta de uma vez quando as estrelas acendem, com alguns segundos de troca por limiar ordenado; antes o zênite escurecia primeiro e o crepúsculo era uma faixa de papel sob um teto de tinta recortado em babado pelas nuvens). **Trilha fora do sol** (`TRAIL_BAND`): a faixa e uma margem ficam sem hachura nem vinco, as duas beiras saem em papel, e o miolo é o negativo do chão em volta (pontilhado onde a sombra é tinta lisa; tinta lisa onde o chão já tem ponto ou meio-tom, como ao luar). **Noite ao ar livre** (`puppetNight`): figura hostil é tinta com contorno em papel. **Teatro de sombras** (`PUPPET`): de dia, gente e bicho além
     de 2–4 m são silhueta de tinta com aro de papel (o risco do recorte fica, o de dentro some; de longe a figura só precisa estar um palmo na frente do fundo pra ganhar aro, `HALO_FRONT`). De dia a água é
     tinta com brilhos de papel. De dia (`HELD_OUT_DAY`) a besta fica fora do passe de cor (a `SILHOUETTE_LAYER` só entra no de geometria):
     é só contorno, e por dentro se vê o mundo; de noite e na cripta volta a ser desenhada com luz (e a brasa do virote com ela). **O acento tem um dono só**: o que brilha e o golpe armado. Acento é sim ou não (amostra de acento vira papel no PREP, senão a curva dura do dia o apagava; o aro de papel não o zera) e só vira bloco cheio em fonte compacta (`ACCENT_SOLID`, e a mancha que passa pela célula tem no máximo `ACCENT_RUN` células seguidas em cada direção: olho de lobo, brasa, tocha; `accentCompact` é o espelho em TS que os testes exercitam); coisa grande em acento segue traço, e o aro do golpe armado vale menos que o bloco (`RING_ACCENT`). A moldura de dano é uma faixa lisa de acento de 1 a 2 linhas (`HURT_BAND`) numa borda só, a do lado do golpe, sem tingir a cena. O alfa do passe de geometria marca a classe de cada
@@ -137,7 +156,7 @@ P paleta · `-`/`=` tamanho da letra · U som · O contorno · Delete (na abertu
     menir…; fumaça e lona são malhas sem luz, senão a luz as estraga: poste listrado, lona preta na sombra; o brilho
     de "tem o que pegar" é um fuso em pé, metade papel e metade tinta, que troca as metades a cada `SPARK_BLINK` s (uma das duas contrasta com qualquer fundo), nunca acento: `SPARK_RANGE`, `SPARK_TALL`; cada miúdo levanta
     um sinal alto do tipo dele, com as alturas de `MINOR_SIGN`: vara com flâmula, forquilha com saco, leque de lâminas escuras e claras, pano na pedra, estaca em T; o pano é em cruz e listrado escuro-claro-escuro, as duas malhas dos miúdos são classe de recorte (aro de papel na sombra) e o trecho de cada miúdo some quando ele é pego: `hideTaken`), `world/sky.ts`, `world/water.ts`, `world/cryptMesh.ts`,
-    `actorModels.ts` (gente e bicho articulados; o lobo é desenhado maior que a regra e cresce com a distância, `WOLF_DRAW`; os olhos são cones de face única, que de longe encaram a câmera: `eyeTurn`), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
+    `actorModels.ts` (gente e bicho articulados; o lobo é desenhado maior que a regra e cresce com a distância, `WOLF_DRAW`; os olhos são cones de face única, que de longe encaram a câmera: `eyeTurn`; ao longe os dois se juntam num bloco só e descontam a escala do corpo, `EYE_FAR`, e o corpo alarga só de lado, `WOLF_WIDE`), `duelLayer.ts` + `dragonModel.ts`, `crossbow.ts`. Gente e bicho
     não entram no mapa de sombra (ele só se refaz por foco, sol ou cena: `shadowGate.ts`); cada um tem um disco no
     chão, numa instanciada só.
 - `src/worldMain.ts` — entrada do mundo: teclas, laço, HUD e painéis em DOM (presos à grade de células por

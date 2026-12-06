@@ -1,10 +1,11 @@
 import { clockText, dayPart } from "./lib/daylight";
 import type { GameEvent } from "./lib/game";
-import { bar, compass, compassCaption, compassMarks, howlLine, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
+import { bar, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker, type NamedSpot } from "./lib/hud";
 import {
   chooseDialogue,
   choosePerk,
   createOverworld,
+  dangersNow,
   hintedFinds,
   hintedMarks,
   scoutedNow,
@@ -484,6 +485,9 @@ function snapHud(): void {
   }
 }
 
+/** Um caractere do corpo do painel com destaque: `me` (o jogador), `hot` (perigo) ou `lead` (ponto revelado). */
+type PanelMark = { at: number; cls: "me" | "hot" | "lead" };
+
 /** Monta o painel com linhas simples: título, corpo, opções numeradas e rodapé. */
 function drawPanel(
   kind: string,
@@ -491,9 +495,9 @@ function drawPanel(
   body: string,
   options: { label: string; enabled: boolean; note?: string }[],
   foot: string,
-  mark = -1, // índice de um caractere do corpo a destacar (o jogador no mapa)
+  marks: readonly PanelMark[] = [], // caracteres do corpo a destacar (o jogador, o `%` e o `?` revelado no mapa)
 ): void {
-  const sig = `${kind}|${title}|${body}|${options.map((o) => `${o.label}${o.enabled}${o.note ?? ""}`).join("|")}|${foot}|${mark}`;
+  const sig = `${kind}|${title}|${body}|${options.map((o) => `${o.label}${o.enabled}${o.note ?? ""}`).join("|")}|${foot}|${marks.map((m) => `${m.at}${m.cls}`).join(",")}`;
   if (panelEl.dataset.sig === sig) return;
   panelEl.dataset.sig = sig;
   panelEl.className = kind === "mapa" ? "hud map" : "hud";
@@ -506,10 +510,16 @@ function drawPanel(
     return s;
   };
   add("title", title);
-  if (body && mark >= 0 && mark < body.length) {
-    add("", body.slice(0, mark));
-    add("me", body[mark]);
-    add("", body.slice(mark + 1));
+  if (body && marks.length > 0) {
+    // do começo ao fim do corpo: o trecho sem destaque, depois o caractere com a classe dele
+    let from = 0;
+    for (const m of [...marks].filter((x) => x.at >= 0 && x.at < body.length).sort((a, b) => a.at - b.at)) {
+      if (m.at < from) continue;
+      if (m.at > from) add("", body.slice(from, m.at));
+      add(m.cls, body[m.at]);
+      from = m.at + 1;
+    }
+    if (from < body.length) add("", body.slice(from));
   } else if (body) add("", body);
   options.forEach((o, i) => {
     const line = add(o.enabled ? "opt" : "opt dim", "");
@@ -613,13 +623,16 @@ function drawPanels(): void {
       return;
     }
     const hints = hintedFinds(game).length + hintedMarks(game).length + hintedMinors(game).length;
-    const body =
-      `${lines}\n\n` +
-      `  lugares descobertos   ${tally(game.discovered.length, places.length, "nenhum ainda. a estrada leva ao primeiro")}\n` +
-      `  achados fora da estrada   ${tally(game.found.length, finds().length, "nenhum ainda. fora da estrada tem coisa escondida")}${hints > 0 ? `   (${hints} ${hints === 1 ? "pista marcada" : "pistas marcadas"} no mapa)` : ""}\n` +
-      `  marcos de beira de vale lidos   ${tally(game.marksRead.length, WAYMARKS.length, "nenhum ainda. há inscrições nas beiras do vale")}\n` +
-      `  miúdos pegos pelo caminho   ${tally(game.minorsTaken.length, minors().length, "nenhum ainda. olhe o chão pelo caminho")}\n` +
-      `  dragões abatidos   ${game.dragons}`;
+    const rows = [
+      listRow("lugares descobertos", tally(game.discovered.length, places.length, "nenhum ainda. siga a estrada")),
+      listRow("achados fora da estrada", tally(game.found.length, finds().length, "nenhum ainda. saia da estrada")) +
+        (hints > 0 ? `\n      (${hints} ${hints === 1 ? "pista marcada" : "pistas marcadas"} no mapa)` : ""),
+      listRow("marcos de beira de vale lidos", tally(game.marksRead.length, WAYMARKS.length, "nenhum ainda. olhe nos vales")),
+      listRow("miúdos pegos pelo caminho", tally(game.minorsTaken.length, minors().length, "nenhum ainda. olhe o chão")),
+    ];
+    // sem dragão abatido a linha some (zero em tela é só convite a desistir); com um, aparece a contagem
+    if (game.dragons > 0) rows.push(listRow("dragões abatidos", String(game.dragons)));
+    const body = `${lines}\n\n${rows.join("\n")}`;
     drawPanel("diario", "DIÁRIO", body, [], notes.length ? `N anotações (${notes.length}) · J fechar` : "J fechar");
     return;
   }
@@ -653,12 +666,20 @@ function drawPanels(): void {
     for (const h of [...hintedFinds(game), ...hintedMarks(game), ...hintedMinors(game)]) markers.push({ x: h.x, z: h.z, glyph: "*" });
     // marca de batedor: o ponto revelado, exato, como `?`; laço de caçador: a matilha ou toca marcada, pelo resto do jogo
     for (const p of scoutedNow(game)) markers.push({ x: p.x, z: p.z, glyph: "?" });
-    for (const d of game.story.dangers) markers.push({ x: d.x, z: d.z, glyph: DANGER_GLYPH });
+    for (const d of dangersNow(game)) markers.push({ x: d.x, z: d.z, glyph: DANGER_GLYPH });
     const p = game.player;
     // quantas linhas cabem: 88% da altura menos título, legenda e rodapé (a 12 px × 1,05 por linha)
     const mapRows = Math.max(24, Math.min(46, Math.floor((window.innerHeight * 0.88 - 170) / 12.6)));
     const rows = renderMap({ cols: 110, rows: mapRows, discovered: game.discovered, player: { x: p.pos.x, z: p.pos.z, yaw: p.yaw }, markers });
     const me = cellOf(110, mapRows, p.pos.x, p.pos.z);
+    // `%` (matilha) e `?` (ponto revelado) ganham cor: no meio de tanto `"` e `#` ninguém os achava (só o desenho, os glifos são os mesmos)
+    const hot: PanelMark[] = [];
+    const lit = (x: number, z: number, glyph: string, cls: PanelMark["cls"]): void => {
+      const { c, r } = cellOf(110, mapRows, x, z);
+      if (rows[r]?.[c] === glyph) hot.push({ at: r * 111 + c, cls });
+    };
+    for (const d of game.story.dangers) lit(d.x, d.z, DANGER_GLYPH, "hot");
+    for (const sp of scoutedNow(game)) lit(sp.x, sp.z, "?", "lead");
     const all = mapLegend(game.discovered);
     const known = all.filter((l) => !l.startsWith("?"));
     const hidden = all.length - known.length;
@@ -666,11 +687,11 @@ function drawPanels(): void {
     drawPanel(
       "mapa",
       "TERRAS DE BRUMAFRIA",
-      `${rows.join("\n")}\n\n${legend}\no quadro em cor é você (a seta mostra pra onde olha)   ! objetivo   ? por descobrir   * pista   x achado   + marco ou miúdo   ${DANGER_GLYPH} matilha (laço)   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`,
+      `${rows.join("\n")}\n\n${legend}\no quadro em cor é você (a seta mostra pra onde olha)   ! objetivo   ? por descobrir   * pista   x achado   + marco ou miúdo   ${DANGER_GLYPH} matilha de lobos   $ seu ouro\n= estrada   ~ água   " mata   # penhasco   ^ neve`,
       [],
       "M fechar",
       // posição do jogador no texto: linha × (colunas + a quebra de linha) + coluna
-      me.r * 111 + me.c,
+      [...hot, { at: me.r * 111 + me.c, cls: "me" }],
     );
     return;
   }
@@ -686,6 +707,8 @@ function drawHud(): void {
   const st = game.story;
   const markers: Marker[] = [];
   const known: { d: number; yaw: number; name: string }[] = [];
+  let goalMark: Marker | null = null; // o `!` da missão, mesmo sem aparecer na faixa
+  let objective = ""; // missão sem alvo no mundo: o texto dela vai na legenda
   if (game.zone !== "cripta") {
     for (const pl of PLACES) {
       if (pl.discover <= 0) continue;
@@ -699,7 +722,7 @@ function drawHud(): void {
     for (const sp of scoutedNow(game)) {
       const d = Math.hypot(sp.x - p.pos.x, sp.z - p.pos.z);
       if (d < 12 || (sp.kind === "place" && d < 160)) continue;
-      markers.push({ yaw: yawTo(p.pos.x, p.pos.z, sp.x, sp.z), glyph: "?", dist: d });
+      markers.push({ yaw: yawTo(p.pos.x, p.pos.z, sp.x, sp.z), glyph: "?", name: "rastro do batedor", dist: d });
     }
     // dos lugares conhecidos, só os três mais perto: com todos, a faixa vira "o o o ! o" e não diz nada
     known.sort((a, b) => a.d - b.d);
@@ -710,13 +733,15 @@ function drawHud(): void {
     const t = head ? { x: summit().x + head.x, z: summit().z + head.z, title: game.duel?.dragon.species.name ?? "" } : activeTarget();
     const td = t ? Math.hypot(t.x - p.pos.x, t.z - p.pos.z) : 0;
     // nome do `!`: o dragão no duelo; fora dele, o lugar ou a pessoa do destino (o título da missão só se não achar)
-    if (t && td > 6) {
+    if (t) {
       const name = game.duel ? t.title : targetName(t, spots(), t.title);
-      markers.push({ yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!", pin: true, name: name || undefined, dist: td });
-    }
+      goalMark = { yaw: yawTo(p.pos.x, p.pos.z, t.x, t.z), glyph: "!", pin: true, name: name || undefined, dist: td };
+      // em cima do alvo (na fala, por exemplo) o `!` some da faixa, mas a legenda segue dizendo a missão
+      if (td > 6) markers.push(goalMark);
+    } else objective = journal(st).find((e) => !e.done)?.objective ?? "";
   }
   // três linhas: os rumos, os sinais (colados nas letras, "?E" parecia dúvida do jogo) e a legenda do sinal no centro
-  setText(compassEl, `<${compass(p.yaw, 61, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, 61, COMPASS_SPAN, markers)} \n ${compassCaption(p.yaw, 61, markers)} `);
+  setText(compassEl, `<${compass(p.yaw, 61, COMPASS_SPAN)}>\n ${compassMarks(p.yaw, 61, COMPASS_SPAN, markers)} \n ${compassCaption(p.yaw, 61, goalMark && !markers.includes(goalMark) ? [...markers, goalMark] : markers, undefined, objective)} `);
   const where = game.zone === "cripta" ? "Túmulo de Ossofundo" : game.zone === "duelo" ? "Pico da Cinza" : game.at ? place(game.at).name : "Brumafria";
   setText(whereEl, game.zone === "cripta" ? where : `${where}\n${clockText(game.hours)} · ${dayPart(game.hours)}`);
 
@@ -886,9 +911,11 @@ function react(e: WorldEvent): void {
       }
       else if (c.type === "reloaded") sfx.play({ type: "reloaded" });
       else if (c.type === "howl") {
-        // a matilha começou a caçar de longe: som e uma linha curta com o ponto cardeal (dia e noite iguais)
-        sfx.howl();
-        toast(howlLine({ x: game.player.pos.x, z: game.player.pos.z }, c.pos), false, true);
+        // a matilha começou a caçar de longe: som com lado e uma linha curta com a seta relativa ao olhar (dia e noite iguais)
+        const me = { x: game.player.pos.x, z: game.player.pos.z };
+        const mix = howlMix(me, game.player.yaw, c.pos);
+        sfx.howl(mix.pan, mix.gain);
+        toast(howlLine(me, game.player.yaw, c.pos), false, true);
       }
       else if (c.type === "noAmmo") toast("aljava vazia. o ferreiro de Vau do Corvo vende virotes.");
       else if (c.type === "hit") {

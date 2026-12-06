@@ -4,7 +4,7 @@ import { bendFor, limbAngles, limbTip } from "../render/crossbow";
 import { wingPose } from "../render/dragonModel";
 import { createDragon, radiusAt, SPINE_N, spineAt, spineRadius } from "./dragon";
 import { buildLut, CHARSET, edgeGlyph } from "./glyphs";
-import { CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, num, snapCenter, snapUp, tally, targetName, toward, wrapList, yawTo, type Marker } from "./hud";
+import { CAPTION_BEHIND, CAPTION_SIDE_WINDOW, CAPTION_WINDOW, TALLY_SHOW_TOTAL_AT, TARGET_NAME_RADIUS, MARKER_LABEL, bar, cardinalOf, compass, compassCaption, compassMarks, howlLine, howlMix, listRow, num, snapCenter, snapUp, tally, targetName, wrapList, yawTo, type Marker } from "./hud";
 import { DRAGON_KINDS, dragonName, kindFor } from "./kinds";
 
 describe("bar", () => {
@@ -476,6 +476,29 @@ describe("legenda da bússola", () => {
       expect(compassCaption(0, W, [goal(60, "Odila", 9), fora]).trim()).toBe("! Odila · 9 m >");
     });
 
+    it("objetivo a poucos metros (na fala): a missão segue na legenda, não o `?` do centro", () => {
+      const perto = goal(-40, "Odila", 2);
+      const novo: Marker = { yaw: 0, glyph: "?", dist: 126 };
+      expect(compassCaption(0, W, [perto, novo]).trim()).toBe("< ! Odila · 2 m   ·   ? lugar novo · 126 m");
+      expect(compassCaption(0, 30, [perto, novo]).trim()).toBe("< ! Odila · 2 m");
+    });
+
+    it("missão sem alvo no mundo: a legenda diz o texto dela, não um sinal qualquer", () => {
+      const novo: Marker = { yaw: 0, glyph: "?", dist: 126 };
+      const s = compassCaption(0, 45, [novo], undefined, "Fale com Odila, a anciã, no Vau do Corvo.");
+      expect(s.trim()).toBe("Fale com Odila, a anciã, no Vau do Corvo.");
+      expect(s).toHaveLength(45);
+      // largura sobrando: o sinal do centro vai junto, depois da missão
+      expect(compassCaption(0, 70, [novo], undefined, "Cace lobos nas matas: 3/5 peles.").trim()).toBe("Cace lobos nas matas: 3/5 peles.   ·   ? lugar novo · 126 m");
+    });
+
+    it("um `?` revelado pela marca diz o que é e a distância, depois da missão", () => {
+      const rastro: Marker = { yaw: (-2 * Math.PI) / 180, glyph: "?", name: "rastro do batedor", dist: 140 };
+      expect(compassCaption(0, W, [goal(60, "Odila", 90), rastro]).trim()).toBe("! Odila · 90 m >   ·   ? rastro do batedor · 140 m");
+      // só ele e missão sem alvo
+      expect(compassCaption(0, W, [rastro], undefined, "Cace lobos.").trim()).toBe("Cace lobos.   ·   ? rastro do batedor · 140 m");
+    });
+
     it("sem objetivo ativo: o sinal do centro aparece como antes", () => {
       const vau: Marker = { yaw: (-5 * Math.PI) / 180, glyph: "o", name: "Vau do Corvo", dist: 20 };
       expect(compassCaption(0, W, [vau]).trim()).toBe("o Vau do Corvo · 20 m");
@@ -523,6 +546,34 @@ describe("contagem de colecionáveis no diário", () => {
   });
 });
 
+describe("linha de lista do diário", () => {
+  it("cabendo, fica numa linha só", () => {
+    expect(listRow("lugares descobertos", "6 de 10")).toBe("  lugares descobertos   6 de 10");
+  });
+
+  it("não cabendo, o valor desce inteiro pra baixo do rótulo, recuado (nada de palavra solta)", () => {
+    const row = listRow("marcos de beira de vale lidos", "nenhum ainda. olhe nos vales com calma e atenção ao redor");
+    const lines = row.split("\n");
+    expect(lines[0]).toBe("  marcos de beira de vale lidos");
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    for (const l of lines) expect(l.length).toBeLessThanOrEqual(58);
+    for (const l of lines.slice(1)) expect(l.startsWith("      ")).toBe(true);
+  });
+
+  it("os convites do diário cabem em até uma linha de valor, sem quebra", () => {
+    for (const [label, v] of [
+      ["lugares descobertos", "nenhum ainda. siga a estrada"],
+      ["achados fora da estrada", "nenhum ainda. saia da estrada"],
+      ["marcos de beira de vale lidos", "nenhum ainda. olhe nos vales"],
+      ["miúdos pegos pelo caminho", "nenhum ainda. olhe o chão"],
+    ] as const) {
+      const lines = listRow(label, v).split("\n");
+      expect(lines.length).toBeLessThanOrEqual(2);
+      for (const l of lines) expect(l.length).toBeLessThanOrEqual(58);
+    }
+  });
+});
+
 describe("números e grade do HUD", () => {
   it("vírgula decimal e sem zero sobrando", () => {
     expect(num(0.75)).toBe("0,75");
@@ -567,18 +618,57 @@ describe("pontos cardeais do uivo", () => {
     expect(cardinalOf(1, -10)).toBe("norte"); // 5,7° é do norte
   });
 
-  it("a linha do uivo usa o ponto de onde ele veio, visto do besteiro, com a preposição certa", () => {
-    expect(howlLine({ x: 0, z: 0 }, { x: 40, z: 2 })).toBe("um uivo, a leste");
-    expect(howlLine({ x: 100, z: 100 }, { x: 100, z: 60 })).toBe("um uivo, ao norte");
-    expect(howlLine({ x: 0, z: 0 }, { x: 0, z: 30 })).toBe("um uivo, ao sul");
-    expect(howlLine({ x: 0, z: 0 }, { x: -30, z: -30 })).toBe("um uivo, a noroeste");
-    expect(toward("oeste")).toBe("a oeste");
+  // yaw 0 olha pro norte (-z); virar à esquerda faz o yaw crescer (convenção da bússola)
+  const EAST = -Math.PI / 2; // olhando pro leste
+  const me = { x: 0, z: 0 };
+
+  it("o uivo é relativo a quem ouve: frente (±30°), esquerda, direita e atrás, com a seta da bússola", () => {
+    const east = { x: 40, z: 0 };
+    expect(howlLine(me, EAST, east)).toBe("um uivo, à frente"); // olhando pro leste, o leste está à frente
+    expect(howlLine(me, 0, east)).toBe("um uivo, à direita >"); // olhando pro norte, o leste está à direita
+    expect(howlLine(me, Math.PI, east)).toBe("< um uivo, à esquerda"); // olhando pro sul, o leste está à esquerda
+    expect(howlLine(me, Math.PI / 2, { x: 40, z: 2 })).toMatch(/atrás/); // olhando pro oeste, o leste está atrás
   });
 
-  it("de noite e de dia igual: a linha só depende de onde o uivo veio", () => {
-    const from = { x: 5, z: 5 };
-    const at = { x: -50, z: 8 };
-    expect(howlLine(from, at)).toBe(howlLine(from, at));
-    expect(howlLine(from, at)).toBe("um uivo, a oeste");
+  it("atrás tem seta dupla pro lado mais curto de virar", () => {
+    // olhando pro norte, um uivo ao sul-sudeste (160° pra direita) e ao sul-sudoeste (160° pra esquerda)
+    const a = (deg: number) => ({ x: Math.sin((deg * Math.PI) / 180) * 50, z: -Math.cos((deg * Math.PI) / 180) * 50 });
+    expect(howlLine(me, 0, a(160))).toBe("um uivo, atrás >>");
+    expect(howlLine(me, 0, a(-160))).toBe("<< um uivo, atrás");
+  });
+
+  it("os limites dos setores: 30° é frente, 31° já é lado; 120° é lado, 121° já é atrás", () => {
+    const a = (deg: number) => ({ x: Math.sin((deg * Math.PI) / 180) * 50, z: -Math.cos((deg * Math.PI) / 180) * 50 }); // deg à direita
+    expect(howlLine(me, 0, a(29.9))).toBe("um uivo, à frente");
+    expect(howlLine(me, 0, a(31))).toBe("um uivo, à direita >");
+    expect(howlLine(me, 0, a(-31))).toBe("< um uivo, à esquerda");
+    expect(howlLine(me, 0, a(119))).toBe("um uivo, à direita >");
+    expect(howlLine(me, 0, a(121))).toBe("um uivo, atrás >>");
+    expect(howlLine(me, 0, a(-121))).toBe("<< um uivo, atrás");
+  });
+
+  it("a linha depende do olhar, não do mundo: a mesma matilha muda de lado ao virar", () => {
+    const at = { x: -50, z: 8 }; // a oeste
+    expect(howlLine({ x: 5, z: 5 }, 0, at)).toBe("< um uivo, à esquerda");
+    expect(howlLine({ x: 5, z: 5 }, Math.PI, at)).toBe("um uivo, à direita >");
+  });
+
+  it("som: o pan segue o lado (esquerda negativo, direita positivo) e atrás é centro e mais baixo", () => {
+    const left = howlMix(me, Math.PI, { x: 40, z: 0 }); // leste, olhando pro sul: esquerda
+    const right = howlMix(me, 0, { x: 40, z: 0 });
+    const front = howlMix(me, EAST, { x: 40, z: 0 });
+    const behind = howlMix(me, Math.PI / 2, { x: 40, z: 0 });
+    expect(left.pan).toBeCloseTo(-1, 6);
+    expect(right.pan).toBeCloseTo(1, 6);
+    expect(front.pan).toBeCloseTo(0, 6);
+    expect(front.gain).toBe(1);
+    expect(Math.abs(behind.pan)).toBeLessThan(1e-6);
+    expect(behind.gain).toBeCloseTo(0.55, 6);
+    for (const m of [left, right, front, behind]) {
+      expect(m.pan).toBeGreaterThanOrEqual(-1);
+      expect(m.pan).toBeLessThanOrEqual(1);
+      expect(m.gain).toBeGreaterThan(0);
+      expect(m.gain).toBeLessThanOrEqual(1);
+    }
   });
 });

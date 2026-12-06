@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import * as THREE from "three";
-import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, EYE_LONG, REST, WOLF_DRAW, wolfDrawScale, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
+import { ACTOR_GLOW, ACTOR_LOOKS, ActorModel, EYE_LONG, REST, WOLF_DRAW, wolfDrawScale, wolfWide, WOLF_EAR_GAP, WOLF_EAR_TIP, WOLF_SKULL_TOP, type ActorLook, type Pose } from "./actorModels";
 import { NO_OUTLINE_LAYER } from "./obra";
 
 const BUDGET: Record<ActorLook, number> = {
@@ -366,43 +366,56 @@ describe("lobo: silhueta que se lê", () => {
 
   it("os dois olhos são de acento, fora do contorno, e crescem com a distância até um teto", () => {
     const m = new ActorModel("lobo");
-    const eyes = meshesOf(m, "eyes");
-    expect(eyes).toHaveLength(1);
-    const [eye] = eyes;
-    const mat = eye.material;
-    expect(mat).toBeInstanceOf(THREE.MeshBasicMaterial);
-    expect((mat as THREE.MeshBasicMaterial).color.getHex()).toBe(ACTOR_GLOW);
-    expect((mat as THREE.MeshBasicMaterial).fog).toBe(false);
-    expect(eye.layers.mask).toBe(1 << NO_OUTLINE_LAYER);
-    expect(eye.castShadow).toBe(false);
-    // dois olhos: duas nuvens de vértices, uma de cada lado do plano do meio, de tamanho igual
-    const pos = eye.geometry.getAttribute("position");
-    let left = 0;
-    let right = 0;
-    for (let i = 0; i < pos.count; i++) {
-      expect(Math.abs(pos.getX(i))).toBeGreaterThan(0.9);
-      if (pos.getX(i) < 0) left++;
-      else right++;
+    // dois olhos: uma malha igual em cada junta filha, uma de cada lado do plano do meio
+    const eyes = [...meshesOf(m, "eyeL"), ...meshesOf(m, "eyeR")];
+    expect(eyes).toHaveLength(2);
+    for (const eye of eyes) {
+      const mat = eye.material;
+      expect(mat).toBeInstanceOf(THREE.MeshBasicMaterial);
+      expect((mat as THREE.MeshBasicMaterial).color.getHex()).toBe(ACTOR_GLOW);
+      expect((mat as THREE.MeshBasicMaterial).fog).toBe(false);
+      expect(eye.layers.mask).toBe(1 << NO_OUTLINE_LAYER);
+      expect(eye.castShadow).toBe(false);
     }
-    expect(left).toBe(right);
-    expect(left).toBeGreaterThan(0);
+    expect(eyes[0].geometry).toBe(eyes[1].geometry);
+    m.pose({ ...REST, dist: 0 });
+    expect(m.joints.eyeL.position.x).toBeLessThan(-0.9);
+    expect(m.joints.eyeR.position.x).toBe(-m.joints.eyeL.position.x);
     const size = (dist: number): number => {
       m.pose({ ...REST, dist });
-      return m.joints.eyes.scale.x;
+      return m.joints.eyes.scale.y;
     };
     expect(size(0)).toBeCloseTo(0.03, 5); // sem câmera: tamanho real
-    expect(size(1.5)).toBeCloseTo(0.03, 5); // de perto: tamanho real
+    // de perto encolhe com a distância (~1,6 célula de diâmetro), com um piso: no raio real, a 1 m o olho eram
+    // 4 x 2 células de acento, grande demais pra sair em bloco, e virava uma gaiola de marcas vermelhas
+    expect(size(1.5)).toBeCloseTo(0.016 * 1.5, 5);
+    expect(size(1)).toBeLessThan(0.03);
+    expect(size(0.3)).toBeCloseTo(0.012, 5);
     expect(size(30)).toBeGreaterThan(size(10));
     expect(size(10)).toBeGreaterThan(size(3));
-    expect(size(10) * 2).toBeGreaterThan(0.25); // a 10 m (célula ~0,2 m): mais de 1 célula de diâmetro
-    expect(size(30) * 2).toBeGreaterThan(0.8); // a 30 m (célula ~0,6 m): mais de 1 célula de diâmetro
+    expect(size(10) * 2).toBeGreaterThan(0.25); // a 10 m (célula ~0,13 m de largura): mais de 1 célula de diâmetro
+    // ao longe o raio da junta desconta o lobo desenhado maior (antes o teste media a junta e esquecia o ×2 do
+    // grupo: o olho real a 30 m tinha 1,9 m, três células, e o par tapava o corpo). O que vale é o diâmetro NA
+    // TELA: a 30 m (célula de 6,6 × 11 px, ~0,4 × 0,67 m) fica entre 1 e 2 células de altura, o que ainda sai em bloco
+    const real30 = size(30) * 2 * wolfDrawScale(30);
+    expect(real30).toBeGreaterThan(0.67);
+    expect(real30).toBeLessThan(1.34);
+    // e os dois olhos se juntam: o par inteiro cabe em ~3 células de largura (era 9), sem vão entre eles
+    m.pose({ ...REST, dist: 30 });
+    const gap = m.joints.eyeR.position.x;
+    expect(gap).toBeLessThan(1); // meia-distância menor que o raio: os discos se sobrepõem
+    const pair = (2 * gap + 2) * m.joints.eyes.scale.x * wolfDrawScale(30) * wolfWide(30);
+    expect(pair).toBeLessThan(0.4 * 3.2);
+    expect(m.joints.eyes.scale.x * wolfWide(30)).toBeCloseTo(m.joints.eyes.scale.y, 6); // o olho não alarga com o corpo
+    expect(wolfWide(5)).toBe(1);
+    expect(wolfWide(40)).toBe(2);
     expect(size(5000)).toBeLessThanOrEqual(0.5);
     m.pose({ ...REST, dead: 1 });
     expect(m.joints.eyes.visible).toBe(false);
   });
 
   it("o olho do lobo é um cone aberto: nenhuma face olha pra trás, e sobra face pra quem o vê de lado", () => {
-    const [eye] = meshesOf(new ActorModel("lobo"), "eyes");
+    const [eye] = meshesOf(new ActorModel("lobo"), "eyeL");
     const g = eye.geometry.index ? eye.geometry.toNonIndexed() : eye.geometry;
     const pos = g.getAttribute("position");
     const a = new THREE.Vector3();
@@ -462,8 +475,9 @@ describe("lobo: silhueta que se lê", () => {
     expect(Math.abs(heading(0, 0))).toBeLessThan(0.05);
   });
 
-  it("tem 13 malhas: o corpo, a cabeça, a mandíbula, a cauda, os olhos e oito segmentos de pata", () => {
-    expect(meshes(new ActorModel("lobo"))).toHaveLength(13);
+  // (eram 13: os dois olhos numa malha só. Viraram duas pra poderem se juntar ao longe; custa 1 chamada por lobo)
+  it("tem 14 malhas: o corpo, a cabeça, a mandíbula, a cauda, os dois olhos e oito segmentos de pata", () => {
+    expect(meshes(new ActorModel("lobo"))).toHaveLength(14);
   });
 });
 

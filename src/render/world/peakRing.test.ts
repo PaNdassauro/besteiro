@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { describe, expect, it } from "vitest";
-import { LINTEL_H, peakRing, PORTAL_H, PORTAL_W } from "../../lib/world/peakRing";
-import { PeakRingMesh, RING_INK } from "./peakRing";
+import { LINTEL_H, peakRing, PORTAL_D, PORTAL_H, PORTAL_W } from "../../lib/world/peakRing";
+import { PeakRingMesh, RING_INK, RING_STRIP } from "./peakRing";
 
 describe("a borda do cume: a malha", () => {
   const m = new PeakRingMesh();
@@ -23,8 +23,17 @@ describe("a borda do cume: a malha", () => {
     expect(pos.count / 3).toBe(m.triangles);
   });
 
-  it("tudo em tinta, e a geometria é finita", () => {
-    for (let i = 0; i < col.count; i++) expect(col.getX(i), `vértice ${i}`).toBeLessThanOrEqual(RING_INK + 1e-6);
+  it("corpo em tinta e só as tiras em papel; a geometria é finita", () => {
+    let paper = 0;
+    for (let i = 0; i < col.count; i++) {
+      const c = col.getX(i);
+      if (c > RING_INK + 1e-6) {
+        expect(c, `vértice ${i}`).toBeCloseTo(RING_STRIP, 5);
+        paper++;
+      }
+    }
+    // duas tiras por face larga, duas faces, 6 vértices por tira: toda pedra solta tem corpo e riscas
+    expect(paper).toBe(r.stones.length * 4 * 6);
     for (let i = 0; i < pos.count; i++) expect(Number.isFinite(pos.getX(i) + pos.getY(i) + pos.getZ(i))).toBe(true);
   });
 
@@ -41,11 +50,12 @@ describe("a borda do cume: a malha", () => {
       const top = Math.max(...v.map((p) => p.y)) - r.floor;
       // a inclinação (≤ 6°) encurta o topo um pouco: ele cai no máximo cos(6°) da altura
       expect(top, `pedra ${i}`).toBeGreaterThanOrEqual(s.h * 0.99 - 0.35);
-      expect(top, `pedra ${i}`).toBeLessThanOrEqual(s.h + (s.portal ? LINTEL_H : 0) + 0.05); // o lintel sobe 1,1 m acima das do portal
+      expect(top, `pedra ${i}`).toBeLessThanOrEqual(s.h + (s.portal ? LINTEL_H : 0) + 0.05); // o lintel sobe LINTEL_H acima das do portal
       for (const p of v) expect(Math.hypot(p.x - r.cx, p.z - r.cz), `pedra ${i}: vértice dentro do raio`).toBeGreaterThanOrEqual(r.arenaR);
     }
   });
 
+  // mudou: o portal saiu do anel e fica sobre a trilha (no anel ele se via de lado de quem sobe em espiral); o vão e o lintel seguem o rumo da trilha
   it("o portal: o lintel cobre as duas pedras altas e o topo do conjunto passa de 9 m do chão do cume", () => {
     const [a, b] = r.stones.filter((s) => s.portal);
     const v = around(r.lintel.x, r.lintel.z, 8).filter((p) => p.y > r.floor + PORTAL_H - 0.01);
@@ -54,5 +64,10 @@ describe("a borda do cume: a malha", () => {
     const w = Math.max(...v.map(along)) - Math.min(...v.map(along));
     expect(w).toBeGreaterThanOrEqual(Math.hypot(a.x - b.x, a.z - b.z) + PORTAL_W);
     expect(Math.max(...v.map((p) => p.y)) - r.floor).toBeGreaterThanOrEqual(9);
+    // centrado em P (na trilha) e com a largura fina ao longo do rumo da trilha, não do raio
+    const across = (p: { x: number; z: number }): number => (p.x - r.portal.x) * Math.cos(r.portal.dir) + (p.z - r.portal.z) * Math.sin(r.portal.dir);
+    const mid = (Math.max(...v.map(along)) + Math.min(...v.map(along))) / 2;
+    expect(Math.abs(mid)).toBeLessThan(0.05);
+    expect(Math.max(...v.map(across)) - Math.min(...v.map(across))).toBeLessThanOrEqual(PORTAL_D + 0.05);
   });
 });

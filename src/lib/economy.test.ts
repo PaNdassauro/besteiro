@@ -9,6 +9,7 @@ import {
   DRAGON_GOLD,
   dragonGold,
   lootFor,
+  ORE_PRICE,
   POTION_PRICE,
   POTION_PRICE_ANGRY,
   POTION_PRICE_FRIEND,
@@ -148,25 +149,25 @@ function sinks(path: SealPath): { total: number; parts: Record<string, number> }
   const free = path === "devolver" ? 2 : 0; // Sága paga duas poções junto com o selo
   const parts = {
     reforcos: BESTA_PRICES.reduce((a, b) => a + b, 0),
-    minerio: Math.max(0, 9 - orePorSaque) * 18,
+    minerio: Math.max(0, 9 - orePorSaque) * ORE_PRICE,
     pocoes: Math.max(0, POTIONS_BOUGHT - free) * potionPrice,
   };
   return { total: Object.values(parts).reduce((a, b) => a + b, 0), parts };
 }
 
 /**
- * Teto de renda ÷ gasto: 1,40 (a cessão para 1,43 da rodada 11 foi desfeita). O modelo agora é honesto nos dois lados:
- * poção fracionária (valor esperado não se arredonda), renda e dano contam os MESMOS `DRAGON_ROUNDS_PLAYED` dragões, e o
- * dano é o orçamento fixo `DUEL_DAMAGE_BUDGET` (330), não uma medida do dragão. Contando os três dragões a renda, a
- * linhagem pagava 120 de ouro por dragão sem destino (razão ~1,64); o conserto foi de design: só o primeiro dragão paga
- * ouro (`dragonGold`) e ele paga 110, não 120 (com 120 a razão ficava em 1,408 no devolver; com 100 os miúdos passavam
- * de 10% da renda). Medido com o conserto: 1,397 (devolver) e 1,388 (vender). Se passar de 1,40 é mudança de verdade, não arredondamento.
+ * Teto de renda ÷ gasto: 1,37 (era 1,40; a cessão para 1,43 da rodada 11 já tinha sido desfeita). O modelo é honesto nos
+ * dois lados: poção fracionária (valor esperado não se arredonda), renda e dano contam os MESMOS `DRAGON_ROUNDS_PLAYED`
+ * dragões, e o dano é o orçamento fixo `DUEL_DAMAGE_BUDGET` (330), não uma medida do dragão. As recompensas ficam como o
+ * design as fixou (o primeiro dragão paga 120, `dragonGold`; só ele paga ouro), e a folga vem de um preço: o minério custa o
+ * mesmo que a poção (`ORE_PRICE`), não 18 (e o teste lia 18 escrito à mão em vez do preço do jogo). Medido: 1,345 (devolver) e
+ * 1,343 (vender), a ~2% do teto, e não mais a 0,3% dele. Se passar de 1,37 é mudança de verdade, não arredondamento.
  */
-const LIMIT = 1.40;
+const LIMIT = 1.37;
 const PATHS: readonly SealPath[] = ["devolver", "vender"];
 
 describe("economia do ouro", () => {
-  it.each(PATHS)("selo: %s. a renda de uma partida inteira não passa de 140% dos gastos que o design não anula, nem é miséria", (path) => {
+  it.each(PATHS)("selo: %s. a renda de uma partida inteira não passa de 137% dos gastos que o design não anula, nem é miséria", (path) => {
     const inc = income(path);
     const out = sinks(path);
     expect(inc.total, `renda ${JSON.stringify(inc.parts)} contra gasto ${JSON.stringify(out.parts)}`).toBeLessThanOrEqual(out.total * LIMIT);
@@ -243,10 +244,11 @@ describe("economia do ouro", () => {
     expect(chestGold(0.5)).toBe(12);
   });
 
-  it("os reforços da besta custam 100, 220 e 320, a poção 25 (20 pra amiga de Sága, 30 pra quem vendeu o selo) e o primeiro dragão paga 110 (os outros, escama e XP)", () => {
+  it("os reforços da besta custam 100, 220 e 320, a poção 25 (20 pra amiga de Sága, 30 pra quem vendeu o selo), o minério o mesmo que a poção e o primeiro dragão paga 120 (os outros, escama e XP)", () => {
     expect([...BESTA_PRICES]).toEqual([100, 220, 320]);
     expect([POTION_PRICE, POTION_PRICE_FRIEND, POTION_PRICE_ANGRY]).toEqual([25, 20, 30]);
     expect(QUEST_GOLD.selovendido).toBe(220);
-    expect(DRAGON_GOLD).toBe(110);
+    expect(ORE_PRICE).toBe(POTION_PRICE);
+    expect(DRAGON_GOLD).toBe(120);
   });
 });

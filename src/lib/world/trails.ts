@@ -15,7 +15,7 @@
 import { FIELD_EDGE, FIELD_N, FIELD_STEP, field, sample } from "./field";
 import { FIND_CLEAR, finds } from "./finds";
 import { HALF } from "./layout";
-import { minors } from "./minor";
+import { MINOR_BESIDE_TRAIL, minors } from "./minor";
 import { FOREST_DENSE, type Sign } from "./signReach";
 import { WAYMARKS } from "./sites";
 
@@ -116,7 +116,8 @@ type Target = TrailPt & { kind: "miudo" | "marco" | "via"; id: number };
 function targets(): Target[] {
   const out: Target[] = [];
   const f = field().forest;
-  for (const m of minors()) if (sample(f, m.x, m.z) > FOREST_DENSE) out.push({ x: m.x, z: m.z, kind: "miudo", id: m.id });
+  // jirau, árvore oca e ossada moram ao pé de uma trilha que já existe (`MINOR_BESIDE_TRAIL`): não pedem trilha de borda
+  for (const m of minors()) if (!MINOR_BESIDE_TRAIL.has(m.kind) && sample(f, m.x, m.z) > FOREST_DENSE) out.push({ x: m.x, z: m.z, kind: "miudo", id: m.id });
   WAYMARKS.forEach((m, i) => {
     if (sample(f, m.x, m.z) > FOREST_DENSE) out.push({ x: m.x, z: m.z, kind: "marco", id: i });
   });

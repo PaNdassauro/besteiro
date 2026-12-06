@@ -2,8 +2,9 @@
 // Quem chama é `tools/sonda.mjs`, pela página `tools/sonda.html`. Sem isto, o espelho e o shader podem divergir
 // e nenhum teste nota (o vitest roda em node, sem WebGL).
 import * as THREE from "three";
-import { SUB_X, SUB_Y } from "../lib/glyphShape";
-import { ACCENT_SOLID, accentCompact, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PREP_A, type Frame } from "./obra";
+import { mergeCells, type MergeCell } from "../lib/farMerge";
+import { BAYER4, SUB_X, SUB_Y } from "../lib/glyphShape";
+import { ACCENT_SOLID, accentCompact, BAR_GLYPH, FIGURE_GEO_MATERIAL, GROUND_GEO_MATERIAL, markGroundColor, ObraPass, PALETTES, PREP_A, type Frame } from "./obra";
 
 export type ProbeMiss = { rows: string[]; x: number; y: number; glsl: boolean; ts: boolean };
 /** `blocks`: em quantas células o shader respondeu "bloco" (se der 0 ou todas, a sonda não provou nada). */
@@ -153,7 +154,7 @@ export function probeFarArea(renderer: THREE.WebGLRenderer, obra: ObraPass): Far
   const checks: FarAreaCheck[] = [];
   const run = (tone: (sx: number, sy: number) => number, farEdge: number): { paper: (cx: number, cy: number) => boolean; glyph: (cx: number, cy: number) => number } => {
     const px = obra.probeMatch(renderer, prepOf(cols, rows, PREP_A.far, tone, () => false), cols, rows, { area: 1, farEdge });
-    return { paper: (cx, cy) => px[(cy * cols + cx) * 4 + 2] >= 128, glyph: (cx, cy) => px[(cy * cols + cx) * 4] };
+    return { paper: (cx, cy) => px[(cy * cols + cx) * 4 + 3] >= 128, glyph: (cx, cy) => px[(cy * cols + cx) * 4] };
   };
   // ilha de tinta de w x h células num campo de papel, começando na célula (8, 5)
   const island = (w: number, h: number) => (sx: number, sy: number): number => {
@@ -190,6 +191,21 @@ export function probeFarArea(renderer: THREE.WebGLRenderer, obra: ObraPass): Far
     for (let cy = 5; cy < 7; cy++) for (let cx = 8; cx < 12; cx++) if (off[(cy * cols + cx) * 4] !== 0) marked++;
     checks.push({ name: "campo de meio-tom: o miolo vira liso de dia (e de noite guarda a marca)", ok: core === 8 && marked === 8, detail: `${core} de 8 células do miolo lisas de dia; ${marked} de 8 com marca sem tom por área` });
   }
+  // pontilhado de Bayer por amostra com 62% de papel, perto: a média lida das vizinhas tem de ser a do campo. Com a
+  // subamostra em diagonal reta as 6 amostras caíam todas na metade baixa da matriz, o campo lia 0% e saía tinta
+  {
+    const tone = (sx: number, sy: number): number => (BAYER4[(sx & 3) + ((sy & 3) << 2)] >= 6 / 16 ? 1 : 0);
+    const px = obra.probeMatch(renderer, prepOf(cols, rows, PREP_A.near, tone, () => false), cols, rows, { area: 1, farEdge: 1 });
+    let paper = 0;
+    let n = 0;
+    for (let cy = 3; cy < rows - 3; cy++) {
+      for (let cx = 4; cx < cols - 4; cx++) {
+        n++;
+        if (px[(cy * cols + cx) * 4 + 3] >= 128) paper++;
+      }
+    }
+    checks.push({ name: "pontilhado de Bayer com 62% de papel lê como claro (sem viés na subamostra)", ok: paper === n, detail: `${paper} de ${n} células do miolo em papel` });
+  }
   // fronteira vertical no meio da coluna 10 (metade de cada célula num tom)
   const half = (sx: number): number => (sx < 10 * SUB_X + SUB_X / 2 ? 0 : 1);
   for (const farEdge of [1, 0]) {
@@ -208,6 +224,65 @@ export function probeFarArea(renderer: THREE.WebGLRenderer, obra: ObraPass): Far
     });
   }
   return checks;
+}
+
+/**
+ * Passe de maioria ao longe (ver `lib/farMerge`): o MERGE de verdade contra o espelho `mergeCells`, célula a célula,
+ * em grades sorteadas com semente (manchas, ilhas, células presas, traços) e numa reta vertical longa.
+ */
+export function probeMerge(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
+  const rand = seeded(20261206);
+  const grids: { cols: number; rows: number; cells: MergeCell[] }[] = [];
+  for (let g = 0; g < 40; g++) {
+    const cols = 8 + Math.floor(rand() * 20);
+    const rows = 6 + Math.floor(rand() * 12);
+    // meio-plano inclinado mais chiado: massa com beira, ilhas e buracos
+    const a = rand() * Math.PI;
+    const noise = 0.03 + rand() * 0.15;
+    const cells: MergeCell[] = [];
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const side = (x - cols / 2) * Math.cos(a) + (y - rows / 2) * Math.sin(a) > 0;
+        const paper = rand() < noise ? !side : side;
+        const k = rand();
+        cells.push({ glyph: rand() < 0.2 ? 1 + Math.floor(rand() * 9) : 0, paper, loose: k < 0.15 ? 0 : k < 0.85 ? 1 : 2 });
+      }
+    }
+    grids.push({ cols, rows, cells });
+  }
+  // a reta vertical longa
+  grids.push({ cols: 8, rows: 10, cells: Array.from({ length: 80 }, (_, i) => ({ glyph: 0, paper: i % 8 >= 4, loose: 1 as const })) });
+  const B = [0, 128, 255] as const;
+  let checked = 0;
+  let flips = 0;
+  let bars = 0;
+  const misses: string[] = [];
+  for (const g of grids) {
+    const bytes = new Uint8Array(g.cols * g.rows * 4);
+    g.cells.forEach((c, i) => {
+      bytes[i * 4] = c.glyph;
+      bytes[i * 4 + 2] = B[c.loose];
+      bytes[i * 4 + 3] = c.paper ? 255 : 0;
+    });
+    const px = obra.probeMerge(renderer, bytes, g.cols, g.rows);
+    const ts = mergeCells(g.cells, g.cols, g.rows, BAR_GLYPH);
+    for (let i = 0; i < ts.length; i++) {
+      const glsl = { glyph: px[i * 4], paper: px[i * 4 + 3] >= 128 };
+      checked++;
+      if (glsl.paper !== g.cells[i].paper) flips++;
+      if (glsl.glyph === BAR_GLYPH && g.cells[i].glyph !== BAR_GLYPH) bars++;
+      if (glsl.glyph !== ts[i].glyph || glsl.paper !== ts[i].paper) {
+        misses.push(`grade ${g.cols} x ${g.rows} (${i % g.cols}, ${Math.floor(i / g.cols)}): shader ${glsl.glyph}/${glsl.paper ? "papel" : "tinta"} · espelho ${ts[i].glyph}/${ts[i].paper ? "papel" : "tinta"}`);
+      }
+    }
+  }
+  return [
+    {
+      name: "maioria ao longe (MERGE x mergeCells)",
+      ok: misses.length === 0 && flips > 0 && flips < checked && bars > 0,
+      detail: `${checked} células, ${flips} trocas de tom, ${bars} traços de reta, ${misses.length} divergências${misses.length ? `: ${misses.slice(0, 4).join("; ")}` : ""}`,
+    },
+  ];
 }
 
 const DAY: Frame = { hurt: 0, danger: 0, focus: 0, time: 0, fade: 0, day: 1, shadow: false, figures: false };
@@ -261,7 +336,7 @@ function runsOf(data: Uint8Array, width: number, y: number): [number, number][] 
  */
 export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
   const checks: FarAreaCheck[] = [];
-  const measure = (grey: number, withTrail: boolean): { rows: number; two: number; wide: number; any: number; core: number; coreN: number } => {
+  const measure = (grey: number, withTrail: boolean): { rows: number; two: number; wide: number; any: number; core: number; coreN: number; out: number } => {
     const t = trailScene(obra, grey, withTrail);
     const { data, width, height } = obra.probePrep(renderer, t.scene, t.camera, DAY);
     t.dispose();
@@ -271,6 +346,7 @@ export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAre
     let any = 0;
     let core = 0;
     let coreN = 0;
+    let out = 0;
     const rows = Math.floor(height / 2);
     for (let y = 0; y < rows; y++) {
       const runs = runsOf(data, width, y);
@@ -279,14 +355,18 @@ export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAre
       if (runs.some(([, w]) => w > 4)) wide++;
       // o miolo: a coluna do meio da tela (x = 0 no mundo)
       core += data[(y * width + Math.floor(width / 2)) * 4];
+      // o chão fora da trilha: uma coluna a um oitavo da largura da tela
+      out += data[(y * width + Math.floor(width / 8)) * 4];
       coreN++;
     }
-    return { rows, two, wide, any, core: core / coreN / 255, coreN };
+    return { rows, two, wide, any, core: core / coreN / 255, coreN, out: out / coreN / 255 };
   };
   const sun = measure(1, true);
   checks.push({ name: "PREP · trilha ao sol: duas beiras finas (com falhas), miolo em papel", ok: sun.two >= sun.rows * 0.6 && sun.wide === 0 && sun.core > 0.98, detail: `${sun.two} de ${sun.rows} linhas com duas beiras; ${sun.wide} com beira de mais de 4 amostras; miolo ${sun.core.toFixed(2)}` });
   const shade = measure(0.02, true);
-  checks.push({ name: "PREP · trilha na sombra: duas beiras contínuas, miolo em tinta", ok: shade.two >= shade.rows * 0.95 && shade.wide === 0 && shade.core < 0.02, detail: `${shade.two} de ${shade.rows} linhas com duas beiras; ${shade.wide} com beira de mais de 4 amostras; miolo ${shade.core.toFixed(2)}` });
+  // (era "miolo em tinta", < 0,02: duas beiras num quadro todo preto não liam como caminho. O miolo agora leva o
+  // pontilhado do chão, o negativo do que há em volta: mais claro que a tinta de fora, longe de ser papel)
+  checks.push({ name: "PREP · trilha na sombra: duas beiras contínuas, miolo pontilhado num chão de tinta", ok: shade.two >= shade.rows * 0.95 && shade.wide === 0 && shade.core > 0.02 && shade.core < 0.3 && shade.out < 0.005, detail: `${shade.two} de ${shade.rows} linhas com duas beiras; ${shade.wide} com beira de mais de 4 amostras; miolo ${shade.core.toFixed(3)}; chão de fora ${shade.out.toFixed(3)}` });
   const none = measure(1, false);
   checks.push({ name: "PREP · sem trilha no campo não há traço no chão liso", ok: none.any === 0, detail: `${none.any} de ${none.rows} linhas com traço` });
   // corte de tom do chão: varre os 256 cinzas que o alvo de 8 bits representa
@@ -304,7 +384,73 @@ export function probePrep(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAre
   return checks;
 }
 
-export type ProbeReport = { accent: ProbeResult; strokes: StrokeRow[]; farArea: FarAreaCheck[]; prep: FarAreaCheck[] };
+/**
+ * Cena mínima da figura ao longe: chão de papel, um paredão de tinta a `dist + gap` m e uma figura escura (caixa de
+ * `w` × `h` m, com a marca de figura no passe de geometria) a `dist` m, de frente pra câmera.
+ */
+function figureScene(dist: number, gap: number, w: number, h: number): { scene: THREE.Scene; camera: THREE.PerspectiveCamera; dispose: () => void } {
+  const scene = new THREE.Scene();
+  const paper = markGroundColor(new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(1, 1, 1, THREE.LinearSRGBColorSpace) }));
+  const ink = new THREE.MeshBasicMaterial({ color: new THREE.Color().setRGB(0.02, 0.02, 0.02, THREE.LinearSRGBColorSpace) });
+  const groundGeo = new THREE.PlaneGeometry(200, 200).rotateX(-Math.PI / 2);
+  const ground = new THREE.Mesh(groundGeo, paper);
+  ground.userData.geoMaterial = GROUND_GEO_MATERIAL;
+  const wallGeo = new THREE.PlaneGeometry(60, 14);
+  const wall = new THREE.Mesh(wallGeo, ink);
+  wall.position.set(0, 7, -(dist + gap));
+  const bodyGeo = new THREE.BoxGeometry(w, h, 0.6);
+  const body = new THREE.Mesh(bodyGeo, ink);
+  body.position.set(0, h / 2 + 0.3, -dist);
+  body.userData.geoMaterial = FIGURE_GEO_MATERIAL;
+  scene.add(ground, wall, body);
+  const camera = new THREE.PerspectiveCamera(72, 1280 / 720, 0.1, 1400);
+  camera.position.set(0, 1.7, 0);
+  camera.lookAt(0, 1.2, -dist);
+  camera.updateMatrixWorld(true);
+  return { scene, camera, dispose: () => (groundGeo.dispose(), wallGeo.dispose(), bodyGeo.dispose(), paper.dispose(), ink.dispose()) };
+}
+
+/**
+ * Figura ao longe contra tinta, no filtro inteiro (PREP, MATCH e MERGE) e na grade do jogo (1280 × 720, célula de
+ * 11 px): em volta da caixa tem de sobrar um aro de papel, senão o lobo na orla é tinta sobre tinta.
+ */
+export function probeFigure(renderer: THREE.WebGLRenderer, obra: ObraPass): FarAreaCheck[] {
+  const checks: FarAreaCheck[] = [];
+  renderer.setSize(1280, 720, false);
+  obra.setSize(1280, 720, 11);
+  try {
+    for (const [dist, figures] of [[12, true], [30, true], [30, false]] as const) {
+      const t = figureScene(dist, 4, 1.5, 1.5);
+      const { data, cols, rows } = obra.probeCells(renderer, t.scene, t.camera, { ...DAY, figures });
+      t.dispose();
+      // a caixa cai no meio da tela: conta o papel numa janela em volta, da linha dos pés pra cima (abaixo é chão)
+      const cx = Math.floor(cols / 2);
+      const cy = Math.floor(rows / 2);
+      const lines: string[] = [];
+      let paperCells = 0;
+      for (let y = cy + 5; y >= cy - 5; y--) {
+        let line = "";
+        for (let x = cx - 9; x <= cx + 9; x++) {
+          const i = (y * cols + x) * 4;
+          const isPaper = data[i + 3] > 127;
+          if (isPaper && y >= cy - 1) paperCells++;
+          line += isPaper ? "." : "#";
+        }
+        lines.push(line);
+      }
+      // controle negativo: sem o aro ligado a figura some no paredão (a sonda mede o aro, e não outra coisa)
+      const ok = figures ? paperCells >= 6 : paperCells === 0;
+      const name = figures ? `figura escura a ${dist} m contra paredão de tinta: aro de papel em volta` : `sem o aro, a figura a ${dist} m some no paredão`;
+      checks.push({ name, ok, detail: `${paperCells} células de papel em volta${ok ? "" : `\n${lines.join("\n")}`}` });
+    }
+  } finally {
+    renderer.setSize(320, 240, false);
+    obra.setSize(320, 240, 12);
+  }
+  return checks;
+}
+
+export type ProbeReport = { accent: ProbeResult; strokes: StrokeRow[]; farArea: FarAreaCheck[]; prep: FarAreaCheck[]; merge: FarAreaCheck[]; figure: FarAreaCheck[] };
 
 /** Roda todas as sondas num renderizador próprio. Falha alto se o WebGL2 não subir. */
 export function runProbes(): ProbeReport {
@@ -313,7 +459,7 @@ export function runProbes(): ProbeReport {
     const obra = new ObraPass();
     renderer.setSize(320, 240, false);
     obra.setSize(320, 240, 12);
-    return { accent: probeAccent(renderer, obra), strokes: measureStrokes(renderer, obra), farArea: probeFarArea(renderer, obra), prep: probePrep(renderer, obra) };
+    return { accent: probeAccent(renderer, obra), strokes: measureStrokes(renderer, obra), farArea: probeFarArea(renderer, obra), prep: probePrep(renderer, obra), merge: probeMerge(renderer, obra), figure: probeFigure(renderer, obra) };
   } finally {
     renderer.dispose();
   }

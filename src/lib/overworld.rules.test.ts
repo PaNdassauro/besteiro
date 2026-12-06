@@ -913,7 +913,7 @@ describe("a cripta: sair cura quem ficou, e o Guardião deixa a Manopla", () => 
   });
 });
 
-describe("dragão: 110 de ouro só no primeiro e uma escama por dragão", () => {
+describe("dragão: 120 de ouro só no primeiro e uma escama por dragão", () => {
   const winDuel = (s: Overworld): void => {
     startFirstDuel(s);
     if (!s.duel) throw new Error("sem duelo");
@@ -923,7 +923,7 @@ describe("dragão: 110 de ouro só no primeiro e uma escama por dragão", () => 
     if (s.zone !== "mundo") throw new Error("o duelo não acabou");
   };
 
-  it("só o primeiro dragão paga ouro (110); do segundo em diante o prêmio é escama e XP, sem ouro; cada um deixa uma escama que a bolsa lista", () => {
+  it("só o primeiro dragão paga ouro (120); do segundo em diante o prêmio é escama e XP, sem ouro; cada um deixa uma escama que a bolsa lista", () => {
     const s = createOverworld();
     calm(s);
     s.story.gold = 0;
@@ -936,8 +936,8 @@ describe("dragão: 110 de ouro só no primeiro e uma escama por dragão", () => 
     expect(s.dragons).toBe(2);
     expect(s.story.gold).toBe(DRAGON_GOLD); // o segundo não paga ouro (era 120 + 120 antes da rodada 12; ver `dragonGold`)
     expect(s.story.scales).toBe(2);
-    expect(DRAGON_GOLD).toBe(110);
-    expect([1, 2, 3, 9].map(dragonGold)).toEqual([110, 0, 0, 0]);
+    expect(DRAGON_GOLD).toBe(120);
+    expect([1, 2, 3, 9].map(dragonGold)).toEqual([120, 0, 0, 0]);
     const t = trophies(s.story).find((x) => x.id === "escama");
     expect(t).toMatchObject({ name: "Escama de dragão", n: 2 });
     // o aviso da escama vem como evento

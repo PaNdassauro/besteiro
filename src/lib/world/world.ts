@@ -1,5 +1,7 @@
 import { ColliderGrid, type Shape } from "./collide";
 import { FIND_CLEAR, finds } from "./finds";
+import { matas, mataShapes, MATA_SIGN } from "./matas";
+import { MINOR_BODY, MINOR_PERMANENT, minors } from "./minor";
 import { ringShapes } from "./peakRing";
 import { allSites, type Site } from "./sites";
 import { RULES, scatterKind } from "./scatter";
@@ -106,6 +108,17 @@ export function world(): World {
   }
   // a borda do cume: os menires em volta da arena colidem como pedra (no duelo o besteiro não chega neles: a regra o segura no raio)
   for (const sh of ringShapes()) colliders.add(sh);
+  // coisas de mata (raiz tombada, roda de cogumelos, canoa, carvoaria): barram o passo e limpam a mata em volta
+  for (const m of matas()) {
+    for (const sh of mataShapes(m)) colliders.add(sh);
+    keep.add({ kind: "circle", x: m.x, z: m.z, r: MATA_SIGN[m.kind].clear });
+  }
+  // o corpo dos miúdos que são a coisa (jirau, árvore oca): barra e limpa
+  for (const m of minors()) {
+    const r = MINOR_BODY[m.kind];
+    if (r !== undefined) colliders.add({ kind: "circle", x: m.x, z: m.z, r });
+    if (MINOR_PERMANENT.has(m.kind)) keep.add({ kind: "circle", x: m.x, z: m.z, r: 3.4 });
+  }
   // clareira em volta de cada achado (a mata sorteada não nasce sobre as peças nem esconde o baú)
   for (const f of finds()) keep.add({ kind: "circle", x: f.x, z: f.z, r: FIND_CLEAR });
   const keepout = (x: number, z: number, r: number) => keep.blocked(x, z, r);

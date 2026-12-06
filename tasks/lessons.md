@@ -147,3 +147,18 @@
   área existe pra esconder. Regra: mudança de imagem se julga em print lado a lado ANTES de escrever sonda e teste.
 - `pgrep -f nome` casa com a própria linha de comando que o chama: `kill $(pgrep -f script.sh)` matou o meu shell.
   Guardar o PID na hora de lançar (`echo $!`) e matar por ele.
+
+## Rodada 14
+- **Teste que mede a junta, e não a tela, trava o número errado.** O olho do lobo tinha "~1,6 célula a qualquer
+  distância" no comentário e no teste, mas a junta do olho mora dentro de um grupo que é desenhado ×2 ao longe, e a
+  distância entre os olhos crescia junto com o raio: a 30 m o par tinha 9 células e tapava o corpo. Três rodadas de
+  "lobo a 30 m é só um par de olhos" eram isso. Tamanho na tela se confere multiplicando TODAS as escalas do caminho
+  até a raiz (e num print com zoom).
+- **Antes de mexer numa regra do filtro que "não funciona", prove numa cena mínima que ela não funciona.** Eu ia
+  reescrever o aro da figura ao longe; a sonda nova (caixa escura a 30 m contra um paredão de tinta, pelo filtro
+  inteiro) mostrou o aro inteiro. O defeito estava no modelo (o olho), não no shader.
+- **Em 1 bit, o que precisa se destacar é o negativo do que está em volta, e isso muda com a luz.** A trilha na
+  sombra de dia precisa de pontos (em volta é tinta lisa); de noite precisa de tinta lisa (em volta é pontilhado do
+  luar). Uma regra só ("miolo pontilhado") resolvia um e apagava o outro.
+- Dois agentes mexendo em arquivos vizinhos: quem muda a forma de uma peça (marca de batedor: tripé → trave) avisa
+  dos textos que a descrevem em arquivo alheio; conferir com `grep` da palavra antiga antes do commit.

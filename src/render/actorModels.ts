@@ -1154,19 +1154,42 @@ export const WOLF_EAR_GAP = 0.035;
 const EAR_X = 0.1;
 
 // olhos em acento: crescem com a distância pra nunca ficarem menores que ~1 célula (ver `accentRadius`)
-const EYE_BASE = 0.03; // raio real
+const EYE_BASE = 0.03; // raio real (quando não se sabe a distância)
+// de perto o olho encolhe com a distância: o raio real a 1 m eram 4 x 2 células de acento, mancha grande demais pra
+// sair em bloco (ver ACCENT_RUN no filtro), e virava uma gaiola de marcas vermelhas em volta do olho
+const EYE_MIN = 0.012;
 // `WOLF_DRAW` e `wolfDrawScale` (o lobo desenhado maior e crescendo com a distância) vivem em `lib/rpg/actors.ts`,
 // pra caixa de acerto do virote usar a mesma escala; aqui só se reexportam.
 export { WOLF_DRAW, wolfDrawScale };
 const EYE_K = 0.016; // ~1,6 célula de diâmetro a qualquer distância (campo de visão 72°, célula ~10 px): um bloco cheio, não um ponto
 const EYE_MAX = 0.5;
+/**
+ * Olhos ao longe: o raio acima é da junta, e o lobo inteiro já é desenhado maior com a distância (`wolfDrawScale`,
+ * ×2 a 24 m). Sem descontar isso cada olho a 30 m tinha 3 células, o par 9 células de largura, e tapava o corpo:
+ * dois blocos vermelhos soltos na orla. De `from` a `to` metros o raio da junta cai pra `k` (o olho na tela segue
+ * com ~2 células de altura, o mínimo que sai em bloco em qualquer fase da grade) e os dois olhos se juntam
+ * (`spread`, em raios): um bloco só, preso à cabeça.
+ */
+export const EYE_FAR = { from: 8, to: 24, k: 0.0071, spread: 0.35 } as const;
+/**
+ * Lobo ao longe mais largo (só o desenho, só no eixo lateral): de frente ele tinha ~1,5 célula de largura a 30 m,
+ * menos que o próprio olho. De lado nada muda (o comprimento é o eixo z). A cápsula de acerto já tem 1,4 m de
+ * largura a essa distância (`WOLF_HIT_MAX`), então o desenho não passa do que o virote acerta.
+ */
+export const WOLF_WIDE = { from: 12, to: 24, k: 2 } as const;
+const ramp = (a: number, b: number, x: number): number => {
+  const t = Math.min(1, Math.max(0, (x - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** Escala lateral extra do lobo desenhado a `dist` m (1 de perto, `WOLF_WIDE.k` de longe). */
+export const wolfWide = (dist: number): number => 1 + (WOLF_WIDE.k - 1) * ramp(WOLF_WIDE.from, WOLF_WIDE.to, dist);
 /** Giro máximo da cabeça sobre o pescoço (rad). */
 export const WOLF_HEAD_TURN = 1.1;
 /** Quanto o cone do olho avança pra frente, em raios: é o que sobra dele pra quem vê o lobo de lado. */
 export const EYE_LONG = 1.5;
-const EYE_SPREAD = 2; // meia-distância entre os olhos, em raios (o vão cresce junto, senão viram uma mancha só)
+const EYE_SPREAD = 2; // meia-distância entre os olhos de perto, em raios (o vão cresce junto, senão viram uma mancha só)
 
-type WolfPart = "body" | "neck" | "jaw" | "tail" | "frontU" | "frontL" | "hindU" | "hindL" | "eyes";
+type WolfPart = "body" | "neck" | "jaw" | "tail" | "frontU" | "frontL" | "hindU" | "hindL" | "eye";
 
 const WOLF: Record<WolfPart, (s: Soup, side: Side) => void> = {
   body: (s) => {
@@ -1225,11 +1248,11 @@ const WOLF: Record<WolfPart, (s: Soup, side: Side) => void> = {
     s.bar([0, 0, 0], [0, -(W_LOW_PAW - 0.035), 0], 0.09, 0.1, 0.4, { end: 0.8 });
     s.box([0, -(W_LOW_PAW - 0.025), -0.04], [0.11, 0.05, 0.18], FUR_D);
   },
-  eyes: (s) => {
-    // dois cones abertos de raio 1 a ±EYE_SPREAD, de ponta pra frente (a junta é escalada pela distância): de
-    // frente é um disco, de lado um triângulo, e por trás não existe (face única, sem tampa). Lobo de costas não
-    // mostra olho; a lentilha fechada mostrava
-    for (const x of [-EYE_SPREAD, EYE_SPREAD]) s.cone([x, 0, -EYE_LONG], [x, 0, 0.3], 1, 1, 8);
+  eye: (s) => {
+    // cone aberto de raio 1, de ponta pra frente (a junta `eyes` é escalada pela distância, e cada olho fica numa
+    // junta filha a ±spread): de frente é um disco, de lado um triângulo, e por trás não existe (face única, sem
+    // tampa). Lobo de costas não mostra olho; a lentilha fechada mostrava
+    s.cone([0, 0, -EYE_LONG], [0, 0, 0.3], 1, 1, 8);
   },
 };
 
@@ -1319,6 +1342,8 @@ function wolfBlueprint(): Blueprint {
     { name: "neck", parent: "body", pos: [0, 0.1, -0.48] },
     { name: "jaw", parent: "neck", pos: [0, -0.17, -0.42] },
     { name: "eyes", parent: "neck", pos: [0, -0.05, -0.44] },
+    { name: "eyeL", parent: "eyes", pos: [-EYE_SPREAD, 0, 0] },
+    { name: "eyeR", parent: "eyes", pos: [EYE_SPREAD, 0, 0] },
     { name: "tail", parent: "body", pos: [0, 0.14, 0.56] },
     { name: "legFL", parent: "body", pos: [-FRONT_X, frontY, -0.32] },
     { name: "legFR", parent: "body", pos: [FRONT_X, frontY, -0.32] },
@@ -1335,7 +1360,8 @@ function wolfBlueprint(): Blueprint {
     { joint: "jaw", geo: g("jaw"), glow: false, held: false },
     { joint: "tail", geo: g("tail"), glow: false, held: false },
     // olhos em acento: fora do contorno, na camada do que brilha
-    { joint: "eyes", geo: g("eyes"), glow: true, held: false, layer: NO_OUTLINE_LAYER },
+    { joint: "eyeL", geo: g("eye"), glow: true, held: false, layer: NO_OUTLINE_LAYER },
+    { joint: "eyeR", geo: g("eye"), glow: true, held: false, layer: NO_OUTLINE_LAYER },
   ];
   for (const leg of ["FL", "FR", "HL", "HR"]) {
     meshes.push({ joint: `leg${leg}`, geo: g(leg[0] === "F" ? "frontU" : "hindU"), glow: false, held: false });
@@ -1480,7 +1506,14 @@ function poseWolf(j: Joints, p: Pose): void {
   j.tail.rotation.set(-0.35 + 0.4 * l - 0.1 * mv + 0.9 * d, 0.2 * Math.sin(p.time * 1.3) * (1 - 0.5 * mv) + 0.15 * sn * mv, 0);
 
   // olhos em acento: crescem com a distância à câmera; apagam no corpo caído
-  j.eyes.scale.setScalar(accentRadius(p.dist, EYE_BASE, EYE_K, EYE_MAX) * (1 + 0.25 * a));
+  const eyeFar = p.dist > 0 ? ramp(EYE_FAR.from, EYE_FAR.to, p.dist) : 0;
+  const eyeR = (p.dist > 0 ? accentRadius(p.dist, EYE_MIN, EYE_K + (EYE_FAR.k - EYE_K) * eyeFar, EYE_MAX) : EYE_BASE) * (1 + 0.25 * a);
+  // (o corpo alarga de longe; o olho não: desconta a escala lateral do grupo, no eixo em que o par está virado)
+  const wide = p.dist > 0 ? wolfWide(p.dist) : 1;
+  j.eyes.scale.set(eyeR / Math.hypot(wide * Math.cos(p.eyeTurn), Math.sin(p.eyeTurn)), eyeR, eyeR);
+  const eyeGap = EYE_SPREAD + (EYE_FAR.spread - EYE_SPREAD) * eyeFar;
+  j.eyeL.position.x = -eyeGap;
+  j.eyeR.position.x = eyeGap;
   j.eyes.visible = p.dead < 0.5;
   // de longe o par de olhos é um signo, não anatomia: vira pra quem olha (ver `eyeTurn`)
   j.eyes.rotation.set(0, p.eyeTurn, 0);
